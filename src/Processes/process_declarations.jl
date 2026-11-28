@@ -219,15 +219,20 @@ end
 
 authored_parameter_bindings(process::Consumption) = process.bindings
 
-"""Plankton mortality process with optional products.
+"""Plankton mortality process with optional multiplicative factors and products.
 
+Factors modify the shared specific loss intensity, including all state losses and product fluxes.
 When one mortality process routes multi-element products from multiple plankton, its
 destinations cover the union of their represented Elements.
 """
-struct Mortality{Formulation<:Union{LinearMortality,QuadraticMortality},ProductRouting} <:
-       AbstractProcess
+struct Mortality{
+    Formulation<:Union{LinearMortality,QuadraticMortality},
+    Factors<:NamedTuple,
+    ProductRouting,
+} <: AbstractProcess
     formulation::Formulation
     plankton::Tuple
+    factors::Factors
     products::ProductRouting
     bindings::NamedTuple
 end
@@ -235,14 +240,29 @@ end
 function Mortality(
     formulation::Union{LinearMortality,QuadraticMortality};
     plankton,
+    factors::NamedTuple=NamedTuple(),
     products=nothing,
     bindings::NamedTuple=NamedTuple(),
 )
     plankton_refs = _canonical_participants(:plankton, plankton)
     product_spec = _canonical_products(products)
     return Mortality(
-        formulation, plankton_refs, product_spec, _canonical_bindings(bindings)
+        formulation,
+        plankton_refs,
+        _canonical_factors(factors),
+        product_spec,
+        _canonical_bindings(bindings),
     )
+end
+
+# Preserve the original positional constructor for factor-free mortality.
+function Mortality(
+    formulation::Union{LinearMortality,QuadraticMortality},
+    plankton::Tuple,
+    products,
+    bindings::NamedTuple,
+)
+    return Mortality(formulation, plankton, NamedTuple(), products, bindings)
 end
 
 authored_parameter_bindings(process::Mortality) = process.bindings
@@ -278,7 +298,7 @@ formulation(factor::AbstractFactor) = factor.formulation
 
 """Return the named multiplicative factors attached to a process."""
 factors(::AbstractProcess) = NamedTuple()
-factors(process::Union{Growth,Consumption}) = process.factors
+factors(process::Union{Growth,Consumption,Mortality}) = process.factors
 
 process_products(::AbstractProcess) = nothing
 process_products(process::Union{Growth,Consumption,Mortality}) = process.products
