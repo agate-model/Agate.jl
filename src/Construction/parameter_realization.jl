@@ -310,6 +310,11 @@ function materialize_parameter_overrides(
                     parameter, getproperty(defaults, key), value, T
                 ),
             )
+        elseif parameter.rank > 0 && value isa Real && !(value isa Bool)
+            push!(
+                entries,
+                key => materialize_parameter_default(ConstantDefault(value), parameter, T),
+            )
         else
             push!(entries, key => materialize_parameter_value(parameter, value, T))
         end

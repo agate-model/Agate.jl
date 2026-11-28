@@ -60,6 +60,35 @@ end
         @test all(name -> hasproperty(definitions, name), parameter_names(bgc))
     end
 
+    @testset "Scalar overrides of indexed parameters" begin
+        pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
+        realized(overrides) = runtime_npz_model(;
+            plankton_pfts=pfts, parameters=overrides, scalar_type=Float32
+        ).parameters
+        params = realized((;
+            maximum_growth_rate=3e-5, palatability_matrix=0.4, assimilation_efficiency=0.6
+        ))
+        @test params == realized((;
+            maximum_growth_rate=fill(3e-5, 3),
+            palatability_matrix=fill(0.4, 2, 3),
+            assimilation_efficiency=fill(0.6, 5),
+        ))
+        @test params.assimilation_matrix == fill(0.6f0, 2, 3)
+        @test eltype(params.maximum_growth_rate) ===
+            eltype(params.palatability_matrix) ===
+            Float32
+
+        for invalid in (
+            (maximum_growth_rate=-1.0,),
+            (maximum_growth_rate=true,),
+            (maximum_growth_rate=[1.0],),
+            (assimilation_matrix=1.1,),
+            (palatability_matrix=fill(0.4, 3, 2),),
+        )
+            @test_throws ArgumentError realized(invalid)
+        end
+    end
+
     @testset "Derived default dependency resolution" begin
         definition = derived_default_definition()
         resolved_top(overrides=(;)) =
