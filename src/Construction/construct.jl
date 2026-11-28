@@ -343,7 +343,8 @@ Process participation determines interaction axes and required auxiliary drivers
 tracer equations are compiled during setup.
 
 `parameter_overrides` supplies concrete parameter values over the defaults declared in
-`definition.parameters`, including explicit axis-sized interaction matrices. Runtime grid,
+`definition.parameters`. A real numeric scalar (excluding `Bool`) fills the resolved storage
+shape of a vector or matrix parameter; explicit arrays must match that shape. Runtime grid,
 architecture, and scalar precision remain execution choices rather than part of the
 scientific definition.
 """
