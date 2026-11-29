@@ -22,13 +22,15 @@ function ode_problem(
         ),
     )
 
+    tracer_tags = map(Val, tracer_names)
+
     if isempty(active_map)
         parameterized_bgc = ParameterizedBGC(bgc, bgc.parameters)
 
         rhs! = function (du, u, parameters_vector, t)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_names, coordinates, u, aux_values, t
+                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
             )
             return nothing
         end
@@ -38,7 +40,7 @@ function ode_problem(
             parameterized_bgc = ParameterizedBGC(bgc, parameters)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_names, coordinates, u, aux_values, t
+                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
             )
             return nothing
         end
@@ -47,14 +49,20 @@ function ode_problem(
     return p === nothing ? ODEProblem(rhs!, u0, tspan) : ODEProblem(rhs!, u0, tspan, p)
 end
 
-@inline function ode_tendencies!(du, bgc, tracer_names, coordinates, u, aux_values, t)
+@inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)
     x, y, z = coordinates
+    args = (x, y, z, t, u..., aux_values...)
+    return ode_tracer_tendencies!(du, bgc, tracer_tags, 1, args)
+end
 
-    for (n, tracer) in enumerate(tracer_names)
-        du[n] = evaluate_tendency(bgc, Val(tracer), x, y, z, t, u..., aux_values...)
-    end
+@inline ode_tracer_tendencies!(du, bgc, ::Tuple{}, n, args) = nothing
 
-    return nothing
+# Traverse the concrete Val types rather than constructing them inside the AD path.
+@inline function ode_tracer_tendencies!(
+    du, bgc, tracer_tags::Tuple{V,Vararg{Any,N}}, n, args
+) where {V<:Val,N}
+    du[n] = evaluate_tendency(bgc, first(tracer_tags), args...)
+    return ode_tracer_tendencies!(du, bgc, Base.tail(tracer_tags), n + 1, args)
 end
 
 struct ODEAuxiliarySource{Values}
