@@ -11,7 +11,7 @@ function ode_problem(
     coordinates=(0, 0, 0),
 )
     validate_active_parameters(bgc, p, active_parameters)
-    active_map = active_parameters === nothing ? (;) : active_parameters.static_map
+    active_map = active_parameters === nothing ? (;) : active_parameters.map
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)

@@ -45,7 +45,7 @@ end
 @inline operand_value(::ParameterOp{Name,()}, bgc, args) where {Name} =
     getproperty(bgc.parameters, Name)
 @inline operand_value(::ParameterOp{Name,Indices}, bgc, args) where {Name,Indices} =
-    parameter_at(getproperty(bgc.parameters, Name), Val(Indices))
+    @inbounds getproperty(bgc.parameters, Name)[Indices...]
 
 @inline function _operand_sum(operands::Tuple{T1}, bgc, args) where {T1}
     return operand_value(first(operands), bgc, args)
