@@ -91,11 +91,9 @@ end
     du = similar(u0)
     problem.f(du, u0, p, 0.0)
 
-    expected = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active_growth)(
-        Val(:P_1), 0, 0, 0, 0.0, u0..., 100.0
-    )
-
-    @test du[p1_index] ≈ expected
+    bgc_p = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active_growth)
+    expected = [bgc_p(Val(name), 0, 0, 0, 0.0, u0..., 100.0) for name in tracer_names]
+    @test all(du .≈ expected)
 
     p_fast = [2mu0]
     du_fast = similar(u0)
