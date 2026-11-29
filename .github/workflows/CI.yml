@@ -19,8 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Retain 1.12 for the Enzyme regression check during this PR.
-        julia: ['min', '1.12', '1']
+        julia: ['min', '1']
     env:
       CUDA_VISIBLE_DEVICES: '-1'
     steps:
