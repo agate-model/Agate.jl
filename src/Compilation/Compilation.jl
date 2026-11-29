@@ -1,6 +1,8 @@
 """Setup-time process-flux realization and static tendency compilation."""
 module Compilation
 
+using ..Runtime: parameter_at
+
 using ..Components:
     ModelLayout,
     PlanktonStateRef,
