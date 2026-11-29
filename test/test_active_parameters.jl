@@ -257,6 +257,13 @@ end
 
     @test bgc_p.parameters.palatability_matrix[2, 2] ==
         base_bgc.parameters.palatability_matrix[2, 2]
+    for name in (:maximum_growth_rate, :palatability_matrix, :assimilation_matrix)
+        a = getproperty(bgc_p.parameters, name)
+        @test all(
+            Agate.Runtime.parameter_at(a, Val(Tuple(i))) == a[Tuple(i)...] for
+            i in CartesianIndices(axes(a))
+        )
+    end
     active_interaction = Agate.Introspection.interaction_matrix(bgc_p, :palatability_matrix)
     @test (active_interaction.rows, active_interaction.columns) ==
         ([:Z_1, :Z_2], [:P_1, :P_2])
