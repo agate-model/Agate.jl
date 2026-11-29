@@ -18,6 +18,10 @@ using Agate.Processes:
     HeterotrophicConsumption,
     PreferentialGrazing,
     LinearGrazing,
+    Mortality,
+    LinearMortality,
+    QuadraticMortality,
+    Products,
     participants
 
 function food_web_definition(; grazing=PreferentialGrazing())
@@ -145,6 +149,51 @@ function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
         end for auxiliary in required_biogeochemical_auxiliary_fields(bgc)
     )
     return (0.0, 0.0, 0.0, 0.0, tracer_values..., auxiliary_values...)
+end
+
+@testset "Temperature-dependent mortality and product routing" begin
+    components = (
+        P=Plankton(;
+            states=(nitrogen=:nitrogen, chlorophyll=nothing),
+            reference_state=:nitrogen,
+            size_structure=[1.0, 2.0],
+        ),
+        DON=Pool(:nitrogen),
+        PON=Pool(:nitrogen),
+    )
+    state = (P_1_nitrogen=2.0, P_2_nitrogen=2.0, P_1_chlorophyll=0.5, P_2_chlorophyll=0.5)
+    products = Products((dissolved=:DON, particulate=:PON); fractions=(dissolved=:share,))
+    for (formulation, rate, thermal, q10, hot_losses) in (
+        (LinearMortality(), 0.5, Q10(), 2.0, (2.0, 2.0)),
+        (QuadraticMortality(), 0.25, Q10(:plankton), [1.0, 2.0], (1.0, 2.0)),
+    )
+        mortality = Mortality(
+            formulation; plankton=:P, factors=(temperature=Temperature(thermal),), products
+        )
+        parameters = (
+            rate=Parameter(rate),
+            share=Parameter(0.25),
+            q10=Parameter(q10),
+            reference_temperature=Parameter(20.0),
+        )
+        model = construct(
+            ModelDefinition(; components, processes=(; mortality), parameters)
+        )
+        @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
+        for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
+            tendencies = model_tendencies(model, food_web_args(model, state; temperature))
+            expected = (
+                P_1_nitrogen=-loss1,
+                P_2_nitrogen=-loss2,
+                P_1_chlorophyll=-loss1 / 4,
+                P_2_chlorophyll=-loss2 / 4,
+                DON=(loss1 + loss2) / 4,
+                PON=3 * (loss1 + loss2) / 4,
+            )
+            # Check the full loss and product budget, including non-elemental states.
+            @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
+        end
+    end
 end
 
 @testset "POM, bacteria, mixotrophy, and reusable factors" begin

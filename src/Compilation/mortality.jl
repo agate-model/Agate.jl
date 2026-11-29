@@ -1,5 +1,9 @@
 function _mortality_rate(
-    formulation, rate_ref::Int, context::CompileContext, participant, tracer::Symbol
+    named::CanonicalProcess,
+    rate_ref::Int,
+    context::CompileContext,
+    participant,
+    tracer::Symbol,
 )
     axis_positions = (plankton=participant.position,)
     operands = (
@@ -7,13 +11,13 @@ function _mortality_rate(
         input_operand(context.layout, participant.tracer),
         parameter_operand(rate_ref, context, axis_positions),
     )
-    return RateOp(formulation, operands)
+    rate_factors = _factor_ops(context, named, axis_positions)
+    return RateOp(formulation(named), operands; factors=rate_factors)
 end
 
 function process_fluxes(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Mortality}
-    process = named.process
     layout = context.layout
     fluxes = Any[]
 
@@ -24,9 +28,7 @@ function process_fluxes(
         for participant in _realize_participants((reference,), layout)
             for state_ref in state_refs
                 tracer = state_tracer(layout, state_ref, participant.component_index)
-                rate = _mortality_rate(
-                    formulation(process), slots.rate, context, participant, tracer
-                )
+                rate = _mortality_rate(named, slots.rate, context, participant, tracer)
                 push!(fluxes, FluxSpec(tracer, rate, Weight{-1}()))
                 isnothing(named.semantic_facts.product_targets) && continue
                 for (element, source) in pairs(materials)
