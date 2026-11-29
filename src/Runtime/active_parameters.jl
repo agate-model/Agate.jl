@@ -136,8 +136,9 @@ struct ActiveParameterSet{Map,Values,Domains,StaticMap}
 end
 
 static_active_selection(index::Integer) = Val(index)
-static_active_selection(slots::Tuple) =
-    Val(Tuple((slot.indices, slot.active_index) for slot in slots))
+function static_active_selection(slots::Tuple)
+    return Val(Tuple((slot.indices, slot.active_index) for slot in slots))
+end
 
 function ActiveParameterSet(map, labels, values, domains)
     # Retain the ordinary map for validation and numerical trait gathering.
