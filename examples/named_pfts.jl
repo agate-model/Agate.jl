@@ -1,4 +1,4 @@
-# # [Comparing phytoplankton light strategies] (@id named_pfts_example)
+# # [Comparing phytoplankton light strategies](@id named_pfts_example)
 
 # Plankton are highly diverse, and representing some of this diversity can be
 # important in ecosystem models. One important axis of variation is adaptation to

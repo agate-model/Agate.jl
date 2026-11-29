@@ -1,4 +1,4 @@
-# # [Predator-prey palatability] (@id predator_prey_palatability_example)
+# # [Predator-prey palatability](@id predator_prey_palatability_example)
 
 # This example compares two ways of configuring predator-prey palatability in
 # the [Agate.jl-Onyx](@ref Onyx) model. By default, the model computes the palatability matrix

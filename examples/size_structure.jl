@@ -1,4 +1,4 @@
-# # [Size structure example] (@id size_structure_example)
+# # [Size structure example](@id size_structure_example)
 
 # !!! info
 #     This example uses [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/).

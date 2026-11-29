@@ -1,4 +1,4 @@
-# # [Model with mixotrophy] (@id mixotrophy)
+# # [Model with mixotrophy](@id mixotrophy)
 #
 # A mixotroph is an ordinary `Plankton` that participates in both growth and grazing.
 

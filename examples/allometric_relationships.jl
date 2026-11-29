@@ -1,4 +1,4 @@
-# # [Allometric parameters] (@id allometric_relationships_example)
+# # [Allometric parameters](@id allometric_relationships_example)
 
 # Many plankton traits depend on organism size (allometry). Agate uses this to calculate the parameter
 # values of relevant parameters for each plankton size in the model.

@@ -1,4 +1,4 @@
-# # [Reverse-mode AD sensitivity] (@id reverse_mode_ad_onyx_sensitivity_example)
+# # [Reverse-mode AD sensitivity](@id reverse_mode_ad_onyx_sensitivity_example)
 
 # This example differentiates the final total phytoplankton biomass in the
 # default Onyx model with respect to several active parameters at once. The
