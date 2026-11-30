@@ -1,4 +1,4 @@
-# # [1D water column example] (@id 1D_column_example)
+# # [1D water column example](@id 1D_column_example)
 
 # !!! info
 #     This example uses [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/).

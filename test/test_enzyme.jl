@@ -73,7 +73,13 @@ end
 
 @testset "EnzymeVJP through a SciML ODE solve" begin
     bgc = runtime_npz_growth_fixture()
-    active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
+    active = Agate.Runtime.active_parameters(
+        bgc;
+        maximum_growth_rate=(:P_1, :P_2),
+        detritus_remineralization=true,
+        palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
+        assimilation_matrix=((:Z_1, :P_1),),
+    )
     p0 = copy(active.values)
     tspan = (0.0, 3day)
     problem = Agate.Runtime.ode_problem(
@@ -90,8 +96,8 @@ end
     function endpoint(p; sensealg=nothing)
         prob = remake(problem; p)
         kwargs = (;
-            abstol=1e-8,
-            reltol=1e-8,
+            abstol=1e-10,
+            reltol=1e-10,
             saveat=tspan[end],
             save_start=false,
             save_end=true,
@@ -113,13 +119,15 @@ end
         ),
         copy(p0),
     )
-    delta = p0[1] * 1e-3
-    p_plus, p_minus = copy(p0), copy(p0)
-    p_plus[1] += delta
-    p_minus[1] -= delta
-    fd = (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
+    fd = map(eachindex(p0)) do i
+        delta = max(abs(p0[i]), 1e-5) * 1e-3
+        p_plus, p_minus = copy(p0), copy(p0)
+        p_plus[i] += delta
+        p_minus[i] -= delta
+        return (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
+    end
 
-    @test length(gradient) == 1 && all(isfinite, gradient)
-    @test !iszero(fd)
-    @test isapprox(only(gradient), fd; rtol=1e-2, atol=1e-6)
+    @test length(gradient) == length(p0) && all(isfinite, gradient)
+    @test !iszero(first(fd))
+    @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
 end

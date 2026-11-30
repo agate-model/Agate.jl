@@ -1,4 +1,4 @@
-# # [FrankenLOBSTER with OceanBioME] (@id frankenlobster_example)
+# # [FrankenLOBSTER with OceanBioME](@id frankenlobster_example)
 
 # FrankenLOBSTER is a richer P/Z/H model built with Agate. Agate represents the living
 # phytoplankton, zooplankton, and heterotrophic-bacterioplankton ecology; OceanBioME's

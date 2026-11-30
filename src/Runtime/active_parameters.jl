@@ -3,7 +3,7 @@ import Adapt
 """Array view for one selected active parameter leaf.
 
 `base` is the stored parameter value and `p` is the external active parameter
-vector. `slots` maps indices in `base` to entries in `p`.
+vector. `slots` encodes the selected indices and active-vector positions in a `Val`.
 """
 struct ActiveParameterArray{BaseArray,ActiveVector,Slots}
     base::BaseArray
@@ -22,11 +22,31 @@ end
     return promote_type(eltype(BaseArray), eltype(ActiveVector))
 end
 
-@inline function Base.getindex(a::ActiveParameterArray, indices::Vararg{Int,N}) where {N}
-    @inbounds for slot in a.slots
-        slot.indices == indices && return a.p[slot.active_index]
+@inline function Base.getindex(
+    a::ActiveParameterArray{B,P,Val{Slots}}, indices::Vararg{Int,N}
+) where {B,P,Slots,N}
+    @inbounds for (selected_indices, active_index) in Slots
+        selected_indices == indices && return a.p[active_index]
     end
     return a.base[indices...]
+end
+
+@inline parameter_at(a, ::Val{Indices}) where {Indices} = @inbounds a[Indices...]
+
+# Compiled operands already carry their indices in their types. Resolve the
+# active slot at specialization time, leaving only a numerical load in the RHS.
+@inline @generated function parameter_at(
+    a::ActiveParameterArray{B,P,Val{Slots}}, ::Val{Indices}
+) where {B,P,Slots,Indices}
+    for (selected_indices, active_index) in Slots
+        selected_indices == Indices && return :(@inbounds a.p[$active_index])
+    end
+    return :(@inbounds a.base[$(Indices...)])
+end
+
+@inline function active_parameter_leaf(value, p, selector::Val{Selection}) where {Selection}
+    Selection isa Integer && return p[Selection]
+    return ActiveParameterArray(value, p, selector)
 end
 
 """Parameter container that overrides selected parameter fields from `p`."""
@@ -50,9 +70,7 @@ end
     if hasproperty(active_map, name)
         selector = getproperty(active_map, name)
         value = getproperty(base, name)
-        selector isa Integer && return p[selector]
-        selector isa NamedTuple && return ActiveParameters(value, p, selector)
-        return ActiveParameterArray(value, p, selector)
+        return active_parameter_leaf(value, p, selector)
     end
 
     return getproperty(base, name)
@@ -109,11 +127,24 @@ end
 Returned by [`active_parameters`](@ref). `labels` names the flat-vector entries,
 and `values` stores the corresponding values from the BGC used to create the set.
 """
-struct ActiveParameterSet{Map,Values,Domains}
+struct ActiveParameterSet{Map,Values,Domains,StaticMap}
     map::Map
     labels::Tuple{Vararg{String}}
     values::Values
     domains::Domains
+    static_map::StaticMap
+end
+
+static_active_selection(index::Integer) = Val(index)
+function static_active_selection(slots::Tuple)
+    return Val(Tuple((slot.indices, slot.active_index) for slot in slots))
+end
+
+function ActiveParameterSet(map, labels, values, domains)
+    # Retain the ordinary map for validation and numerical trait gathering.
+    # The static map has no runtime index payload and is prepared outside AD.
+    static_map = Base.map(static_active_selection, map)
+    return ActiveParameterSet(map, labels, values, domains, static_map)
 end
 
 Base.length(active::ActiveParameterSet) = length(active.values)
@@ -163,7 +194,7 @@ provided, it should be the [`ActiveParameterSet`](@ref) returned by
 """
 function parameterized(bgc, p; active_parameters=nothing)
     validate_active_parameters(bgc, p, active_parameters)
-    active_map = active_parameters === nothing ? (;) : active_parameters.map
+    active_map = active_parameters === nothing ? (;) : active_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
     return ParameterizedBGC(bgc, parameters)
 end
@@ -216,7 +247,7 @@ function validate_active_parameters(bgc, p, active_parameters)
     metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
-    parameters = ActiveParameters(bgc.parameters, checked, active_parameters.map)
+    parameters = ActiveParameters(bgc.parameters, checked, active_parameters.static_map)
     validate_parameter_constraints(parameters, constraints)
     return nothing
 end

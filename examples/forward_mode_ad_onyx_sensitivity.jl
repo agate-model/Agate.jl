@@ -1,4 +1,4 @@
-# # [Forward-mode AD sensitivity] (@id forward_mode_ad_onyx_sensitivity_example)
+# # [Forward-mode AD sensitivity](@id forward_mode_ad_onyx_sensitivity_example)
 
 # In this example we use ForwardDiff.jl to compute the sensitivity of phytoplankton 1 (P_1) in an N2P2ZD model to P_1's maximum growth rate parameter.
 
