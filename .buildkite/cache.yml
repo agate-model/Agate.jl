@@ -1,0 +1,15 @@
+# Persist the JuliaCI plugin's depot between ephemeral GPU runners.
+# Include the actual Julia version so new 1.x releases get separate caches.
+caches:
+  - name: julia_gpu
+    cache_key:
+      - agate-gpu-depot-v1
+      - agent: os
+      - agent: arch
+      - env: AGATE_JULIA_CACHE_VERSION
+        fallback_limit: true
+      - checksum:
+          - Project.toml
+          - test/gpu/Project.toml
+    target_paths:
+      - "~/.cache/julia-buildkite-plugin/depots"
