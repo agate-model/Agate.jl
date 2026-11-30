@@ -1,30 +1,16 @@
 steps:
-  - label: ":gpu: Julia 1.10 GPU smoke tests"
+  - label: ":gpu: Julia {{matrix.julia}} GPU smoke tests"
     key: "gpu-tests"
     agents:
       queue: "GPU-aws"
+    matrix:
+      setup:
+        julia:
+          - "1.10"
+          - "1"
     plugins:
       - JuliaCI/julia#v1:
-          version: "1.10"
-    env:
-      # Avoid full-environment precompilation on the AWS G6f runner.
-      JULIA_PKG_PRECOMPILE_AUTO: "0"
-      JULIA_NUM_PRECOMPILE_TASKS: "2"
-    commands:
-      - nvidia-smi
-      - julia --version
-      # Develop the local checkout into the GPU test project.
-      - julia --project=test/gpu --color=yes -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate(); Pkg.update(["OceanBioME", "Oceananigans"]); Pkg.status(["Agate", "CUDA", "DiffEqBase", "SciMLBase", "OceanBioME", "Oceananigans"])'
-      - julia --project=test/gpu --color=yes -e 'using CUDA; @assert Base.pkgversion(CUDA).major == 6; CUDA.versioninfo(); @assert CUDA.functional()'
-      - julia --project=test/gpu --color=yes test/gpu/smoke.jl
-    timeout_in_minutes: 60
-  - label: ":gpu: Julia 1.x GPU smoke tests"
-    key: "gpu-tests-latest"
-    agents:
-      queue: "GPU-aws"
-    plugins:
-      - JuliaCI/julia#v1:
-          version: "1"
+          version: "{{matrix.julia}}"
     env:
       # Avoid full-environment precompilation on the AWS G6f runner.
       JULIA_PKG_PRECOMPILE_AUTO: "0"
