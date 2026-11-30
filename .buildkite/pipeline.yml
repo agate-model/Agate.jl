@@ -1,3 +1,6 @@
+env:
+  BUILDKITE_AGENT_CACHE_STORE_URL: "s3://agate-gpu-ci-cache-txxkhtzpck4t/agate-gpu?region=eu-north-1"
+
 steps:
   - label: ":gpu: Julia {{matrix.julia}} GPU smoke tests"
     key: "gpu-tests"
@@ -18,8 +21,11 @@ steps:
     commands:
       - nvidia-smi
       - julia --version
+      - export AGATE_JULIA_CACHE_VERSION="$(julia --startup-file=no -e 'print(VERSION)')"
+      - buildkite-agent cache restore --name julia_gpu
       # Develop the local checkout into the GPU test project.
       - julia --project=test/gpu --color=yes -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate(); Pkg.update(["OceanBioME", "Oceananigans"]); Pkg.status(["Agate", "CUDA", "DiffEqBase", "SciMLBase", "OceanBioME", "Oceananigans"])'
       - julia --project=test/gpu --color=yes -e 'using CUDA; @assert Base.pkgversion(CUDA).major == 6; CUDA.versioninfo(); @assert CUDA.functional()'
       - julia --project=test/gpu --color=yes test/gpu/smoke.jl
+      - buildkite-agent cache save --name julia_gpu
     timeout_in_minutes: 60
