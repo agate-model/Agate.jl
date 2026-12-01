@@ -1,6 +1,9 @@
 using SciMLBase: ODEProblem
 
-"""Return an ODEProblem that evaluates an Agate BGC in a well-mixed box."""
+"""Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
+
+Active parameter vectors must use one-based indexing, including when remaking the problem.
+"""
 function ode_problem(
     bgc,
     u0,

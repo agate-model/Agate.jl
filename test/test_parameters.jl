@@ -168,6 +168,17 @@ end
         end
     end
 
+    for options in (
+        (build_manifest=true,),
+        (derivation_owner=definition,),
+        (manifest_family=nothing,),
+        (model_settings=(;),),
+    )
+        @test_throws MethodError active_traits(
+            definition; trait_selection=(base=true,), options...
+        )
+    end
+
     # The architecture guard runs before allocating any device storage.
     arch = GPU(nothing)
     for options in ((; arch), (; grid=dummy_grid(Float64; arch)))

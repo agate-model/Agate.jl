@@ -245,6 +245,13 @@ end
     )
     @test_throws ArgumentError canonicalize_model(wrong_element)
 
+    # The original factor-free positional constructor remains supported.
+    products = Products(:D)
+    bindings = (rate=:loss,)
+    mortality = Mortality(LinearMortality(), (:P,), products, bindings)
+    @test (mortality.plankton, mortality.factors, mortality.products, mortality.bindings) ==
+        ((:P,), (;), products, bindings)
+
     # Invalid built-in formulation combinations are rejected by their concrete objects or factor contract.
     @test_throws MethodError Mortality(Monod(), (:P,), nothing, NamedTuple())
     @test_throws ArgumentError canonicalize_model(

@@ -65,6 +65,9 @@ end
     configured = Agate.Construction.active_traits(
         family; plankton_pfts=pfts, trait_selection, grid
     )
+    @test_throws MethodError Agate.Construction.active_traits(
+        family, default_recipe; trait_selection, grid, build_manifest=true
+    )
     @test traits.labels ==
         ("specificity.Z_2", "specificity.Z_1", "optimum_predator_prey_ratio.Z_1")
     @test traits.active_parameters.labels == configured.active_parameters.labels

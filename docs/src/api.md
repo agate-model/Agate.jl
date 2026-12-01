@@ -193,11 +193,12 @@ prob = ode_problem(
 ```
 
 For subsequent trait vectors, call `realize_trait_parameters(traits, tau)` before
-remaking the ODE problem with the resulting `p`. Each call checks values and the
-realized scientific parameter constraints. The supported AD path uses Enzyme with
-`set_runtime_activity(Reverse)`. `traits.parameter_map` is the numerical map for an
-already checked trait vector, with the same floating-point element type as
-`traits.values`. Recompute the
+remaking the ODE problem with the resulting `p`. Each call checks finite trait values,
+declared runtime parameter domains and coupled constraints. Model providers or
+optimization setups specify biological bounds on the construction traits.
+The supported AD path uses Enzyme with `set_runtime_activity(Reverse)`.
+`traits.parameter_map` is the numerical map for an already checked, one-based trait
+vector with the same floating-point element type as `traits.values`. Recompute the
 runtime objective gradient at each current `p`, then differentiate the weighted sum
 of `parameter_map(tau)` with those runtime gradient weights held fixed. This applies
 the chain rule without recompiling model equations. Custom numerical derivers must

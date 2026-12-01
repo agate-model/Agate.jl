@@ -28,7 +28,7 @@ COPY Project.toml /opt/julia_env/
 COPY src/ /opt/julia_env/src/
 
 # Install Julia dependencies and the Onyx model provider.
-RUN julia -e 'using Pkg; Pkg.activate(ENV["JULIA_PROJECT"]); Pkg.add(["CUDA", "Adapt", "CairoMakie"]); Pkg.add(Pkg.PackageSpec(; url="https://github.com/agate-model/Onyx.jl", rev="c22c460b862d2656c9f429ccbe790ddb165d67be")); Pkg.precompile()'
+RUN julia -e 'using Pkg; Pkg.activate(ENV["JULIA_PROJECT"]); Pkg.add(["CUDA", "Adapt", "CairoMakie"]); Pkg.add(Pkg.PackageSpec(; name="Onyx", version="0.1.1 - 0.1")); Pkg.precompile()'
 
 # Set the default working directory
 WORKDIR /opt/julia_env
