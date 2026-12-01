@@ -56,13 +56,9 @@ struct ActiveParameters{BaseParameters,ActiveVector,ActiveMap}
     map::ActiveMap
 end
 
-@inline Base.propertynames(ap::ActiveParameters) = propertynames(ap.base)
+@inline Base.propertynames(ap::ActiveParameters) = propertynames(getfield(ap, :base))
 
 @inline function Base.getproperty(ap::ActiveParameters, name::Symbol)
-    name === :base && return getfield(ap, :base)
-    name === :p && return getfield(ap, :p)
-    name === :map && return getfield(ap, :map)
-
     base = getfield(ap, :base)
     p = getfield(ap, :p)
     active_map = getfield(ap, :map)
@@ -73,6 +69,10 @@ end
         return active_parameter_leaf(value, p, selector)
     end
 
+    # Scientific parameter names take precedence over wrapper fields.
+    if (name === :base || name === :p || name === :map) && !hasproperty(base, name)
+        return getfield(ap, name)
+    end
     return getproperty(base, name)
 end
 
@@ -98,7 +98,9 @@ end
 )
 
 @inline Adapt.adapt_structure(to, ap::ActiveParameters) = ActiveParameters(
-    Adapt.adapt(to, ap.base), Adapt.adapt(to, ap.p), Adapt.adapt(to, ap.map)
+    Adapt.adapt(to, getfield(ap, :base)),
+    Adapt.adapt(to, getfield(ap, :p)),
+    Adapt.adapt(to, getfield(ap, :map)),
 )
 
 @inline Adapt.adapt_structure(to, bgc_p::ParameterizedBGC) =
@@ -185,7 +187,7 @@ end
     parameterized(bgc, p; active_parameters=nothing)
 
 Return an Oceananigans/OceanBioME-compatible BGC wrapper whose selected
-runtime parameters are read from the flat vector `p`.
+runtime parameters are read from the flat, one-based vector `p`.
 
 This keeps the BGC structure fixed while allowing AD backends and external
 solvers to differentiate with respect to `p`. When `active_parameters` is
@@ -213,6 +215,7 @@ function validate_active_parameters(bgc, p, active_parameters)
 
     p isa AbstractVector ||
         throw(ArgumentError("`p` must be a flat AbstractVector; got $(typeof(p))."))
+    Base.require_one_based_indexing(p)
     if nactive == 0
         isempty(p) ||
             throw(ArgumentError("`p` is non-empty but no active parameters were selected."))

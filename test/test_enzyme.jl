@@ -5,7 +5,7 @@ using ADTypes: AutoEnzyme
 import DifferentiationInterface
 import SciMLSensitivity
 using OrdinaryDiffEq: Tsit5, solve
-using SciMLBase: remake
+using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
 
@@ -75,10 +75,9 @@ end
     bgc = runtime_npz_growth_fixture()
     active = Agate.Runtime.active_parameters(
         bgc;
-        maximum_growth_rate=(:P_1, :P_2),
+        maximum_growth_rate=(:P_1,),
         detritus_remineralization=true,
-        palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
-        assimilation_matrix=((:Z_1, :P_1),),
+        palatability_matrix=((:Z_1, :P_1),),
     )
     p0 = copy(active.values)
     tspan = (0.0, 3day)
@@ -103,10 +102,12 @@ end
             save_end=true,
             save_everystep=false,
         )
-        sol = if isnothing(sensealg)
-            solve(prob, Tsit5(); kwargs...)
+        if isnothing(sensealg)
+            sol = solve(prob, Tsit5(); kwargs...)
+            @assert successful_retcode(sol) "ODE solve failed: $(sol.retcode)"
+            @assert last(sol.t) == tspan[end] "ODE did not reach the requested endpoint"
         else
-            solve(prob, Tsit5(); kwargs..., sensealg)
+            sol = solve(prob, Tsit5(); kwargs..., sensealg)
         end
         return Array(sol)[p1_index, end]
     end

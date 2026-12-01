@@ -67,9 +67,10 @@ end
 `deriver` is a setup-time strategy object. Custom derivers implement [`derive_default`](@ref);
 built-in context-sensitive providers may also use realized parameter metadata. `deps` names ordinary
 runtime parameters and/or construction-only [`ConstructionParameter`](@ref)
-values available to the derivation. Evaluation follows materialization of direct
-defaults and explicit overrides. Construction-trait evaluation recomputes affected
-derived defaults at fixed model structure; explicitly overridden outputs stay fixed.
+values available to the derivation. Dependencies must be non-derived parameters.
+Evaluation follows materialization of direct defaults and explicit overrides.
+Construction-trait evaluation recomputes affected derived defaults at fixed model
+structure; explicitly overridden outputs stay fixed.
 """
 struct DerivedDefault{Deriver,Dependencies<:Tuple} <: AbstractDefaultProvider
     deriver::Deriver

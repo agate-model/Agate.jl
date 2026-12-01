@@ -50,6 +50,15 @@ using Oceananigans.Fields: ConstantField
     @test adapted_bgc(Val(:P_1), args...) ≈ fast_tendency
 end
 
+@testset "Runtime parameter names matching wrapper fields" begin
+    baseline = (base=1.0, p=2.0, map=3.0)
+    parameters = Agate.Runtime.ActiveParameters(baseline, [4.0], (base=Val(1),))
+    for ap in (parameters, Adapt.adapt(identity, parameters))
+        @test propertynames(ap) == keys(baseline)
+        @test (ap.base, ap.p, ap.map) == (4.0, 2.0, 3.0)
+    end
+end
+
 @testset "parameterized BGC OceanBioME compatibility" begin
     grid = BoxModelGrid()
     mu0 = 0.7 / day
@@ -198,6 +207,9 @@ end
     )
 
     active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        base_bgc, Base.IdentityUnitRange(0:0); active_parameters=active_growth
+    )
     @test_throws ArgumentError Agate.Runtime.parameterized(base_bgc, [1.0])
     @test_throws ArgumentError Agate.Runtime.parameterized(
         base_bgc, [1.0, 2.0]; active_parameters=active_growth

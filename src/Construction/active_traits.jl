@@ -190,7 +190,7 @@ live derived outputs in parameter-plan order. Explicit derived-output overrides 
 The returned [`ActiveTraitSet`](@ref) exposes `bgc`, `labels`, `values`,
 `trait_selection`, `explicit_override_keys`, `active_parameters`, and `parameter_map`.
 Use [`realize_trait_parameters`](@ref) for checked primal evaluation. The numerical
-`parameter_map(tau)` checks vector length and indexing; scientific validation belongs
+`parameter_map(tau)` checks vector length and indexing; runtime parameter validation belongs
 to the checked primal call. It retains the floating-point element type of `values`.
 The supported AD path uses Enzyme with `set_runtime_activity(Reverse)`, as shown in
 the reverse-mode example. Treat the trait set metadata and base BGC as fixed; copy
@@ -199,12 +199,25 @@ the reverse-mode example. Treat the trait set metadata and base BGC as fixed; co
 function active_traits(
     definition::ModelDefinition;
     trait_selection::NamedTuple,
+    plankton_pfts=nothing,
+    parameter_overrides::NamedTuple=(;),
+    sinking_tracers=nothing,
+    open_bottom::Bool=true,
     grid=nothing,
     arch=nothing,
-    kwargs...,
+    scalar_type=nothing,
 )
     _check_trait_architecture(grid, arch)
-    bgc, _, prepared = _construct_process_definition(definition; grid, arch, kwargs...)
+    bgc, _, prepared = _construct_process_definition(
+        definition;
+        plankton_pfts,
+        parameter_overrides,
+        sinking_tracers,
+        open_bottom,
+        grid,
+        arch,
+        scalar_type,
+    )
     return _active_trait_set(bgc, prepared, trait_selection)
 end
 
@@ -226,20 +239,22 @@ function active_traits(
     trait_selection::NamedTuple,
     grid=nothing,
     arch=nothing,
-    kwargs...,
+    scalar_type=nothing,
 )
     _check_trait_architecture(grid, arch)
-    bgc, _, prepared = _construct_recipe(family, recipe; grid, arch, kwargs...)
+    bgc, _, prepared = _construct_recipe(family, recipe; grid, arch, scalar_type)
     return _active_trait_set(bgc, prepared, trait_selection)
 end
 
 """
     realize_trait_parameters(traits, tau) -> p
 
-Validate a flat trait vector and realize its dependent runtime parameters in
-`traits.active_parameters` order. Pass `p` and that active set to `Runtime.parameterized`
-or `Runtime.ode_problem`, using `traits.bgc`. Each call checks the realized scientific
-parameter domains and coupled constraints, and leaves the baseline unchanged.
+Realize the dependent runtime parameter vector in `traits.active_parameters` order.
+`tau` must be a one-based vector of finite values with the same floating-point element
+type and length as `traits.values`. Pass `p` and that active set to `Runtime.parameterized`
+or `Runtime.ode_problem`, using `traits.bgc`. Each call checks declared runtime parameter
+domains and coupled constraints, and leaves the baseline unchanged. Model providers or
+optimization setups are responsible for biological bounds on the construction traits.
 """
 function realize_trait_parameters(traits::ActiveTraitSet, tau::AbstractVector)
     construction = traits.construction

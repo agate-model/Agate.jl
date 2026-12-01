@@ -195,6 +195,13 @@ end
     @test Agate.Construction.realize_trait_parameters(traits, [0.4]) == [0.4, 0.6, 0.4]
 end
 
+struct ProductFractionDefault end
+function Agate.Parameters.derive_default(
+    ::ProductFractionDefault, ::ModelDefinition, ::Any, params::NamedTuple
+)
+    return params.share
+end
+
 @testset "Multi-element products" begin
     components = (
         P=Plankton(;
@@ -227,8 +234,9 @@ end
     )
     parameters = (
         linear_mortality=Parameter(ConstantDefault(1e-6)),
-        POM_fraction=Parameter(ConstantDefault(0.25)),
-        XOM_fraction=Parameter(ConstantDefault(0.25)),
+        share=ConstructionParameter(0.25),
+        POM_fraction=Parameter(DerivedDefault(ProductFractionDefault(); deps=(:share,))),
+        XOM_fraction=Parameter(DerivedDefault(ProductFractionDefault(); deps=(:share,))),
         nitrogen_to_carbon=Parameter(ConstantDefault(0.2)),
     )
     bgc = construct(
@@ -268,5 +276,15 @@ end
     active = Agate.Runtime.active_parameters(bgc; POM_fraction=true, XOM_fraction=true)
     @test_throws ArgumentError Agate.Runtime.parameterized(
         bgc, [0.8, 0.8]; active_parameters=active
+    )
+    traits = Agate.Construction.active_traits(
+        ModelDefinition(; components, processes, parameters); trait_selection=(share=true,)
+    )
+    @test Agate.Construction.realize_trait_parameters(traits, [0.4]) == [0.4, 0.4]
+    @test occursin(
+        "product fractions",
+        argument_error_message(
+            () -> Agate.Construction.realize_trait_parameters(traits, [0.8])
+        ),
     )
 end
