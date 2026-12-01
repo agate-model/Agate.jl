@@ -1,19 +1,15 @@
 # to build docs from terminal `julia --project=docs docs/make.jl`
 import Pkg
 Pkg.activate(@__DIR__)
-# Pin the unregistered model providers until their first General releases.
+# Pin FrankenLOBSTER until its first General release.
 withenv("JULIA_PKG_PRECOMPILE_AUTO" => "0") do
     Pkg.develop(Pkg.PackageSpec(; path=joinpath(@__DIR__, "..")))
-    return Pkg.add([
-        Pkg.PackageSpec(;
-            url="https://github.com/agate-model/Onyx.jl",
-            rev="e753aca9c458b0478def9f1c500f957157cd6d4f",
-        ),
+    return Pkg.add(
         Pkg.PackageSpec(;
             url="https://github.com/agate-model/FrankenLOBSTER.jl",
             rev="4234d370facaa3356a997adaee9a4b2c5646c8e7",
         ),
-    ])
+    )
 end
 Pkg.instantiate()
 
@@ -114,10 +110,6 @@ makedocs(;
     ),
     modules=[Agate, Onyx, FrankenLOBSTER],
     remotes=Dict(
-        pkgdir(Onyx) => (
-            Documenter.Remotes.GitHub("agate-model", "Onyx.jl"),
-            "e753aca9c458b0478def9f1c500f957157cd6d4f",
-        ),
         pkgdir(FrankenLOBSTER) => (
             Documenter.Remotes.GitHub("agate-model", "FrankenLOBSTER.jl"),
             "4234d370facaa3356a997adaee9a4b2c5646c8e7",
