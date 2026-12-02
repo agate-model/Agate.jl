@@ -1,5 +1,4 @@
 using ForwardDiff
-using Agate.Diagnostics: _process_diagnostics
 
 using Agate.Construction: construct
 using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
@@ -71,16 +70,31 @@ using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
         bgc, quota_runtime_args(; P_1_carbon=0.0, P_1_nitrogen=0.1, P_1_phosphorus=0.01)
     )
     @test all(isfinite, values(zero_biomass)) && all(iszero, values(zero_biomass))
-    uptake = _process_diagnostics(
-        bgc;
-        process=:nitrogen_uptake,
-        participants=(plankton=:P_1_carbon,),
-        normalization=:plankton,
+    @test diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_1_nitrogen,
+        auxiliary=(PAR=args[end],),
+    ).P_1_nitrogen ≈ tendency.P_1_nitrogen
+    # Quota uptake per reference biomass is distinct from a tracer-specific tendency.
+    group = only(
+        g for
+        g in Agate.Diagnostics._diagnostic_groups(bgc; selected_process=:nitrogen_uptake) if
+        g.participants.plankton === :P_1_carbon
     )
-    @test only(uptake(args[5:(end - 1)]; auxiliary=(PAR=args[end],))) ≈
-        tendency.P_1_nitrogen
+    uptake = Agate.Diagnostics.SpecificRate(:plankton, group.rate)
+    @test uptake(bgc, args[5:end]) ≈ tendency.P_1_nitrogen
     absent_args = quota_runtime_args(; P_1_carbon=0.0)
-    @test only(uptake(absent_args[5:(end - 1)]; auxiliary=(PAR=absent_args[end],))) == 0
+    @test uptake(bgc, absent_args[5:end]) == 0
+    @test_throws ArgumentError diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_1_nitrogen,
+        specific=true,
+        auxiliary=(PAR=args[end],),
+    )
     carbon_growth(nitrogen) = bgc(
         Val(:P_1_carbon),
         quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=0.018)...,

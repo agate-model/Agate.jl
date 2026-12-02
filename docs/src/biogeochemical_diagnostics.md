@@ -45,7 +45,7 @@ represents the corresponding physiology and the reference inventory is carbon.
 | `MortalityLoss`                              | Mortality of reference biomass                       | `Mort`                     |
 | `Exudation`                                  | Growth routed away from reference biomass            | `EXU`                      |
 | `Biosynthesis`                               | Growth and consumption retained as reference biomass | `BioSyn` (model-dependent) |
-| `Tendency`                                   | Signed contributions to selected tracers             | `gECO` (sum)               |
+| `Tendency`                                   | Net biological tendency per tracer                   | `gECO`                     |
 | `Light`, `Temperature`, `NutrientLimitation` | Compiled growth factors                              | `fIph`, `fTph`, `fnut`     |
 | `NutrientResponse`, `QuotaResponse`          | Individual nutrient-response factors                 | `limN`, `limP`, etc.       |
 
@@ -69,12 +69,11 @@ growth = biogeochemical_diagnostics(bgc, results, Growth; tracer=:P, auxiliary)
 budget = biogeochemical_diagnostics(bgc, results, Tendency; tracer=:P_1, auxiliary)
 ```
 
-Raw process diagnostics return gross rates by default, or signed routed contributions
-when a tracer is selected. `Tendency` returns the signed contributions from all
-biological processes. The `tracer` keyword accepts a tracer, size class, component
-or PFT name, or a tuple of names; for example, `:P` selects the phytoplankton group
-and `:P_1` selects one size class. `diagnostic_catalogue(bgc)` lists the realized
-processes and participants for optional discovery.
+Process selectors return signed contributions summed per affected tracer. `Tendency`
+combines all biological processes. The optional `tracer` filter selects a tracer,
+size class, component, PFT or tuple of names; `:P` selects a phytoplankton group and
+`:P_1` selects one size class. Use standard selectors such as `NPP` and `GrazingLoss`
+for production before routing or for separate gains and losses.
 
 ## Specific rates and units
 
@@ -89,14 +88,16 @@ specific = biogeochemical_diagnostics(
 
 Rates are in the model's native inventory units per second, and specific rates
 are in s⁻¹. Agate evaluates the analytical rate factors, including their zero-biomass
-limits where defined. Undefined singular limits return `NaN`; an ambiguous or
-unsupported normalization raises an error. Limitation factors are dimensionless.
+limits where defined. Undefined singular limits return `NaN`. Specific rates use
+the output tracer as denominator; unsupported or ambiguous normalizations raise an
+error (for example, raw self-grazing or quota uptake per internal nutrient rather
+than reference biomass). Limitation factors are dimensionless.
 
 ## Interpret and plot the results
 
 Each result contains `times`, `keys` and `values`. At each sampled time, `values`
-contains a tuple of diagnostic values ordered by `keys`. Standard rate keys are
-reference tracer names; raw process and factor keys identify individual contributions.
+contains a tuple of diagnostic values ordered by `keys`. Rate keys are tracer names;
+factor keys identify individual process/factor contributions.
 Sum compatible volumetric rates to obtain community totals, for example:
 
 ```julia

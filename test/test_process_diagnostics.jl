@@ -1,5 +1,4 @@
 using Agate.Diagnostics
-using Agate.Diagnostics: _process_diagnostics
 using Agate.Runtime: active_parameters, ode_problem, parameterized
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
@@ -19,40 +18,38 @@ using SciMLBase: successful_retcode
     state = runtime_npz_test_state()
     auxiliary = (PAR=100.0,)
     params = bgc.parameters
-    catalogue = diagnostic_catalogue(bgc)
-    @test length(catalogue) == 7 # 2 growth, 4 grazing, 1 remineralization
-    @test Set(entry.process for entry in catalogue) ==
-        Set((:growth_P, :grazing_Z_on_P, :remineralization))
+    history = (t=[0.0, 1.0], u=[state, merge(state, (P_1=0.0,))])
     for (kind, name) in (
         (Growth, :growth_P),
         (Grazing, :grazing_Z_on_P),
         (Remineralization, :remineralization),
     )
-        @test keys(_process_diagnostics(bgc; process=kind)) ==
-            keys(_process_diagnostics(bgc; process=name))
+        @test biogeochemical_diagnostics(bgc, history, kind; auxiliary) ==
+            biogeochemical_diagnostics(bgc, history, name; auxiliary)
     end
-    @test keys(_process_diagnostics(bgc; process=(Growth, :remineralization))) ==
-        keys(_process_diagnostics(bgc; process=(:growth_P, :remineralization)))
-    @test keys(_process_diagnostics(bgc; tracer=:P)) ==
-        keys(_process_diagnostics(bgc; tracer=(:P_1, :P_2), quantity=:tendency))
-    @test keys(_process_diagnostics(bgc; tracer=(:P, :P_1))) ==
-        keys(_process_diagnostics(bgc; tracer=:P))
-
-    # All signed, routed contributions recover the prognostic tendencies.
-    tendency = _process_diagnostics(bgc; quantity=:tendency)
-    rates = tendency(state; auxiliary)
-    for (tracer, expected) in pairs(model_tendencies(bgc, runtime_npz_args()))
-        actual = sum(
-            rate for (label, rate) in zip(keys(tendency), rates) if label.tracer === tracer
-        )
-        @test isapprox(actual, expected; atol=1e-18, rtol=1e-12)
-    end
-
-    growth_selection = (process=:growth_P, participants=(plankton=:P_1,))
-    growth = _process_diagnostics(bgc; growth_selection...)
-    specific_growth = _process_diagnostics(
-        bgc; growth_selection..., normalization=:plankton
+    @test biogeochemical_diagnostics(
+        bgc, history, (Growth, :remineralization); auxiliary
+    ) == biogeochemical_diagnostics(
+        bgc, history, (:growth_P, :remineralization); auxiliary
     )
+    @test diagnostic_at(bgc, state, Tendency; tracer=(:P, :P_1), auxiliary) ==
+        diagnostic_at(bgc, state, Tendency; tracer=:P, auxiliary)
+
+    # The raw process output is always a tracer-indexed tendency, including
+    # when no tracer filter is specified.
+    tendency = diagnostic_at(bgc, state, Tendency; auxiliary)
+    expected = model_tendencies(bgc, runtime_npz_args())
+    @test Set(keys(tendency)) == Set(keys(expected))
+    @test all(
+        isapprox(tendency[name], value; atol=1e-18, rtol=1e-12) for
+        (name, value) in pairs(expected)
+    )
+    growth = diagnostic_at(bgc, state, Growth; auxiliary)
+    @test growth.N < 0 && growth.P_1 > 0
+    @test diagnostic_at(bgc, state, Growth; tracer=:P_1, auxiliary) == (P_1=growth.P_1,)
+    @test diagnostic_at(bgc, state, Remineralization; auxiliary).D ≈
+        -state.D * params.detritus_remineralization
+
     mu, alpha, half = params.maximum_growth_rate[1],
     params.alpha[1],
     params.nutrient_half_saturation[1]
@@ -61,59 +58,6 @@ using SciMLBase: successful_retcode
         return mu * light / sqrt(mu^2 + light^2) * N / (half + N)
     end
     expected_growth = growth_factor(mu, state.N, auxiliary.PAR)
-    @test only(@inferred(specific_growth(state; auxiliary))) ≈ expected_growth
-    @test only(growth(state; auxiliary)) ≈ expected_growth * state.P_1
-    absent = merge(state, (P_1=0.0,))
-    @test only(growth(absent; auxiliary)) == 0
-    @test only(specific_growth(absent; auxiliary)) ≈ expected_growth
-
-    selection = (process=:grazing_Z_on_P, participants=(consumer=:Z_1, resource=:P_1))
-    grazing = _process_diagnostics(bgc; selection...)
-    specific_grazing = _process_diagnostics(bgc; selection..., normalization=:all)
-    @test map(label -> label.normalizer, keys(specific_grazing)) == (:P_1, :Z_1)
-    @test keys(
-        _process_diagnostics(bgc; selection..., normalization=(:inventory, :consumer))
-    ) == keys(specific_grazing)
-    pal = params.palatability_matrix[1, 1]
-    other_pal = params.palatability_matrix[1, 2]
-    grazing_rate(s) =
-        params.maximum_predation_rate[1] * pal * s.Z_1 /
-        (params.holling_half_saturation[1] + pal * s.P_1 + other_pal * s.P_2)
-    for s in (state, absent)
-        expected = grazing_rate(s)
-        @test only(grazing(s; auxiliary)) ≈ expected * s.P_1
-        prey_rate, consumer_rate = specific_grazing(s; auxiliary)
-        @test prey_rate ≈ expected
-        @test consumer_rate ≈ expected * s.P_1 / s.Z_1
-    end
-    consumer_absent = merge(state, (Z_1=0.0,))
-    @test specific_grazing(consumer_absent; auxiliary)[2] ≈
-        specific_grazing(state; auxiliary)[2]
-    retained = _process_diagnostics(bgc; selection..., quantity=:tendency, tracer=:Z_1)
-    @test only(retained(state; auxiliary)) ≈
-        only(grazing(state; auxiliary)) * params.assimilation_matrix[1, 1]
-    specific_loss = _process_diagnostics(
-        bgc;
-        process=Grazing,
-        participants=selection.participants,
-        tracer=:P_1,
-        normalization=:inventory,
-    )
-    @test only(specific_loss(absent; auxiliary)) ≈ -grazing_rate(absent)
-    @test only(_process_diagnostics(bgc; process=:remineralization)(state; auxiliary)) ≈
-        state.D * params.detritus_remineralization
-    @test_throws ArgumentError _process_diagnostics(bgc; process=:not_a_process)
-    @test_throws ArgumentError _process_diagnostics(bgc; tracer=:P_1, quantity=:flux)
-    @test_throws ArgumentError _process_diagnostics(bgc; tracer=(:P_1, :unknown))
-    @test_throws ArgumentError _process_diagnostics(
-        bgc; growth_selection..., normalization=:consumer
-    )
-    @test_throws ArgumentError growth(state)
-    @test_throws DimensionMismatch growth([1.0]; auxiliary)
-
-    # Standard diagnostics aggregate by reference biomass, preserve zero-biomass
-    # rate factors, and report gains and losses as positive magnitudes.
-    history = (t=[0.0, 1.0], u=[state, absent])
     npp = biogeochemical_diagnostics(bgc, history, NPP; tracer=:P_1, auxiliary)
     @test npp.keys == (:P_1,)
     @test only.(npp.values) ≈ [expected_growth * state.P_1, 0.0]
@@ -121,6 +65,8 @@ using SciMLBase: successful_retcode
         bgc, history, NPP; tracer=:P_1, specific=true, auxiliary
     )
     @test only.(specific_npp.values) ≈ fill(expected_growth, 2)
+    absent = last(history.u)
+    consumer_absent = merge(state, (Z_1=0.0,))
     function specific_ingestion(s, j, k)
         food = sum(params.palatability_matrix[j, l] * s[Symbol("P_$l")] for l in 1:2)
         return params.maximum_predation_rate[j] * params.palatability_matrix[j, k] /
@@ -161,8 +107,6 @@ using SciMLBase: successful_retcode
     end
     @test biogeochemical_diagnostics(bgc, history, NPP; tracer=:P, auxiliary) ==
         biogeochemical_diagnostics(bgc, history, NPP; tracer=(:P_1, :P_2), auxiliary)
-    @test biogeochemical_diagnostics(bgc, history, Growth; tracer=:P, auxiliary) ==
-        biogeochemical_diagnostics(bgc, history, :growth_P; tracer=:P, auxiliary)
     @test_throws ArgumentError biogeochemical_diagnostics(
         bgc, history, Photosynthesis; auxiliary
     )
@@ -170,22 +114,35 @@ using SciMLBase: successful_retcode
         bgc, history, Grazing; specific=true, auxiliary
     )
 
-    # Reuse the same selected evaluator with a changing parameter vector and forcing.
-    active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
-    objective(x) = only(
-        specific_growth(
-            state, parameterized(bgc, [x]; active_parameters=active); auxiliary
-        ),
+    @test_throws ArgumentError biogeochemical_diagnostics(
+        bgc, history, :not_a_process; auxiliary
     )
+    @test_throws ArgumentError biogeochemical_diagnostics(
+        bgc, history, Growth; tracer=(:P_1, :unknown), auxiliary
+    )
+    @test_throws ArgumentError biogeochemical_diagnostics(bgc, history, NPP)
+    @test_throws DimensionMismatch diagnostic_at(bgc, [1.0], NPP; auxiliary)
+
+    # The common numerical evaluator remains concrete and differentiable with active parameters.
+    selected = Agate.Diagnostics._select_diagnostics(bgc, NPP, :P_1, true)
+    @test only(
+        @inferred(
+            Agate.Diagnostics._evaluate_diagnostics(selected, bgc, state, (auxiliary.PAR,))
+        ),
+    ) ≈ expected_growth
+    active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
+    objective(x) = diagnostic_at(
+        parameterized(bgc, [x]; active_parameters=active),
+        state,
+        NPP;
+        tracer=:P_1,
+        specific=true,
+        auxiliary,
+    ).P_1
     delta = mu * 1e-4
     @test ForwardDiff.derivative(objective, mu) ≈
         (objective(mu + delta) - objective(mu - delta)) / (2delta) rtol = 1e-6
     p = [1.5mu]
-    current = parameterized(bgc, p; active_parameters=active)
-    current_growth = _process_diagnostics(
-        current; growth_selection..., normalization=:plankton
-    )
-    @test only(current_growth(state; auxiliary)) == objective(only(p))
     forcing = (PAR=t -> 100.0 + t / day,)
     problem = ode_problem(
         bgc, runtime_npz_u0(), (0.0, day); p, active_parameters=active, auxiliary=forcing
@@ -205,13 +162,13 @@ using SciMLBase: successful_retcode
         current, sol, NPP; tracer=:P_1, specific=true, times=[day / 4], auxiliary=forcing
     )
     @test only(only(sampled.values)) ≈
-        only(specific_growth(sol(day / 4), current; auxiliary=forcing, t=day / 4))
+        growth_factor(only(p), sol(day / 4)[1], forcing.PAR(day / 4))
     budget = biogeochemical_diagnostics(
         current, sol, Tendency; tracer=:P_1, auxiliary=forcing
     )
     for (values, u, t) in zip(budget.values, sol.u, sol.t)
         expected = current(Val(:P_1), 0, 0, 0, t, u..., forcing.PAR(t))
-        @test isapprox(sum(values), expected; atol=1e-18, rtol=1e-12)
+        @test isapprox(only(values), expected; atol=1e-18, rtol=1e-12)
     end
 end
 
@@ -220,13 +177,11 @@ end
     plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
     bgc, recipe = Agate.Construction.construct_plus_recipe(family; plankton_pfts)
     replayed = Agate.Construction.construct(family, recipe)
-    @test diagnostic_catalogue(bgc) == diagnostic_catalogue(replayed)
     # Default runtime NPZ fixture uses two phytoplankton and two zooplankton classes.
     state = runtime_npz_test_state()
     auxiliary = (PAR=100.0,)
-    selection = (process=:grazing_Z_on_P, participants=(consumer=:Z_1, resource=:P_1))
-    @test _process_diagnostics(bgc; selection...)(state; auxiliary) ==
-        _process_diagnostics(replayed; selection...)(state; auxiliary)
+    @test diagnostic_at(bgc, state, GrazingGain; auxiliary) ==
+        diagnostic_at(replayed, state, GrazingGain; auxiliary)
     traits = Agate.Construction.active_traits(
         family, recipe; trait_selection=(specificity=(:Z_1,),)
     )
@@ -235,10 +190,9 @@ end
     updated = Agate.Construction.construct(
         family; plankton_pfts, parameter_overrides=(specificity=(Z_1=only(tau),),)
     )
-    diagnostic = _process_diagnostics(traits.bgc; selection...)
     current = parameterized(traits.bgc, p; active_parameters=traits.active_parameters)
-    @test only(diagnostic(state, current; auxiliary)) ≈
-        only(_process_diagnostics(updated; selection...)(state; auxiliary))
+    @test diagnostic_at(current, state, GrazingGain; auxiliary).Z_1 ≈
+        diagnostic_at(updated, state, GrazingGain; auxiliary).Z_1
 end
 
 @testset "BoxModel diagnostic output" begin
@@ -347,8 +301,15 @@ end
         ),
     )
     history = (t=[0.0], u=[(P_1=2.0, D=0.0)])
-    for (selector, expected) in ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Tendency, -0.32))
-        diagnostic = biogeochemical_diagnostics(bgc, history, selector; tracer=:P_1)
-        @test sum(only(diagnostic.values)) ≈ expected
+    for (selector, expected) in
+        ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Grazing, -0.32), (Tendency, -0.32))
+        @test diagnostic_at(bgc, only(history.u), selector; tracer=:P_1).P_1 ≈ expected
     end
+    for (selector, expected) in ((GrazingLoss, 0.4), (GrazingGain, 0.24))
+        @test diagnostic_at(bgc, only(history.u), selector; tracer=:P_1, specific=true).P_1 ≈
+            expected
+    end
+    @test_throws ArgumentError biogeochemical_diagnostics(
+        bgc, history, Grazing; tracer=:P_1, specific=true
+    )
 end

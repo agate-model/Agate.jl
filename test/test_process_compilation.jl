@@ -1,4 +1,3 @@
-using Agate.Diagnostics: diagnostic_catalogue, _process_diagnostics
 using Agate.Compilation: CompileContext, input_operand, process_parameter_operands
 using Agate.Processes: ModelDefinition
 using Agate.Parameters: Parameter
@@ -68,13 +67,11 @@ end
     bgc = Agate.Construction.construct(definition)
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
-    @test only(diagnostic_catalogue(bgc)).participants ==
-        (source=:source, destination=:sink)
-    @test only(
-        _process_diagnostics(bgc; process=ExtensionTransfer)((source=2.0, sink=1.0))
-    ) == 1.0
-    specific = _process_diagnostics(bgc; process=:transfer, normalization=:source)
-    @test only(specific((source=0.0, sink=1.0))) == 0.5
+    @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
+        (source=-1.0, sink=1.0)
+    @test diagnostic_at(
+        bgc, (source=0.0, sink=1.0), :transfer; tracer=:source, specific=true
+    ) == (source=-0.5,)
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(transfer_rate=0.0,)
     )

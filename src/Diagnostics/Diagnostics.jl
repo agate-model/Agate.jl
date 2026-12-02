@@ -6,8 +6,11 @@ using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers, required_biogeochemical_auxiliary_fields
 using ..Compilation:
     RateOp,
+    FluxSpec,
     FluxTerm,
     Weight,
+    group_fluxes,
+    compile_tendency,
     operand_values,
     apply_rate_factors,
     _sum_fluxes,
@@ -19,7 +22,7 @@ using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
 
 export box_model_budget
 export box_model_mass_balance
-export diagnostic_catalogue, biogeochemical_diagnostics
+export biogeochemical_diagnostics
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
 export HeterotrophicProduction, Exudation, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse

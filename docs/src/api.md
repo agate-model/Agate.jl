@@ -168,7 +168,6 @@ Agate.Parameters.BroadcastConsumerAcrossResources
 See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usage, scientific definitions and output conventions.
 
 ```@docs
-Agate.Diagnostics.diagnostic_catalogue
 Agate.Diagnostics.biogeochemical_diagnostics
 ```
 

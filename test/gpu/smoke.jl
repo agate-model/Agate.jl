@@ -124,7 +124,11 @@ using Oceananigans.Grids: Periodic, Bounded
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
         )
-        @test !isempty(Agate.Diagnostics.diagnostic_catalogue(direct))
+        @test !isempty(
+            Agate.Diagnostics._select_diagnostics(
+                direct, Agate.Diagnostics.Tendency, nothing, false
+            ).labels,
+        )
         @test direct.parameters.maximum_growth_rate isa array_type(GPU())
         @test direct.parameters.palatability_matrix isa array_type(GPU())
         @test direct.parameters.assimilation_matrix isa array_type(GPU())

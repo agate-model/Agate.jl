@@ -69,10 +69,19 @@ function _standard_terms(group, selector, mappings)
     return nothing
 end
 
-function _specific_rate(group, role)
-    role in _specific_roles(group.rate) ||
-        throw(ArgumentError("No analytic specific rate for $(group.process), role :$role."))
-    return SpecificRate(role, group.rate)
+function _specific_rate(rate, role, process)
+    role in _specific_roles(rate) ||
+        throw(ArgumentError("No analytic specific rate for $process, role :$role."))
+    return SpecificRate(role, rate)
+end
+
+# Both scientific rates and raw process contributions lower to ordinary fluxes.
+function _routed_evaluator(bgc, fluxes, selector)
+    isempty(fluxes) &&
+        throw(ArgumentError("No $selector diagnostics match the selected tracers."))
+    grouped = group_fluxes(Tuple(fluxes))
+    terms = map(fluxes -> compile_tendency(fluxes).terms, values(grouped))
+    return _diagnostic_evaluator(bgc, keys(grouped), terms)
 end
 
 function _standard_evaluator(bgc, selector, tracer, specific)
@@ -93,52 +102,43 @@ function _standard_evaluator(bgc, selector, tracer, specific)
         all(in(known), keys(getproperty(mappings, nameof(selector)))) ||
             throw(ArgumentError("Unknown process in the provider's $selector mapping."))
     end
-    labels = Symbol[]
-    terms = Vector{Any}[]
+    fluxes = FluxSpec[]
     for group in _diagnostic_groups(bgc)
         row = _standard_terms(group, selector, mappings)
         isnothing(row) && continue
         target, role, weights = row
         _matches(target, selected) || continue
-        rate = specific ? _specific_rate(group, role) : group.rate
-        i = findfirst(==(target), labels)
-        if isnothing(i)
-            push!(labels, target)
-            push!(terms, Any[])
-            i = length(labels)
-        end
-        append!(terms[i], (FluxTerm(rate, weight) for weight in weights))
+        rate = specific ? _specific_rate(group.rate, role, group.process) : group.rate
+        append!(fluxes, (FluxSpec(target, rate, weight) for weight in weights))
     end
-    isempty(labels) && throw(
-        ArgumentError("No $selector diagnostics are represented for the selected tracers."),
-    )
-    return _diagnostic_evaluator(bgc, Tuple(labels), Tuple(Tuple.(terms)))
-end
-
-# Resolve the normalizer from a selected target or from the sole supported role.
-# Raw grazing without a target is ambiguous: use GrazingGain or GrazingLoss.
-function _raw_specific_role(group, target)
-    roles = _specific_roles(group.rate)
-    matched = filter(
-        role ->
-            hasproperty(group.participants, role) &&
-            (isnothing(target) || getproperty(group.participants, role) === target),
-        roles,
-    )
-    length(matched) == 1 || throw(
-        ArgumentError(
-            "Specific rate for $(group.process) is ambiguous or unsupported; select a focal tracer or a scientific gain/loss diagnostic.",
-        ),
-    )
-    return only(matched)
+    return _routed_evaluator(bgc, fluxes, selector)
 end
 
 function _raw_evaluator(bgc, selector, tracer, specific)
-    routed = selector === Tendency || !isnothing(tracer)
+    selected = _resolve_tracers(bgc, tracer)
     process = selector === Tendency ? nothing : selector
-    return _process_diagnostics(
-        bgc; process, tracer, quantity=routed ? :tendency : :flux, specific
-    )
+    fluxes = FluxSpec[]
+    for entry in _process_fluxes(bgc)
+        _process_matches(entry, process) || continue
+        for flux in entry.fluxes
+            _matches(flux.target, selected) || continue
+            rate = flux.rate
+            if specific
+                roles = filter(_specific_roles(rate)) do role
+                    return hasproperty(flux.participants, role) &&
+                           flux.participants[role] === flux.target
+                end
+                length(roles) == 1 || throw(
+                    ArgumentError(
+                        "No unambiguous specific rate for $(entry.name) and :$(flux.target); select a supported tracer or scientific diagnostic.",
+                    ),
+                )
+                rate = SpecificRate(only(roles), rate)
+            end
+            push!(fluxes, FluxSpec(flux.target, rate, flux.weight))
+        end
+    end
+    return _routed_evaluator(bgc, fluxes, selector)
 end
 
 # Factor diagnostics evaluate the same compiled FactorOps, including individual
@@ -189,12 +189,11 @@ function _factor_evaluator(bgc, selector, tracer, specific)
 end
 
 function _diagnostic_evaluator(bgc, labels, terms)
-    return ProcessDiagnostics(
-        bgc,
+    return (;
         labels,
         terms,
-        Val(required_biogeochemical_tracers(bgc)),
-        Val(required_biogeochemical_auxiliary_fields(bgc)),
+        tracers=Val(required_biogeochemical_tracers(bgc)),
+        auxiliaries=required_biogeochemical_auxiliary_fields(bgc),
     )
 end
 
@@ -212,28 +211,19 @@ end
     biogeochemical_diagnostics(bgc, results, selector; tracer=nothing, specific=false,
                                auxiliary=(;), times=nothing)
 
-Evaluate biological rates or limitation factors at saved times of a SciML solution or
-BoxModel output (a NamedTuple of one-cell `FieldTimeSeries`). Supply the original
-auxiliary forcing for SciML; for BoxModel, include saved auxiliary series or supply
-constant/time-dependent forcing explicitly. `times` selects or interpolates SciML
-states and selects saved BoxModel times. Use the realized/parameterized BGC from the run.
+Evaluate a scientific diagnostic, process name/type (or tuple), or limitation factor
+from a SciML solution, `(t, u)` history or named tuple of one-cell `FieldTimeSeries`.
+Use the model and auxiliary forcing from the simulation; `times` optionally selects
+saved times (or interpolates a SciML solution).
 
-Select a standard diagnostic (`NPP`, `GrazingGain`, `GrazingLoss`, `MortalityLoss`,
-`HeterotrophicProduction`, `Exudation`, `Biosynthesis`, `Photosynthesis`, `Respiration`),
-a process type/name (or tuple), `Tendency`, or a factor type (`Light`,
-`NutrientLimitation`, `Temperature`, `NutrientResponse`, `QuotaResponse`). `tracer`
-selects a realized tracer, group, PFT or size class. Standard gains/losses are positive
-magnitudes, aggregated by reference biomass tracer; raw processes with a tracer or
-`Tendency` return signed routed contributions. `specific=true` uses analytic rate
-factors with the focal biomass as denominator. Unsupported or ambiguous selections error.
-
-Return `(times, keys, values)`: one tuple of values per time, in the order of `keys`.
-Standard rate keys are tracer symbols; raw process/factor keys describe each contribution.
-Rates are in the model's native inventory units per second, or s^-1 when normalized.
-NPP defaults to light-driven gross Growth before product routing, assuming respiration
-is implicit; this is a nitrogen-unit production proxy in nitrogen-based models.
-Explicit fixation/respiration requires provider `ModelFamilies.production_processes`
-mappings. No implicit carbon conversion or gross photosynthesis inference is performed.
+`tracer` filters the output by tracer, size class, component or PFT. Raw processes
+and `Tendency` return signed contributions summed per tracer. Standard rates are
+aggregated by reference biomass tracer. With `specific=true`, use the analytic rate
+per unit of that tracer where defined; ambiguous or unsupported selections error.
+Return `(times, keys, values)` with one tuple of values per time in key order.
+Rates use native inventory units per second (specific rates: s^-1); factor keys
+retain individual process/factor identities and their values are dimensionless.
+See the biogeochemical diagnostics guide for scientific definitions and examples.
 """
 function biogeochemical_diagnostics(
     bgc,
@@ -286,7 +276,7 @@ function _diagnostic_trajectory(d, bgc, results::NamedTuple, times, auxiliary)
         aux = map(driver -> _box_driver(driver, i, t), drivers)
         return _evaluate_diagnostics(d, bgc, state, aux)
     end
-    return (; times=collect(sample_times), keys=keys(d), values)
+    return (; times=collect(sample_times), keys=d.labels, values)
 end
 
 function _saved_indices(saved_times, times)

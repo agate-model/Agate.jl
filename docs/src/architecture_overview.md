@@ -66,11 +66,9 @@ those named structures.
 ## Biogeochemical diagnostic evaluation
 
 The host-side process metadata retains named rates, participant identities, factors and
-routed flux weights. Diagnostic selection resolves process types and tracer groups once,
-then builds a local evaluator using the compiled rate operands and flux terms. Standard
-scientific quantities combine these terms by reference biomass tracer; the SciML and
-OceanBioME box-model adapters supply saved tracer and auxiliary values to the same evaluator.
-The prognostic kernels continue to evaluate the static tendency IR.
+routed flux weights. Selection resolves process types and tracer groups once. Raw and
+standard rate diagnostics reuse the compiler's tracer grouping and static flux terms;
+SciML and OceanBioME box-model adapters supply saved states to the same evaluator.
 
 Model providers with separately represented fixation and respiration can specialize
 `Agate.ModelFamilies.production_processes(family)` to identify the gross reference-biomass

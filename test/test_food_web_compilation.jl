@@ -1,5 +1,4 @@
-using Agate.Diagnostics:
-    _process_diagnostics, biogeochemical_diagnostics, MortalityLoss, HeterotrophicProduction
+using Agate.Diagnostics: MortalityLoss, HeterotrophicProduction, GrazingGain, GrazingLoss
 using ForwardDiff
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_auxiliary_fields, required_biogeochemical_tracers
@@ -183,17 +182,6 @@ end
             ModelDefinition(; components, processes=(; mortality), parameters)
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
-        @test keys(_process_diagnostics(model; process=Mortality, tracer=:P_1)) == keys(
-            _process_diagnostics(
-                model; process=:mortality, tracer=(:P_1_nitrogen, :P_1_chlorophyll)
-            ),
-        )
-        specific = _process_diagnostics(
-            model;
-            process=:mortality,
-            participants=(inventory=:P_1_nitrogen,),
-            normalization=:inventory,
-        )
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
             tendencies = model_tendencies(model, food_web_args(model, state; temperature))
             expected = (
@@ -206,18 +194,32 @@ end
             )
             # Check the full loss and product budget, including non-elemental states.
             @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
-            input = food_web_args(model, state; temperature)[5:(end - 1)]
-            @test only(specific(input; auxiliary=(; temperature))) ≈ loss1 / 2
-            history = (t=[0.0], u=[state])
-            losses = biogeochemical_diagnostics(
-                model, history, MortalityLoss; tracer=:P_1, auxiliary=(; temperature)
+            @test diagnostic_at(
+                model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)
+            ) == diagnostic_at(
+                model,
+                state,
+                :mortality;
+                tracer=(:P_1_nitrogen, :P_1_chlorophyll),
+                auxiliary=(; temperature),
             )
-            @test losses.keys == (:P_1_nitrogen,)
-            @test only(only(losses.values)) ≈ loss1
+            losses = diagnostic_at(
+                model, state, MortalityLoss; tracer=:P_1, auxiliary=(; temperature)
+            )
+            @test keys(losses) == (:P_1_nitrogen,)
+            @test losses.P_1_nitrogen ≈ loss1
             absent = merge(state, (P_1_nitrogen=0.0,))
-            absent_input = food_web_args(model, absent; temperature)[5:(end - 1)]
             limit = formulation isa LinearMortality ? loss1 / 2 : 0.0
-            @test only(specific(absent_input; auxiliary=(; temperature))) ≈ limit
+            for (s, expected) in ((state, loss1 / 2), (absent, limit))
+                @test diagnostic_at(
+                    model,
+                    s,
+                    MortalityLoss;
+                    tracer=:P_1,
+                    specific=true,
+                    auxiliary=(; temperature),
+                ).P_1_nitrogen ≈ expected
+            end
         end
     end
 end
@@ -254,12 +256,12 @@ end
     @test :M ∈ participants(definition.processes.growth_autotrophs).plankton
     @test :M ∈ participants(definition.processes.grazing_living).consumer
     @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR, :temperature)
-    @test keys(_process_diagnostics(bgc; process=Grazing)) ==
-        keys(_process_diagnostics(bgc; process=:grazing_living))
-    @test length(keys(_process_diagnostics(bgc; process=Consumption))) >
-        length(keys(_process_diagnostics(bgc; process=Grazing)))
-
     state = (N=5.0, D=0.1, POM=0.5, P_1=0.05, B_1=0.03, M_1=0.02, Z_1=0.04)
+    auxiliary = (PAR=100.0, temperature=25.0)
+    @test diagnostic_at(bgc, state, Grazing; auxiliary) ==
+        diagnostic_at(bgc, state, :grazing_living; auxiliary)
+    @test :POM in keys(diagnostic_at(bgc, state, Consumption; auxiliary))
+    @test :POM ∉ keys(diagnostic_at(bgc, state, Grazing; auxiliary))
     args = food_web_args(bgc, state; PAR=100.0, temperature=25.0)
     tendencies = values(model_tendencies(bgc, args))
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
@@ -274,30 +276,18 @@ end
     @test process_compiler_isapprox(consumption30, 2 * consumption20)
     direct_consumption20 = -1.5e-5 * 0.03 * Agate.Processes.factor_value(Monod(), 0.5, 0.15)
     @test process_compiler_isapprox(consumption20, direct_consumption20)
-    history = (t=[0.0], u=[food_web_args(bgc, consumption_state)[5:(end - 2)]])
-    production = biogeochemical_diagnostics(
-        bgc,
-        history,
-        HeterotrophicProduction;
-        tracer=:B,
-        auxiliary=(PAR=0.0, temperature=20.0),
-    )
-    @test only(only(production.values)) ≈
-        -direct_consumption20 * only(bgc.parameters.bacterial_assimilation)
-    specific_consumption = _process_diagnostics(
-        bgc;
-        process=:consume_POM,
-        participants=(consumer=:B_1, resource=:POM),
-        normalization=:all,
-    )
+    auxiliary = (PAR=0.0, temperature=20.0)
+    assimilation = only(bgc.parameters.bacterial_assimilation)
+    input = food_web_args(bgc, consumption_state)[5:(end - 2)]
+    @test diagnostic_at(bgc, input, HeterotrophicProduction; tracer=:B, auxiliary).B_1 ≈
+        -direct_consumption20 * assimilation
     for s in (consumption_state, (POM=0.0, B_1=0.03), (POM=0.5, B_1=0.0))
         input = food_web_args(bgc, s)[5:(end - 2)]
-        expected = (1.5e-5 * s.B_1 / (0.15 + s.POM), 1.5e-5 * s.POM / (0.15 + s.POM))
-        @test all(
-            isapprox.(
-                specific_consumption(input; auxiliary=(PAR=0.0, temperature=20.0)), expected
-            ),
+        specific = diagnostic_at(
+            bgc, input, :consume_POM; tracer=(:POM, :B_1), specific=true, auxiliary
         )
+        @test specific.POM ≈ -1.5e-5 * s.B_1 / (0.15 + s.POM)
+        @test specific.B_1 ≈ assimilation * 1.5e-5 * s.POM / (0.15 + s.POM)
     end
 
     growth_state = (N=5.0, P_1=0.05)
@@ -439,20 +429,18 @@ end
         (zero_proportional, 1.0, NaN),
         (zero_switching, 0.0, NaN),
     )
-        specific = _process_diagnostics(
-            model;
-            process=:grazing_living,
-            participants=(consumer=:Z_1, resource=:P_1),
-            normalization=:inventory,
+        auxiliary = (PAR=0.0, temperature=20.0)
+        for (p, b, expected) in (
+            (0.0, 1.0, other_prey_limit),
+            (0.0, 0.0, no_prey_limit),
+            (0.75, 0.25, first(prey_losses(model, 0.75, 0.25)) / 0.75),
         )
-        for (b, expected) in ((1.0, other_prey_limit), (0.0, no_prey_limit))
-            input = food_web_args(model, (P_1=0.0, B_1=b, Z_1=1.0))[5:(end - 2)]
-            actual = only(specific(input; auxiliary=(PAR=0.0, temperature=20.0)))
+            input = food_web_args(model, (P_1=p, B_1=b, Z_1=1.0))[5:(end - 2)]
+            actual = diagnostic_at(
+                model, input, GrazingLoss; tracer=:P_1, specific=true, auxiliary
+            ).P_1
             @test (isnan(expected) ? isnan(actual) : actual ≈ expected)
         end
-        input = food_web_args(model, (P_1=0.75, B_1=0.25, Z_1=1.0))[5:(end - 2)]
-        @test only(specific(input; auxiliary=(PAR=0.0, temperature=20.0))) ≈
-            first(prey_losses(model, 0.75, 0.25)) / 0.75
     end
 end
 
@@ -496,13 +484,11 @@ end
     )
     expected = (-p_loss, -b_loss, 0.7 * p_loss + 0.6 * b_loss, 0.3 * p_loss + 0.4 * b_loss)
     @test all(isapprox.(actual, expected))
-    specific = _process_diagnostics(
-        model;
-        process=Grazing,
-        participants=(consumer=:Z_1, resource=:P_1),
-        normalization=:all,
-    )
-    @test specific(args[5:end]) == (0.25 * 0.8 * 3.0, 0.25 * 0.8 * 2.0)
-    zero_prey = food_web_args(model, (P_1=0.0, B_1=4.0, Z_1=3.0))[5:end]
-    @test specific(zero_prey) == (0.25 * 0.8 * 3.0, 0.0)
+    for p in (2.0, 0.0)
+        input = food_web_args(model, (P_1=p, B_1=4.0, Z_1=3.0))[5:end]
+        @test diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true).P_1 ≈
+            0.25 * 0.8 * 3.0
+        @test diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true).Z_1 ≈
+            0.25 * (0.8 * 0.7 * p + 0.5 * 0.6 * 4.0)
+    end
 end

@@ -25,7 +25,9 @@ if "--baseline-only" ∉ ARGS
     history = (t=[0.0], u=[u])
     selected = Agate.Diagnostics._select_diagnostics(bgc, NPP, :P_1, true)
     println("Selected specific production (evaluation only)")
-    @btime $selected($u; auxiliary=$auxiliary)
+    @btime Agate.Diagnostics._evaluate_diagnostics(
+        $selected, $bgc, $u, $(values(auxiliary))
+    )
     println("Specific production (selection and evaluation)")
     @btime biogeochemical_diagnostics(
         $bgc, $history, NPP; tracer=:P_1, specific=true, auxiliary=$auxiliary

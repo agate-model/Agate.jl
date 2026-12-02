@@ -1,5 +1,4 @@
-using Agate.Diagnostics:
-    _process_diagnostics, biogeochemical_diagnostics, Exudation, Biosynthesis
+using Agate.Diagnostics: Exudation, Biosynthesis
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -151,24 +150,15 @@ using Agate.Processes:
             (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04),
         )
         state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
-        flux = _process_diagnostics(model; process=:growth)
-        @test only(flux(state)) == 1.0
-        diagnostic = _process_diagnostics(model; process=:growth, quantity=:tendency)
         expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
-        @test all(
-            value ≈ expected[label.tracer] for
-            (label, value) in zip(keys(diagnostic), diagnostic(state))
-        )
-        history = (t=[0.0], u=[state])
+        diagnostic = diagnostic_at(model, state, :growth)
+        @test all(diagnostic[name] ≈ value for (name, value) in pairs(expected))
         for (selector, value) in ((Exudation, 0.2), (Biosynthesis, 0.8))
-            result = biogeochemical_diagnostics(model, history, selector; tracer=:P)
-            @test result.keys == (:P,)
-            @test only(only(result.values)) ≈ value
+            @test diagnostic_at(model, state, selector; tracer=:P).P ≈ value
         end
-        retained = _process_diagnostics(
-            model; process=Growth, tracer=:P, normalization=:plankton
-        )
-        @test only(retained(merge(state, (P=0.0,)))) ≈ 0.4
+        @test diagnostic_at(
+            model, merge(state, (P=0.0,)), Growth; tracer=:P, specific=true
+        ).P ≈ 0.4
 
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
             @test_throws ArgumentError Agate.Construction.construct(
