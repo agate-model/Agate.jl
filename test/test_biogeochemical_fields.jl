@@ -30,9 +30,9 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
         averages = joinpath(dir, "averages.jld2")
         simulation = Simulation(model; Δt=10.0, stop_time=20.0, verbose=false)
         simulation.output_writers[:rates] = JLD2Writer(model, outputs; filename,
-            schedule=TimeInterval(20.0), overwrite_files=true)
+            array_type=Array{Float64}, schedule=TimeInterval(20.0), overwrite_files=true)
         simulation.output_writers[:averages] = JLD2Writer(model, averaged; filename=averages,
-            schedule=AveragedTimeInterval(20.0), overwrite_files=true)
+            array_type=Array{Float64}, schedule=AveragedTimeInterval(20.0), overwrite_files=true)
         run!(simulation)
         foreach(compute!, values(merge(outputs, specific)))
         # Compare the actual final live state against the existing local evaluator.
@@ -93,7 +93,7 @@ end
         filename = joinpath(dir, "diagnostics.jld2")
         simulation = Simulation(model; Δt=600.0, stop_time=1200.0, verbose=false)
         simulation.output_writers[:fields] = JLD2Writer(
-            model, merge(model.fields, outputs); filename, schedule=TimeInterval(600.0), overwrite_files=true,
+            model, merge(model.fields, outputs); filename, array_type=Array{Float64}, schedule=TimeInterval(600.0), overwrite_files=true,
         )
         run!(simulation)
         rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss); tracer=:P)

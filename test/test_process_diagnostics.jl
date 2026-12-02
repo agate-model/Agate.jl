@@ -109,7 +109,7 @@ using DiffEqCallbacks: SavedValues, SavingCallback
         parameterized(bgc, integrator.p; active_parameters=active), u; auxiliary=forcing, t
     )
     times = [0.0, day / 2, day]
-    callback = SavingCallback(sample, saved; saveat=times, save_start=true, save_end=true)
+    callback = SavingCallback(sample, saved; saveat=times)
     sol = solve(problem, Tsit5(); saveat=times, callback)
     @test successful_retcode(sol)
     @test saved.t == sol.t == times
