@@ -21,12 +21,15 @@ println("Prognostic P_1 tendency, no diagnostics")
 @btime benchmark_tendency($bgc, $u, $auxiliary)
 
 if "--baseline-only" ∉ ARGS
-    selected = process_diagnostics(
-        bgc; process=Growth, participants=(plankton=:P_1,), normalization=:plankton
-    )
-    all_rates = process_diagnostics(bgc; quantity=:tendency)
-    println("Selected specific growth rate")
+    # Separate the one-off selection cost from evaluating preselected rates.
+    history = (t=[0.0], u=[u])
+    selected = Agate.Diagnostics._select_diagnostics(bgc, NPP, :P_1, true)
+    println("Selected specific production (evaluation only)")
     @btime $selected($u; auxiliary=$auxiliary)
-    println("All routed tendencies")
-    @btime $all_rates($u; auxiliary=$auxiliary)
+    println("Specific production (selection and evaluation)")
+    @btime biogeochemical_diagnostics(
+        $bgc, $history, NPP; tracer=:P_1, specific=true, auxiliary=$auxiliary
+    )
+    println("All routed tendencies (selection and evaluation)")
+    @btime biogeochemical_diagnostics($bgc, $history, Tendency; auxiliary=$auxiliary)
 end

@@ -1,5 +1,5 @@
 using Agate
-using Agate.Diagnostics: process_diagnostics
+using Agate.Diagnostics: _process_diagnostics
 using Agate.Processes: Growth
 using Agate.Introspection:
     tracer_names,
@@ -85,8 +85,8 @@ using Test
         for (group, classes) in (
             (:diat, Tuple(named_pfts.diat)), (:P, Tuple([named_pfts.diat; named_pfts.dino]))
         )
-            @test keys(process_diagnostics(named_bgc; process=Growth, tracer=group)) ==
-                keys(process_diagnostics(named_bgc; process=Growth, tracer=classes))
+            @test keys(_process_diagnostics(named_bgc; process=Growth, tracer=group)) ==
+                keys(_process_diagnostics(named_bgc; process=Growth, tracer=classes))
         end
         @test plankton_diameters(named_bgc) ≈ [2.0, 5.0, 10.0, 8.0, 20.0, 100.0, 30.0, 60.0]
 

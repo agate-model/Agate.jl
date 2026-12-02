@@ -6,7 +6,8 @@ import Oceananigans
 
 using Oceananigans.Architectures: architecture, child_architecture, CPU, GPU
 
-using ..ModelFamilies: AbstractModelFamily, default_components, plankton_roles
+using ..ModelFamilies:
+    AbstractModelFamily, default_components, plankton_roles, production_processes
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
 
@@ -221,7 +222,11 @@ function _construct_process_definition(
             parameter_axes=parameter_plan_metadata(canonical, parameter_plan),
             parameter_constraints=constraints,
         ),
-        (; model_settings, process_fluxes),
+        (;
+            model_settings,
+            process_fluxes,
+            production_processes=production_processes(derivation_owner),
+        ),
     )
     sinking_velocities = if isnothing(sinking_tracers)
         nothing

@@ -180,6 +180,7 @@ function model_process_fluxes(context::CompileContext)
         (;
             name=process_id(named),
             process_type=typeof(named.process),
+            factor_definitions=factors(named),
             fluxes=process_fluxes(named, context),
         ) for named in values(context.definition.processes)
     ]

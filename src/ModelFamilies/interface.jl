@@ -63,3 +63,15 @@ function default_processes(::AbstractModelFamily)
         ),
     )
 end
+
+"""
+    production_processes(owner)
+
+Optional scientific mapping for separately represented photosynthesis and respiration.
+Return named tuples of process names and signed unit coefficients, e.g.
+`(NPP=(fixation=1, respiration=-1), Photosynthesis=(fixation=1,),
+Respiration=(respiration=1,))`. Each mapped gross rate must be in the reference
+biomass units of its `plankton` participant. Define this method for a model family
+when its growth laws do not already represent net photosynthetic production.
+"""
+production_processes(owner) = (;)

@@ -1,4 +1,5 @@
-using Agate.Diagnostics: process_diagnostics
+using Agate.Diagnostics:
+    _process_diagnostics, biogeochemical_diagnostics, MortalityLoss, HeterotrophicProduction
 using ForwardDiff
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_auxiliary_fields, required_biogeochemical_tracers
@@ -182,12 +183,12 @@ end
             ModelDefinition(; components, processes=(; mortality), parameters)
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
-        @test keys(process_diagnostics(model; process=Mortality, tracer=:P_1)) == keys(
-            process_diagnostics(
+        @test keys(_process_diagnostics(model; process=Mortality, tracer=:P_1)) == keys(
+            _process_diagnostics(
                 model; process=:mortality, tracer=(:P_1_nitrogen, :P_1_chlorophyll)
             ),
         )
-        specific = process_diagnostics(
+        specific = _process_diagnostics(
             model;
             process=:mortality,
             participants=(inventory=:P_1_nitrogen,),
@@ -207,6 +208,12 @@ end
             @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
             input = food_web_args(model, state; temperature)[5:(end - 1)]
             @test only(specific(input; auxiliary=(; temperature))) ≈ loss1 / 2
+            history = (t=[0.0], u=[state])
+            losses = biogeochemical_diagnostics(
+                model, history, MortalityLoss; tracer=:P_1, auxiliary=(; temperature)
+            )
+            @test losses.keys == (:P_1_nitrogen,)
+            @test only(only(losses.values)) ≈ loss1
             absent = merge(state, (P_1_nitrogen=0.0,))
             absent_input = food_web_args(model, absent; temperature)[5:(end - 1)]
             limit = formulation isa LinearMortality ? loss1 / 2 : 0.0
@@ -247,10 +254,10 @@ end
     @test :M ∈ participants(definition.processes.growth_autotrophs).plankton
     @test :M ∈ participants(definition.processes.grazing_living).consumer
     @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR, :temperature)
-    @test keys(process_diagnostics(bgc; process=Grazing)) ==
-        keys(process_diagnostics(bgc; process=:grazing_living))
-    @test length(keys(process_diagnostics(bgc; process=Consumption))) >
-        length(keys(process_diagnostics(bgc; process=Grazing)))
+    @test keys(_process_diagnostics(bgc; process=Grazing)) ==
+        keys(_process_diagnostics(bgc; process=:grazing_living))
+    @test length(keys(_process_diagnostics(bgc; process=Consumption))) >
+        length(keys(_process_diagnostics(bgc; process=Grazing)))
 
     state = (N=5.0, D=0.1, POM=0.5, P_1=0.05, B_1=0.03, M_1=0.02, Z_1=0.04)
     args = food_web_args(bgc, state; PAR=100.0, temperature=25.0)
@@ -267,7 +274,17 @@ end
     @test process_compiler_isapprox(consumption30, 2 * consumption20)
     direct_consumption20 = -1.5e-5 * 0.03 * Agate.Processes.factor_value(Monod(), 0.5, 0.15)
     @test process_compiler_isapprox(consumption20, direct_consumption20)
-    specific_consumption = process_diagnostics(
+    history = (t=[0.0], u=[food_web_args(bgc, consumption_state)[5:(end - 2)]])
+    production = biogeochemical_diagnostics(
+        bgc,
+        history,
+        HeterotrophicProduction;
+        tracer=:B,
+        auxiliary=(PAR=0.0, temperature=20.0),
+    )
+    @test only(only(production.values)) ≈
+        -direct_consumption20 * only(bgc.parameters.bacterial_assimilation)
+    specific_consumption = _process_diagnostics(
         bgc;
         process=:consume_POM,
         participants=(consumer=:B_1, resource=:POM),
@@ -422,7 +439,7 @@ end
         (zero_proportional, 1.0, NaN),
         (zero_switching, 0.0, NaN),
     )
-        specific = process_diagnostics(
+        specific = _process_diagnostics(
             model;
             process=:grazing_living,
             participants=(consumer=:Z_1, resource=:P_1),
@@ -479,7 +496,7 @@ end
     )
     expected = (-p_loss, -b_loss, 0.7 * p_loss + 0.6 * b_loss, 0.3 * p_loss + 0.4 * b_loss)
     @test all(isapprox.(actual, expected))
-    specific = process_diagnostics(
+    specific = _process_diagnostics(
         model;
         process=Grazing,
         participants=(consumer=:Z_1, resource=:P_1),

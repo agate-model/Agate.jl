@@ -29,6 +29,7 @@ function _diagnostic_groups(bgc; selected_process=nothing)
                         entry.process_type,
                         participants=flux.participants,
                         rate=flux.rate,
+                        factor_definitions=entry.factor_definitions,
                         fluxes=Any[flux],
                         index=length(local_groups) + 1,
                     ),
@@ -128,40 +129,14 @@ function _participant_matches(group, participants)
     end
 end
 
-"""
-    process_diagnostics(bgc, solution; process=nothing, tracer=nothing, auxiliary=(;),
-                        times=solution.t, ...)
-    process_diagnostics(bgc; process=nothing, tracer=nothing, participants=(;),
-                        quantity=isnothing(tracer) ? :flux : :tendency, normalization=nothing)
-
-Evaluate biological process rates along a SciML solution, or construct a reusable local
-evaluator with the second signature. Select processes by declared name, process type
-(e.g. `Growth`, `Grazing`, `Mortality`), or a tuple of names/types. Without a tracer
-selector, return gross process rates. With `tracer`, return signed contributions to the
-selected concrete tracer, component, PFT or size class (or tuple thereof). Exact tracer
-names take precedence, then components, PFTs and size classes. Individual contributions
-are retained; sums across tracers must respect their units.
-
-Set `quantity=:tendency` for all routed contributions. The `participants` keyword filters
-realized participant roles. Normalize analytically by a participant role (or `:all`).
-Selections with no matching entries raise `ArgumentError`.
-
-For trajectories, return `(times, keys, values)` with one diagnostic tuple per sampled
-state. Supply the auxiliary forcing used in the solve. For active parameters, use the
-same `Runtime.parameterized` model (e.g. with `solution.prob.p`).
-
-Evaluate a local evaluator `d` as `d(state; auxiliary=(;), t=0)` with named or ordered
-tracer values and auxiliary scalars or time functions; `keys(d)` identifies the entries.
-Use `d(state, current_bgc; auxiliary, t)` to reuse the selection with a parameterized
-wrapper of the same model.
-"""
-function process_diagnostics(
+function _process_diagnostics(
     bgc;
     process=nothing,
     participants::NamedTuple=(;),
     tracer=nothing,
     quantity=isnothing(tracer) ? :flux : :tendency,
     normalization=nothing,
+    specific=false,
 )
     quantity in (:flux, :tendency) ||
         throw(ArgumentError("Unknown diagnostic quantity :$quantity."))
@@ -176,22 +151,29 @@ function process_diagnostics(
     for group in _diagnostic_groups(bgc; selected_process=process)
         _participant_matches(group, participants) || continue
         description = _diagnostic_description(group)
-        roles = isnothing(normalization) ? (nothing,) : description.specific_roles
         targets = routed ? description.targets : (nothing,)
-        for role in roles
-            normalization === :all || _matches(role, normalization) || continue
-            rate = isnothing(role) ? group.rate : SpecificRate(role, group.rate)
-            normalizer = isnothing(role) ? nothing : getproperty(group.participants, role)
-            for target in targets
-                _matches(target, targets_filter) || continue
-                terms = if routed
-                    Tuple(
-                        FluxTerm(rate, flux.weight) for
-                        flux in group.fluxes if flux.target === target
-                    )
-                else
-                    (FluxTerm(rate, Weight{1}()),)
-                end
+        for target in targets
+            _matches(target, targets_filter) || continue
+            roles = if specific
+                (_raw_specific_role(group, target),)
+            elseif isnothing(normalization)
+                (nothing,)
+            else
+                description.specific_roles
+            end
+            weights = if routed
+                Tuple(f.weight for f in group.fluxes if f.target === target)
+            else
+                (Weight{1}(),)
+            end
+            for role in roles
+                specific ||
+                    normalization === :all ||
+                    _matches(role, normalization) ||
+                    continue
+                rate = isnothing(role) ? group.rate : SpecificRate(role, group.rate)
+                normalizer =
+                    isnothing(role) ? nothing : getproperty(group.participants, role)
                 push!(
                     labels,
                     (;
@@ -204,19 +186,13 @@ function process_diagnostics(
                         normalizer,
                     ),
                 )
-                push!(selected_terms, terms)
+                push!(selected_terms, Tuple(FluxTerm(rate, weight) for weight in weights))
             end
         end
     end
     isempty(selected_terms) &&
         throw(ArgumentError("No process diagnostics match the selection."))
-    return ProcessDiagnostics(
-        bgc,
-        Tuple(labels),
-        Tuple(selected_terms),
-        Val(required_biogeochemical_tracers(bgc)),
-        Val(required_biogeochemical_auxiliary_fields(bgc)),
-    )
+    return _diagnostic_evaluator(bgc, Tuple(labels), Tuple(selected_terms))
 end
 
 @inline function _diagnostic_inputs(::Val{Names}, state::NamedTuple) where {Names}
@@ -251,12 +227,12 @@ function (d::ProcessDiagnostics)(state, bgc=d.bgc; auxiliary=(;), t=0)
     return _evaluate_diagnostics(d, bgc, state, ode_auxiliary_values(source, t))
 end
 
-function process_diagnostics(bgc, solution; times=solution.t, auxiliary=(;), selection...)
-    d = process_diagnostics(bgc; selection...)
+function _trajectory_values(d, bgc, times, states, auxiliary)
     source = _diagnostic_auxiliary_source(d.auxiliaries, auxiliary)
-    states = times === solution.t ? solution.u : map(t -> solution(t), times)
     values = map(states, times) do state, t
         return _evaluate_diagnostics(d, bgc, state, ode_auxiliary_values(source, t))
     end
     return (; times=collect(times), keys=keys(d), values)
 end
+
+_solution_states(solution, times) = times == solution.t ? solution.u : map(solution, times)

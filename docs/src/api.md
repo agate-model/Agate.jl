@@ -163,63 +163,76 @@ Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
 ```
 
-### Process diagnostics
+### Biogeochemical diagnostics
 
-The [process diagnostics example](@ref process_diagnostics_example) shows how to
-post-process a model trajectory using the same compiled rates as its tendencies.
+The [biogeochemical diagnostics example](@ref process_diagnostics_example) uses an
+OceanBioME box model to examine production and losses. The same interface accepts
+SciML trajectories for calibration.
 
 ```julia
 using Agate.Diagnostics
 
-production = process_diagnostics(bgc, solution; process=Growth, auxiliary)
-grazing = process_diagnostics(bgc, solution; process=Grazing, tracer=:P, auxiliary)
-mortality = process_diagnostics(bgc, solution; process=Mortality, tracer=:P, auxiliary)
-budget = process_diagnostics(bgc, solution; tracer=:P_1, auxiliary)
+npp = biogeochemical_diagnostics(bgc, results, NPP; auxiliary)
+grazing = biogeochemical_diagnostics(bgc, results, GrazingLoss; tracer=:P, auxiliary)
+specific = biogeochemical_diagnostics(
+    bgc, results, GrazingGain; tracer=:Z_1, specific=true, auxiliary
+)
+budget = biogeochemical_diagnostics(bgc, results, Tendency; tracer=:P_1, auxiliary)
 ```
 
-Select processes by type or declared name. `Diagnostics` exports the process selectors
-`Growth`, `Grazing`, `Mortality`, `Consumption`, `NutrientUptake`, and
-`Remineralization`. `Grazing` selects living-prey
-consumption (linear and preferential grazing); `Consumption` also includes
-heterotrophic substrate uptake. Without `tracer`, the default is gross process
-fluxes. With `tracer`, the default is signed contributions to the selected
-tracer(s), including all routing and stoichiometric weights. A group, PFT or
-size-class selector expands to its realized tracers. For example, `:P` selects
-the phytoplankton group and `:P_1` selects its first size class. Contributions
-remain separate; sum only quantities with compatible units.
+Standard diagnostic quantities use the compiled rates and routing weights, with
+losses reported as positive magnitudes. They are aggregated by reference biomass
+tracer. The following Darwin3 correspondences apply when the model represents the
+corresponding physiology and the reference inventory is carbon.
 
-Gross growth need not equal net primary production or retained biomass growth:
-interpret it according to the provider's physiology, including respiration and
-product routing. Select `quantity=:tendency` for all routed contributions.
-With `normalization=nothing`, rates are volumetric. Select a participant role for
-an analytic specific rate, or `normalization=:all` for every supported role.
+| Selector                                     | Interpretation                                       | Darwin3 diagnostic         |
+|:-------------------------------------------- |:---------------------------------------------------- |:-------------------------- |
+| `NPP`                                        | Net photosynthetic production before exudation       | `PP`                       |
+| `Photosynthesis`                             | Explicit gross photosynthetic fixation               | `PC` (specific)            |
+| `Respiration`                                | Explicit respiratory loss                            | `Resp`                     |
+| `GrazingLoss`                                | Prey removed by grazing                              | `GR`                       |
+| `GrazingGain`                                | Assimilation by grazers                              | `GrGn`, `GrGC` (specific)  |
+| `HeterotrophicProduction`                    | Assimilation of non-living substrates                | `HP` (model-dependent)     |
+| `MortalityLoss`                              | Mortality of reference biomass                       | `Mort`                     |
+| `Exudation`                                  | Growth routed away from reference biomass            | `EXU`                      |
+| `Biosynthesis`                               | Growth and consumption retained as reference biomass | `BioSyn` (model-dependent) |
+| `Tendency`                                   | Signed contributions to selected tracers             | `gECO` (sum)               |
+| `Light`, `Temperature`, `NutrientLimitation` | Compiled growth factors                              | `fIph`, `fTph`, `fnut`     |
+| `NutrientResponse`, `QuotaResponse`          | Individual nutrient-response factors                 | `limN`, `limP`, etc.       |
 
-| Process                                    | Normalization role                                            |
-|:------------------------------------------ |:------------------------------------------------------------- |
-| Growth and quota-regulated nutrient uptake | `:plankton` (reference biomass)                               |
-| Grazing and heterotrophic consumption      | `:inventory` (removed state), `:consumer` (reference biomass) |
-| Mortality                                  | `:inventory`                                                  |
-| Remineralization                           | `:source`                                                     |
+See the [Darwin3 diagnostic definitions](https://darwin3.readthedocs.io/en/latest/phys_pkgs/darwin.html#diagnostics).
+Light-driven `Growth` provides the default NPP proxy when respiratory loss is implicit.
+For nitrogen models such as Onyx, production is in nitrogen units; carbon comparisons
+require an appropriate conversion. A provider can specify explicit fixation and
+respiration via `Agate.ModelFamilies.production_processes(family)`, returning named
+process coefficients (e.g. `NPP=(fixation=1, respiration=-1)`). Each mapped process
+must identify its reference biomass via `:plankton`. Providers own the correspondence
+between their physiology and these quantities. Explicit fixation and respiration
+are available only with declared mappings.
 
-For living grazing, `:resource` identifies the prey reference tracer, while
-`:inventory` identifies the particular state being removed. A normalized routed
-tendency uses the selected participant as its denominator, not necessarily the
-target tracer; units are s⁻¹ for like concentration units and time in seconds.
+Select a raw process using its name or type (`Growth`, `Grazing`, `Mortality`,
+`Consumption`, `NutrientUptake`, `Remineralization`), or a tuple of them. Raw rates
+without a tracer are gross; supplying `tracer` returns signed routed contributions.
+A group or PFT selects its realized tracers. `specific=true` normalizes analytically
+by the focal biomass; a raw process with ambiguous normalization requires a more
+specific selector. Rates retain the existing zero-biomass limits and shared
+consumer capacities; undefined singular limits return `NaN`. Limitation factors
+are dimensionless and remain separate.
 
-Specific rates retain all shared resource dependencies and environmental factors
-at zero normalizer. Quadratic mortality retains its reference biomass multiplier;
-quota regulation uses the model's existing absent-biomass convention. Switching
-grazing gives zero prey-specific loss with other palatable prey present, or the
-focal-prey invasion limit when all prey are absent. A singular zero half-saturation
-limit with nonzero numerator returns `NaN`.
+The return value contains `times`, `keys`, and `values` (one tuple per sampled
+state, ordered by the keys). Standard rate keys are reference tracer names. Raw
+process and factor keys identify individual contributions. Sum only rates with
+compatible units; specific rates across classes are not additive community rates.
 
-For `NPDPlankton`, evaluate `plankton.runtime` with its tracer and auxiliary order
-and zero exchange-pool concentrations. Native OceanBioME processes are evaluated
-separately. The local CPU evaluator can also be reused by spatial adapters.
+For SciML, supply the original auxiliary forcing and realized or parameterized
+model. For BoxModel, pass a named tuple of `FieldTimeSeries` for all tracers and
+any saved auxiliary fields. Missing drivers can be supplied through `auxiliary`.
+Saved fields must be single-cell series with matching times. The `times` keyword
+selects saved BoxModel times or evaluates a SciML solution at requested times.
 
 ```@docs
 Agate.Diagnostics.diagnostic_catalogue
-Agate.Diagnostics.process_diagnostics
+Agate.Diagnostics.biogeochemical_diagnostics
 ```
 
 ### Construction-trait sensitivity
