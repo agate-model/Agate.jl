@@ -28,26 +28,47 @@ realized or parameterized model that generated the trajectory.
 The optional `times` keyword selects saved box-model times or evaluates a SciML
 solution at the requested times.
 
+## Online spatial diagnostics
+
+Construct computed fields from a live Oceananigans model (including Agate-backed
+OceanBioME NPD models). For example, write monthly averaged phytoplankton production
+and losses using the existing Oceananigans output machinery:
+
+```julia
+outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
+simulation.output_writers[:biology] = JLD2Writer(
+    model, outputs; filename="biology.jld2", schedule=AveragedTimeInterval(30day),
+)
+```
+
+The named tuple contains fields such as `NPP_P_1`. Use `TimeInterval` instead for
+instantaneous output, or `compute!(outputs.NPP_P_1)` for direct evaluation. Rates
+are recomputed from the live state when sampled; averaged rates therefore account
+for changes in the drivers within the output interval. For coupled NPD models these
+are Agate's biological contributions, including virtual exchange fluxes, rather than
+all native OceanBioME or physical tendencies. The saved box-model and SciML workflows
+use the same rate expressions and require complete tracer states.
+
 ## Scientific quantities
 
 Standard rates are grouped by reference biomass tracer; grazing and mortality losses
 are positive magnitudes. The Darwin3 counterparts below apply when the model
 represents the corresponding physiology and the reference inventory is carbon.
 
-| Selector                                     | Interpretation                                       | Darwin3 diagnostic         |
-|:-------------------------------------------- |:---------------------------------------------------- |:-------------------------- |
-| `NPP`                                        | Net photosynthetic production before exudation       | `PP`                       |
-| `Photosynthesis`                             | Explicit gross photosynthetic fixation               | `PC` (specific)            |
-| `Respiration`                                | Explicit respiratory loss                            | `Resp`                     |
-| `GrazingLoss`                                | Prey removed by grazing                              | `GR`                       |
-| `GrazingGain`                                | Assimilation by grazers                              | `GrGn`, `GrGC` (specific)  |
-| `HeterotrophicProduction`                    | Assimilation of non-living substrates                | `HP` (model-dependent)     |
-| `MortalityLoss`                              | Mortality of reference biomass                       | `Mort`                     |
-| `Exudation`                                  | Growth routed away from reference biomass            | `EXU`                      |
-| `Biosynthesis`                               | Growth and consumption retained as reference biomass | `BioSyn` (model-dependent) |
-| `Tendency`                                   | Net biological tendency per tracer                   | `gECO`                     |
-| `Light`, `Temperature`, `NutrientLimitation` | Compiled growth factors                              | `fIph`, `fTph`, `fnut`     |
-| `NutrientResponse`, `QuotaResponse`          | Individual nutrient-response factors                 | `limN`, `limP`, etc.       |
+| Selector | Interpretation | Darwin3 diagnostic |
+| --- | --- | --- |
+| `NPP` | Net photosynthetic production before exudation | `PP` |
+| `Photosynthesis` | Explicit gross photosynthetic fixation | `PC` (specific) |
+| `Respiration` | Explicit respiratory loss | `Resp` |
+| `GrazingLoss` | Prey removed by grazing | `GR` |
+| `GrazingGain` | Assimilation by grazers | `GrGn`, `GrGC` (specific) |
+| `HeterotrophicProduction` | Assimilation of non-living substrates | `HP` (model-dependent) |
+| `MortalityLoss` | Mortality of reference biomass | `Mort` |
+| `Exudation` | Growth routed away from reference biomass | `EXU` |
+| `Biosynthesis` | Growth and consumption retained as reference biomass | `BioSyn` (model-dependent) |
+| `Tendency` | Net biological tendency per tracer | `gECO` |
+| `Light`, `Temperature`, `NutrientLimitation` | Compiled growth factors | `fIph`, `fTph`, `fnut` |
+| `NutrientResponse`, `QuotaResponse` | Individual nutrient-response factors | `limN`, `limP`, etc. |
 
 See the [Darwin3 diagnostic definitions](https://darwin3.readthedocs.io/en/latest/phys_pkgs/darwin.html#diagnostics).
 
@@ -82,16 +103,26 @@ per unit phytoplankton biomass:
 
 ```julia
 specific = biogeochemical_diagnostics(
-    bgc, results, GrazingLoss; tracer=:P_1, specific=true, auxiliary
+    bgc, results, GrazingLoss; tracer=:P_1, specific=true, auxiliary,
 )
 ```
 
-Rates are in the model's native inventory units per second, and specific rates
-are in s⁻¹. Agate evaluates the analytical rate factors, including their zero-biomass
-limits where defined. Undefined singular limits return `NaN`. Specific rates use
-the output tracer as denominator; unsupported or ambiguous normalizations raise an
-error (for example, raw self-grazing or quota uptake per internal nutrient rather
-than reference biomass). Limitation factors are dimensionless.
+Rates use native inventory units per second. Specific rates per unit of the output
+tracer are in s⁻¹. Use `normalize_by` for a different realized tracer, for example
+nitrogen uptake per unit of carbon in a variable-quota model:
+
+```julia
+uptake = biogeochemical_diagnostics(
+    bgc, results, NutrientUptake;
+    tracer=:P_1_nitrogen, normalize_by=:P_1_carbon, auxiliary,
+)
+```
+
+This rate has units of mmol N (mmol C)⁻¹ s⁻¹. `normalize_by` takes precedence over
+`specific` and applies to every selected contribution. Agate evaluates analytical
+rate factors, including zero-biomass limits where defined. Singular limits return
+`NaN` where implemented; unsupported or ambiguous normalizations raise an error.
+Limitation factors are dimensionless.
 
 ## Interpret and plot the results
 

@@ -8,9 +8,9 @@ include("Parameters/Parameters.jl")
 include("Processes/Processes.jl")
 include("Runtime/Runtime.jl")
 include("Compilation/Compilation.jl")
-include("Diagnostics/Diagnostics.jl")
 include("Construction/Construction.jl")
 include("Integrations/Integrations.jl")
+include("Diagnostics/Diagnostics.jl")
 include("Introspection.jl")
 
 using .Processes: ModelDefinition

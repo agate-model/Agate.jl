@@ -163,7 +163,10 @@ end
         DON=Pool(:nitrogen),
         PON=Pool(:nitrogen),
     )
-    state = (P_1_nitrogen=2.0, P_2_nitrogen=2.0, P_1_chlorophyll=0.5, P_2_chlorophyll=0.5)
+    state = (
+        DON=0.0, PON=0.0, P_1_nitrogen=2.0, P_2_nitrogen=2.0,
+        P_1_chlorophyll=0.5, P_2_chlorophyll=0.5,
+    )
     products = Products((dissolved=:DON, particulate=:PON); fractions=(dissolved=:share,))
     for (formulation, rate, thermal, q10, hot_losses) in (
         (LinearMortality(), 0.5, Q10(), 2.0, (2.0, 2.0)),
@@ -194,31 +197,15 @@ end
             )
             # Check the full loss and product budget, including non-elemental states.
             @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
-            @test diagnostic_at(
-                model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)
-            ) == diagnostic_at(
-                model,
-                state,
-                :mortality;
-                tracer=(:P_1_nitrogen, :P_1_chlorophyll),
-                auxiliary=(; temperature),
-            )
-            losses = diagnostic_at(
-                model, state, MortalityLoss; tracer=:P_1, auxiliary=(; temperature)
-            )
+            @test diagnostic_at(model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)) ==
+                diagnostic_at(model, state, :mortality; tracer=(:P_1_nitrogen, :P_1_chlorophyll), auxiliary=(; temperature))
+            losses = diagnostic_at(model, state, MortalityLoss; tracer=:P_1, auxiliary=(; temperature))
             @test keys(losses) == (:P_1_nitrogen,)
             @test losses.P_1_nitrogen ≈ loss1
             absent = merge(state, (P_1_nitrogen=0.0,))
             limit = formulation isa LinearMortality ? loss1 / 2 : 0.0
             for (s, expected) in ((state, loss1 / 2), (absent, limit))
-                @test diagnostic_at(
-                    model,
-                    s,
-                    MortalityLoss;
-                    tracer=:P_1,
-                    specific=true,
-                    auxiliary=(; temperature),
-                ).P_1_nitrogen ≈ expected
+                @test diagnostic_at(model, s, MortalityLoss; tracer=:P_1, specific=true, auxiliary=(; temperature)).P_1_nitrogen ≈ expected
             end
         end
     end
@@ -278,14 +265,11 @@ end
     @test process_compiler_isapprox(consumption20, direct_consumption20)
     auxiliary = (PAR=0.0, temperature=20.0)
     assimilation = only(bgc.parameters.bacterial_assimilation)
-    input = food_web_args(bgc, consumption_state)[5:(end - 2)]
-    @test diagnostic_at(bgc, input, HeterotrophicProduction; tracer=:B, auxiliary).B_1 ≈
-        -direct_consumption20 * assimilation
+    input = food_web_args(bgc, consumption_state)[5:end-2]
+    @test diagnostic_at(bgc, input, HeterotrophicProduction; tracer=:B, auxiliary).B_1 ≈ -direct_consumption20 * assimilation
     for s in (consumption_state, (POM=0.0, B_1=0.03), (POM=0.5, B_1=0.0))
-        input = food_web_args(bgc, s)[5:(end - 2)]
-        specific = diagnostic_at(
-            bgc, input, :consume_POM; tracer=(:POM, :B_1), specific=true, auxiliary
-        )
+        input = food_web_args(bgc, s)[5:end-2]
+        specific = diagnostic_at(bgc, input, :consume_POM; tracer=(:POM, :B_1), specific=true, auxiliary)
         @test specific.POM ≈ -1.5e-5 * s.B_1 / (0.15 + s.POM)
         @test specific.B_1 ≈ assimilation * 1.5e-5 * s.POM / (0.15 + s.POM)
     end
@@ -424,21 +408,14 @@ end
     @test prey_losses(zero_switching, 0.0, 0.0) == (0.0, 0.0)
 
     for (model, other_prey_limit, no_prey_limit) in (
-        (proportional, 0.8 / 1.8, 0.8),
-        (switching, 0.0, 0.8),
-        (zero_proportional, 1.0, NaN),
-        (zero_switching, 0.0, NaN),
+        (proportional, 0.8 / 1.8, 0.8), (switching, 0.0, 0.8),
+        (zero_proportional, 1.0, NaN), (zero_switching, 0.0, NaN),
     )
         auxiliary = (PAR=0.0, temperature=20.0)
-        for (p, b, expected) in (
-            (0.0, 1.0, other_prey_limit),
-            (0.0, 0.0, no_prey_limit),
-            (0.75, 0.25, first(prey_losses(model, 0.75, 0.25)) / 0.75),
-        )
-            input = food_web_args(model, (P_1=p, B_1=b, Z_1=1.0))[5:(end - 2)]
-            actual = diagnostic_at(
-                model, input, GrazingLoss; tracer=:P_1, specific=true, auxiliary
-            ).P_1
+        for (p, b, expected) in ((0.0, 1.0, other_prey_limit), (0.0, 0.0, no_prey_limit),
+                                  (0.75, 0.25, first(prey_losses(model, 0.75, 0.25)) / 0.75))
+            input = food_web_args(model, (P_1=p, B_1=b, Z_1=1.0))[5:end-2]
+            actual = diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true, auxiliary).P_1
             @test (isnan(expected) ? isnan(actual) : actual ≈ expected)
         end
     end
@@ -486,9 +463,9 @@ end
     @test all(isapprox.(actual, expected))
     for p in (2.0, 0.0)
         input = food_web_args(model, (P_1=p, B_1=4.0, Z_1=3.0))[5:end]
-        @test diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true).P_1 ≈
-            0.25 * 0.8 * 3.0
-        @test diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true).Z_1 ≈
-            0.25 * (0.8 * 0.7 * p + 0.5 * 0.6 * 4.0)
+        @test diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true).P_1 ≈ 0.25 * 0.8 * 3.0
+        @test diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true).Z_1 ≈ 0.25 * (0.8 * 0.7 * p + 0.5 * 0.6 * 4.0)
+        @test diagnostic_at(model, input, GrazingLoss; tracer=:P_1, normalize_by=:Z_1).P_1 ≈ 0.25 * 0.8 * p
+        @test_throws ArgumentError diagnostic_at(model, input, GrazingGain; tracer=:Z_1, normalize_by=:P_1)
     end
 end

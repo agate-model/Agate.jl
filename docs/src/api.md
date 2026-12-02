@@ -169,6 +169,7 @@ See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usag
 
 ```@docs
 Agate.Diagnostics.biogeochemical_diagnostics
+Agate.Diagnostics.biogeochemical_fields
 ```
 
 ### Construction-trait sensitivity

@@ -4,17 +4,7 @@ module Diagnostics
 import Oceananigans: time_step!, FieldTimeSeries
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers, required_biogeochemical_auxiliary_fields
-using ..Compilation:
-    RateOp,
-    FluxSpec,
-    FluxTerm,
-    Weight,
-    group_fluxes,
-    compile_tendency,
-    operand_values,
-    apply_rate_factors,
-    _sum_fluxes,
-    factor_op_value
+using ..Compilation: RateOp, FluxSpec, FluxTerm, Weight, group_fluxes, compile_tendency, operand_values, apply_rate_factors, _sum_fluxes, factor_op_value
 using ..Processes: specific_rate_roles, process_specific_rate
 using ..Processes: Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
@@ -22,7 +12,7 @@ using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
 
 export box_model_budget
 export box_model_mass_balance
-export biogeochemical_diagnostics
+export biogeochemical_diagnostics, biogeochemical_fields
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
 export HeterotrophicProduction, Exudation, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
@@ -31,5 +21,6 @@ export Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 include("box_model.jl")
 include("process_diagnostics.jl")
 include("biogeochemical_diagnostics.jl")
+include("biogeochemical_fields.jl")
 
 end # module
