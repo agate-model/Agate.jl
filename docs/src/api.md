@@ -164,47 +164,36 @@ Agate.Parameters.BroadcastConsumerAcrossResources
 
 ### Process diagnostics
 
-The [process diagnostics example](@ref process_diagnostics_example) demonstrates selection,
-local evaluation and trajectory analysis on Onyx. Diagnostics use the realized parameter
-bindings and biological rates that also drive the compiled tendencies. Select once and
-reuse the evaluator with different states, forcing and active parameter vectors.
+The [process diagnostics example](@ref process_diagnostics_example) uses Onyx to
+show how to discover, select and evaluate rates from the compiled model.
+`quantity=:flux` gives one gross rate per realized process instance;
+`quantity=:tendency` gives signed tracer contributions with all routing and
+stoichiometric weights. With `normalization=nothing` these are volumetric rates
+in the source or target tracer units per time. Select a participant role for an
+analytic specific rate, or `normalization=:all` for every supported role.
 
-  - `:flux` returns the gross process rate once per realized rate instance, in the units of
-    the corresponding source inventory per time.
-  - `:tendency` returns the signed contribution to each selected tracer, including the
-    actual assimilation, product fractions and elemental conversion weights.
-  - `:specific_rate` divides out a supported participant analytically, retaining all
-    environmental factors and shared resource/consumer dependencies.
-  - `:specific_tendency` applies the same routed weights to a specific rate. Its normalizer
-    is the participant named in the diagnostic key, not necessarily the target tracer.
+| Process                                    | Normalization role                                            |
+|:------------------------------------------ |:------------------------------------------------------------- |
+| Growth and quota-regulated nutrient uptake | `:plankton` (reference biomass)                               |
+| Grazing and heterotrophic consumption      | `:inventory` (removed state), `:consumer` (reference biomass) |
+| Mortality                                  | `:inventory`                                                  |
+| Remineralization                           | `:source`                                                     |
 
-For living grazing, `resource` identifies the prey reference tracer and `inventory`
-identifies the particular state being removed; these coincide in a single-state model.
-Normalize by `:inventory` for a prey loss per unit of that state or by `:consumer`
-for ingestion per unit of consumer reference biomass. For growth, use `:plankton`;
-for mortality, `:inventory`; for remineralization, `:source`; for quota-regulated nutrient
-uptake, `:plankton` (reference biomass). Specific rates are in the gross flux's units
-per unit of the normalizer and per time; they are s⁻¹ when numerator and normalizer
-use the same concentration units and the model uses seconds. Multi-element transfers
-may instead have elemental ratio units per time. The returned labels distinguish these
-quantities without assuming a particular scientific provider.
+For living grazing, `:resource` identifies the prey reference tracer, while
+`:inventory` identifies the particular state being removed. A normalized routed
+tendency uses the selected participant as its denominator, not necessarily the
+target tracer; units are s⁻¹ for like concentration units and time in seconds.
 
-At zero normalizer, Agate evaluates the analytic factor rather than computing `0 / 0`.
-For linear mortality this is the mortality coefficient; for quadratic mortality it is
-coefficient times the reference biomass. For quota-dependent processes the existing
-quota-response convention at zero reference biomass applies. Proportional grazing
-retains the shared total palatable biomass; for switching with absent focal prey and
-other palatable prey present, its specific loss is zero. When all palatable prey are
-absent, switching reports the focal-prey invasion limit (varying that prey alone,
-with all other prey held at zero), which can differ from a simultaneous invasion
-limit. If the half-saturation also vanishes and the numerator is nonzero, the
-prey-specific rate is undefined and returns `NaN`. The gross flux retains the
-model's existing zero-prey convention.
+Specific rates retain all shared resource dependencies and environmental factors
+at zero normalizer. Quadratic mortality retains its reference biomass multiplier;
+quota regulation uses the model's existing absent-biomass convention. Switching
+grazing gives zero prey-specific loss with other palatable prey present, or the
+focal-prey invasion limit when all prey are absent. A singular zero half-saturation
+limit with nonzero numerator returns `NaN`.
 
-The evaluator is for scalar/local states on the CPU. For `NPDPlankton` use its
-compiled `plankton.runtime`, with tracer and auxiliary order taken from that runtime.
-Supply exchange-pool concentrations as zero as in the NPD coupling; evaluate native
-OceanBioME processes separately. A later spatial adapter can reuse these evaluators.
+For `NPDPlankton`, evaluate `plankton.runtime` with its tracer and auxiliary order
+and zero exchange-pool concentrations. Native OceanBioME processes are evaluated
+separately. The local CPU evaluator can also be reused by spatial adapters.
 
 ```@docs
 Agate.Diagnostics.diagnostic_catalogue
@@ -273,12 +262,10 @@ obtain process-owned operands through `Compilation.process_parameter_operands`. 
 declare ordered inputs with `Processes.factor_inputs`, optional child factors and parameter slots,
 and evaluate that semantic operand order through `Processes.factor_value`;
 `Processes.factor_applicable` may restrict which processes accept the factor. Extension hooks are
-called through their fully-qualified module names. A custom `FluxSpec(target, rate, weight)`
-automatically contributes gross and routed diagnostics; supply an optional fourth argument
-with named participant tracer identities (e.g. `(; source, destination)`) to enable participant
-selection. Fluxes sharing the same rate object and participant identities within a process
-are one gross rate instance. Custom formulations using `RateOp` can advertise analytic
-specific-rate roles and implement the corresponding rate factors through these hooks.
+called through their fully-qualified module names. `FluxSpec(target, rate, weight, participants)`
+adds optional named participant identities to diagnostics. Fluxes with the same rate object and
+participants within a process share a gross rate. Extend `specific_rate_roles` and
+`process_specific_rate` for custom analytic rates implemented through `RateOp`.
 
 ```@docs
 Agate.Processes.CanonicalProcess

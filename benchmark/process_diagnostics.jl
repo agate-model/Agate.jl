@@ -27,7 +27,7 @@ if "--baseline-only" ∉ ARGS
         end,
     )
     selected = process_diagnostics(
-        bgc; process=entry.process, participants=(plankton=:P_1,), quantity=:specific_rate
+        bgc; process=entry.process, participants=(plankton=:P_1,), normalization=:plankton
     )
     all_rates = process_diagnostics(bgc; quantity=:tendency)
     println("Selected specific growth rate")

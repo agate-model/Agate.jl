@@ -27,32 +27,30 @@ function process_fluxes(
         materials = getproperty(named.semantic_facts.material_sources, reference.plankton)
         for participant in _realize_participants((reference,), layout)
             for state_ref in state_refs
-                start = length(fluxes) + 1
                 tracer = state_tracer(layout, state_ref, participant.component_index)
                 rate = _mortality_rate(named, slots.rate, context, participant, tracer)
-                push!(fluxes, FluxSpec(tracer, rate, Weight{-1}()))
-                if !isnothing(named.semantic_facts.product_targets)
-                    for (element, source) in pairs(materials)
-                        source.state === state_ref.state || continue
-                        ratio = _material_ratio_operand(
-                            context, participant.component, element, participant.position
-                        )
-                        append!(
-                            fluxes,
-                            _product_fluxes_for_element(
-                                named,
-                                named.semantic_facts.product_targets,
-                                context,
-                                rate,
-                                element;
-                                suffix=ratio,
-                            ),
-                        )
-                    end
+                participants = (; plankton=participant.tracer, inventory=tracer)
+                push!(fluxes, FluxSpec(tracer, rate, Weight{-1}(), participants))
+                isnothing(named.semantic_facts.product_targets) && continue
+                start = length(fluxes) + 1
+                for (element, source) in pairs(materials)
+                    source.state === state_ref.state || continue
+                    ratio = _material_ratio_operand(
+                        context, participant.component, element, participant.position
+                    )
+                    append!(
+                        fluxes,
+                        _product_fluxes_for_element(
+                            named,
+                            named.semantic_facts.product_targets,
+                            context,
+                            rate,
+                            element;
+                            suffix=ratio,
+                        ),
+                    )
                 end
-                identify_fluxes!(
-                    fluxes, start, (; plankton=participant.tracer, inventory=tracer)
-                )
+                identify_fluxes!(fluxes, start, participants)
             end
         end
     end

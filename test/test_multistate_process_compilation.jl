@@ -159,11 +159,7 @@ using Agate.Processes:
             (label, value) in zip(keys(diagnostic), diagnostic(state))
         )
         retained = process_diagnostics(
-            model;
-            process=:growth,
-            quantity=:specific_tendency,
-            tracer=:P,
-            normalization=:plankton,
+            model; process=:growth, quantity=:tendency, tracer=:P, normalization=:plankton
         )
         @test only(retained(merge(state, (P=0.0,)))) ≈ 0.4
 

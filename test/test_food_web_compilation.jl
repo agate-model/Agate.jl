@@ -185,7 +185,7 @@ end
             model;
             process=:mortality,
             participants=(inventory=:P_1_nitrogen,),
-            quantity=:specific_rate,
+            normalization=:inventory,
         )
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
             tendencies = model_tendencies(model, food_web_args(model, state; temperature))
@@ -261,7 +261,7 @@ end
         bgc;
         process=:consume_POM,
         participants=(consumer=:B_1, resource=:POM),
-        quantity=:specific_rate,
+        normalization=:all,
     )
     for s in (consumption_state, (POM=0.0, B_1=0.03), (POM=0.5, B_1=0.0))
         input = food_web_args(bgc, s)[5:(end - 2)]
@@ -416,7 +416,6 @@ end
             model;
             process=:grazing_living,
             participants=(consumer=:Z_1, resource=:P_1),
-            quantity=:specific_rate,
             normalization=:inventory,
         )
         for (b, expected) in ((1.0, other_prey_limit), (0.0, no_prey_limit))
@@ -474,7 +473,7 @@ end
         model;
         process=:grazing,
         participants=(consumer=:Z_1, resource=:P_1),
-        quantity=:specific_rate,
+        normalization=:all,
     )
     @test specific(args[5:end]) == (0.25 * 0.8 * 3.0, 0.25 * 0.8 * 2.0)
     zero_prey = food_web_args(model, (P_1=0.0, B_1=4.0, Z_1=3.0))[5:end]

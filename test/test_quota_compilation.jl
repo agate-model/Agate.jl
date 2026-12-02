@@ -75,7 +75,7 @@ using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
         bgc;
         process=:nitrogen_uptake,
         participants=(plankton=:P_1_carbon,),
-        quantity=:specific_rate,
+        normalization=:plankton,
     )
     @test only(uptake(args[5:(end - 1)]; auxiliary=(PAR=args[end],))) ≈
         tendency.P_1_nitrogen

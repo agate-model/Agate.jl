@@ -24,15 +24,17 @@ using SciMLBase: successful_retcode
         @test isapprox(actual, expected; atol=1e-18, rtol=1e-12)
     end
 
-    growth = process_diagnostics(bgc; process=:growth_P, participants=(plankton=:P_1,))
-    specific_growth = process_diagnostics(
-        bgc; process=:growth_P, participants=(plankton=:P_1,), quantity=:specific_rate
-    )
+    growth_selection = (process=:growth_P, participants=(plankton=:P_1,))
+    growth = process_diagnostics(bgc; growth_selection...)
+    specific_growth = process_diagnostics(bgc; growth_selection..., normalization=:plankton)
     mu, alpha, half = params.maximum_growth_rate[1],
     params.alpha[1],
     params.nutrient_half_saturation[1]
-    light = alpha * auxiliary.PAR
-    expected_growth = mu * light / sqrt(mu^2 + light^2) * state.N / (half + state.N)
+    function growth_factor(mu, N, PAR)
+        light = alpha * PAR
+        return mu * light / sqrt(mu^2 + light^2) * N / (half + N)
+    end
+    expected_growth = growth_factor(mu, state.N, auxiliary.PAR)
     @test only(@inferred(specific_growth(state; auxiliary))) ≈ expected_growth
     @test only(growth(state; auxiliary)) ≈ expected_growth * state.P_1
     absent = merge(state, (P_1=0.0,))
@@ -41,8 +43,11 @@ using SciMLBase: successful_retcode
 
     selection = (process=:grazing_Z_on_P, participants=(consumer=:Z_1, resource=:P_1))
     grazing = process_diagnostics(bgc; selection...)
-    specific_grazing = process_diagnostics(bgc; selection..., quantity=:specific_rate)
+    specific_grazing = process_diagnostics(bgc; selection..., normalization=:all)
     @test map(label -> label.normalizer, keys(specific_grazing)) == (:P_1, :Z_1)
+    @test keys(
+        process_diagnostics(bgc; selection..., normalization=(:inventory, :consumer))
+    ) == keys(specific_grazing)
     pal = params.palatability_matrix[1, 1]
     other_pal = params.palatability_matrix[1, 2]
     grazing_rate(s) =
@@ -51,8 +56,9 @@ using SciMLBase: successful_retcode
     for s in (state, absent)
         expected = grazing_rate(s)
         @test only(grazing(s; auxiliary)) ≈ expected * s.P_1
-        @test specific_grazing(s; auxiliary)[1] ≈ expected
-        @test specific_grazing(s; auxiliary)[2] ≈ expected * s.P_1 / s.Z_1
+        prey_rate, consumer_rate = specific_grazing(s; auxiliary)
+        @test prey_rate ≈ expected
+        @test consumer_rate ≈ expected * s.P_1 / s.Z_1
     end
     consumer_absent = merge(state, (Z_1=0.0,))
     @test specific_grazing(consumer_absent; auxiliary)[2] ≈
@@ -61,48 +67,50 @@ using SciMLBase: successful_retcode
     @test only(retained(state; auxiliary)) ≈
         only(grazing(state; auxiliary)) * params.assimilation_matrix[1, 1]
     specific_loss = process_diagnostics(
-        bgc;
-        selection...,
-        quantity=:specific_tendency,
-        tracer=:P_1,
-        normalization=:inventory,
+        bgc; selection..., quantity=:tendency, tracer=:P_1, normalization=:inventory
     )
     @test only(specific_loss(absent; auxiliary)) ≈ -grazing_rate(absent)
     @test only(process_diagnostics(bgc; process=:remineralization)(state; auxiliary)) ≈
         state.D * params.detritus_remineralization
     @test_throws ArgumentError process_diagnostics(bgc; process=:not_a_process)
     @test_throws ArgumentError process_diagnostics(bgc; tracer=:P_1)
+    @test_throws ArgumentError process_diagnostics(
+        bgc; growth_selection..., normalization=:consumer
+    )
     @test_throws ArgumentError growth(state)
     @test_throws DimensionMismatch growth([1.0]; auxiliary)
 
     # Reuse the same selected evaluator with a changing parameter vector and forcing.
     active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
-    objective(x) = only(specific_growth(state; auxiliary, p=[x], active_parameters=active))
+    objective(x) = only(
+        specific_growth(
+            state, parameterized(bgc, [x]; active_parameters=active); auxiliary
+        ),
+    )
     delta = mu * 1e-4
     @test ForwardDiff.derivative(objective, mu) ≈
         (objective(mu + delta) - objective(mu - delta)) / (2delta) rtol = 1e-6
     p = [1.5mu]
     current = parameterized(bgc, p; active_parameters=active)
-    @test only(specific_growth(state, current; auxiliary)) == objective(only(p))
+    current_growth = process_diagnostics(
+        current; growth_selection..., normalization=:plankton
+    )
+    @test only(current_growth(state; auxiliary)) == objective(only(p))
     forcing = (PAR=t -> 100.0 + t / day,)
     problem = ode_problem(
         bgc, runtime_npz_u0(), (0.0, day); p, active_parameters=active, auxiliary=forcing
     )
     sol = solve(problem, Tsit5(); saveat=day / 2)
     @test successful_retcode(sol)
-    trajectory = diagnostic_trajectory(
-        specific_growth, sol; auxiliary=forcing, active_parameters=active
-    )
+    current = parameterized(bgc, sol.prob.p; active_parameters=active)
+    trajectory = diagnostic_trajectory(specific_growth, sol, current; auxiliary=forcing)
     @test trajectory.keys == keys(specific_growth)
     @test trajectory.times == sol.t
     for (value, u, t) in zip(trajectory.values, sol.u, sol.t)
-        N = u[1]
-        light = alpha * forcing.PAR(t)
-        expected = only(p) * light / sqrt(only(p)^2 + light^2) * N / (half + N)
-        @test only(value) ≈ expected
+        @test only(value) ≈ growth_factor(only(p), u[1], forcing.PAR(t))
     end
     sampled = diagnostic_trajectory(
-        specific_growth, sol; times=[day / 4], auxiliary=forcing, active_parameters=active
+        specific_growth, sol, current; times=[day / 4], auxiliary=forcing
     )
     @test only(only(sampled.values)) ≈
         only(specific_growth(sol(day / 4), current; auxiliary=forcing, t=day / 4))
@@ -129,7 +137,7 @@ end
         family; plankton_pfts, parameter_overrides=(specificity=(Z_1=only(tau),),)
     )
     diagnostic = process_diagnostics(traits.bgc; selection...)
-    @test only(
-        diagnostic(state; auxiliary, p, active_parameters=traits.active_parameters)
-    ) ≈ only(process_diagnostics(updated; selection...)(state; auxiliary))
+    current = parameterized(traits.bgc, p; active_parameters=traits.active_parameters)
+    @test only(diagnostic(state, current; auxiliary)) ≈
+        only(process_diagnostics(updated; selection...)(state; auxiliary))
 end

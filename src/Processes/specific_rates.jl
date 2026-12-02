@@ -6,14 +6,13 @@ rate. Custom formulations can extend this and `process_specific_rate` using the
 same operand order as `process_rate`. The default is no specific rates.
 """
 specific_rate_roles(::Any) = ()
-specific_rate_roles(::FactorizedGrowth) = (:plankton,)
+specific_rate_roles(::Union{FactorizedGrowth,QuotaRegulatedMonod}) = (:plankton,)
 specific_rate_roles(::Union{LinearMortality,QuadraticMortality}) = (:inventory,)
 function specific_rate_roles(
     ::Union{LinearGrazing,PreferentialGrazing,HeterotrophicConsumption}
 )
     return (:inventory, :consumer)
 end
-specific_rate_roles(::QuotaRegulatedMonod) = (:plankton,)
 specific_rate_roles(::LinearRemineralization) = (:source,)
 
 """
@@ -41,18 +40,19 @@ function process_specific_rate end
     process_rate(f, one(source), rate)
 
 @inline process_specific_rate(
-    f::LinearGrazing, ::Val{:inventory}, inventory, consumer, args...
+    f::Union{LinearGrazing,HeterotrophicConsumption},
+    ::Val{:inventory},
+    inventory,
+    consumer,
+    args...,
 ) = process_rate(f, one(inventory), consumer, args...)
 @inline process_specific_rate(
-    f::LinearGrazing, ::Val{:consumer}, inventory, consumer, args...
+    f::Union{LinearGrazing,HeterotrophicConsumption},
+    ::Val{:consumer},
+    inventory,
+    consumer,
+    args...,
 ) = process_rate(f, inventory, one(consumer), args...)
-
-@inline process_specific_rate(
-    f::HeterotrophicConsumption, ::Val{:inventory}, resource, consumer, args...
-) = process_rate(f, one(resource), consumer, args...)
-@inline process_specific_rate(
-    f::HeterotrophicConsumption, ::Val{:consumer}, resource, consumer, args...
-) = process_rate(f, resource, one(consumer), args...)
 
 @inline function process_specific_rate(
     f::PreferentialGrazing,

@@ -29,15 +29,14 @@ function _diagnostic_groups(bgc; selected_process=nothing)
                         participants=flux.participants,
                         rate=flux.rate,
                         fluxes=Any[flux],
+                        index=length(local_groups) + 1,
                     ),
                 )
             else
                 push!(local_groups[i].fluxes, flux)
             end
         end
-        for (index, group) in enumerate(local_groups)
-            push!(groups, merge(group, (; index)))
-        end
+        append!(groups, local_groups)
     end
     return groups
 end
@@ -75,15 +74,10 @@ SpecificRate(role::Symbol, rate) = SpecificRate{role,typeof(rate)}(rate)
     return apply_rate_factors(rate.factors, bgc, args, value)
 end
 
-struct RoutedRate{Terms}
-    terms::Terms
-end
-@inline (rate::RoutedRate)(bgc, args) = _sum_fluxes(rate.terms, bgc, args)
-
-struct ProcessDiagnostics{BGC,Keys,Evaluators,Tracers,Auxiliaries}
+struct ProcessDiagnostics{BGC,Keys,Terms,Tracers,Auxiliaries}
     bgc::BGC
     labels::Keys
-    evaluators::Evaluators
+    terms::Terms
     tracers::Tracers
     auxiliaries::Auxiliaries
 end
@@ -94,8 +88,7 @@ _matches(value, filter::Nothing) = true
 _matches(value, filter::Symbol) = value === filter
 _matches(value, filter::Tuple) = value in filter
 
-function _diagnostic_matches(group, process, participants)
-    _matches(group.process, process) || return false
+function _participant_matches(group, participants)
     return all(pairs(participants)) do (role, tracer)
         return hasproperty(group.participants, role) &&
                _matches(getproperty(group.participants, role), tracer)
@@ -106,21 +99,15 @@ end
     process_diagnostics(bgc; process=nothing, participants=(;), tracer=nothing,
                         quantity=:flux, normalization=nothing)
 
-Build a reusable local evaluator. Select a declared process (or tuple of names),
-realized participant roles (e.g. `(consumer=:Z_1, resource=:P_1)`), and/or a routed
-tracer. Quantities are `:flux` (gross rate, once per rate instance), `:tendency`
-(signed, routed contribution per target), `:specific_rate` (gross rate per unit
-participant), and `:specific_tendency` (signed contribution per unit participant).
-For specific quantities, `normalization` selects a role, or `nothing` selects
-all supported roles. A `tracer` filter is only valid for tendency quantities.
-An empty selection raises an error. `keys(d)` describes the returned tuple entries.
+Select gross `:flux` or signed `:tendency` (optionally filtered by target `tracer`).
+Filter by declared process name and realized participant roles, using a symbol or
+tuple of symbols. Normalize analytically by a participant role (or `:all` for all
+supported roles). A selection with no matching entries raises `ArgumentError`.
+`keys(d)` identifies the returned tuple entries.
 
-Evaluate `d(state; auxiliary=(;), t=0)` with a named tuple of tracer values or a
-vector/tuple in the model's tracer order. Auxiliaries follow `ode_problem`: named
-scalar values or functions of time. Pass `p` and `active_parameters` as in
-`Runtime.ode_problem` to use a current active parameter vector, or construct the
-evaluator from an already parameterized BGC. `d(state, bgc; ...)` reuses the
-selection with a parameterized wrapper of the same constructed model.
+Evaluate `d(state; auxiliary=(;), t=0)` with named or ordered tracer values
+and auxiliary scalars or time functions. Use `d(state, current_bgc; auxiliary, t)` to
+reuse the selection with a `Runtime.parameterized` wrapper of the same model.
 """
 function process_diagnostics(
     bgc;
@@ -130,38 +117,33 @@ function process_diagnostics(
     quantity=:flux,
     normalization=nothing,
 )
-    quantity in (:flux, :tendency, :specific_rate, :specific_tendency) ||
+    quantity in (:flux, :tendency) ||
         throw(ArgumentError("Unknown diagnostic quantity :$quantity."))
-    specific = quantity in (:specific_rate, :specific_tendency)
-    routed = quantity in (:tendency, :specific_tendency)
-    isnothing(normalization) ||
-        specific ||
-        throw(ArgumentError("Normalization requires a specific diagnostic quantity."))
+    routed = quantity === :tendency
     isnothing(tracer) ||
         routed ||
-        throw(ArgumentError("A tracer filter requires a tendency diagnostic quantity."))
+        throw(ArgumentError("A tracer filter requires quantity=:tendency."))
 
     labels = NamedTuple[]
-    evaluators = Any[]
+    selected_terms = Any[]
     for group in _diagnostic_groups(bgc; selected_process=process)
-        _diagnostic_matches(group, process, participants) || continue
+        _participant_matches(group, participants) || continue
         description = _diagnostic_description(group)
-        roles = specific ? description.specific_roles : (nothing,)
+        roles = isnothing(normalization) ? (nothing,) : description.specific_roles
+        targets = routed ? description.targets : (nothing,)
         for role in roles
-            _matches(role, normalization) || continue
-            rate = specific ? SpecificRate(role, group.rate) : group.rate
-            normalizer = specific ? getproperty(group.participants, role) : nothing
-            targets = routed ? description.targets : (nothing,)
+            normalization === :all || _matches(role, normalization) || continue
+            rate = isnothing(role) ? group.rate : SpecificRate(role, group.rate)
+            normalizer = isnothing(role) ? nothing : getproperty(group.participants, role)
             for target in targets
                 _matches(target, tracer) || continue
-                evaluator = if routed
-                    terms = Tuple(
+                terms = if routed
+                    Tuple(
                         FluxTerm(rate, flux.weight) for
                         flux in group.fluxes if flux.target === target
                     )
-                    RoutedRate(terms)
                 else
-                    rate
+                    (FluxTerm(rate, Weight{1}()),)
                 end
                 push!(
                     labels,
@@ -175,16 +157,16 @@ function process_diagnostics(
                         normalizer,
                     ),
                 )
-                push!(evaluators, evaluator)
+                push!(selected_terms, terms)
             end
         end
     end
-    isempty(evaluators) &&
+    isempty(selected_terms) &&
         throw(ArgumentError("No process diagnostics match the selection."))
     return ProcessDiagnostics(
         bgc,
         Tuple(labels),
-        Tuple(evaluators),
+        Tuple(selected_terms),
         Val(required_biogeochemical_tracers(bgc)),
         Val(required_biogeochemical_auxiliary_fields(bgc)),
     )
@@ -200,62 +182,40 @@ end
     return ntuple(i -> state[i], Val(length(Names)))
 end
 
-@inline _diagnostic_auxiliary_source(::Val{Names}, auxiliary) where {Names} =
-    ode_auxiliary_source(Names, auxiliary)
-
-@inline function _evaluate_diagnostics(d, bgc, state, aux)
-    args = (_diagnostic_inputs(d.tracers, state)..., aux...)
-    return map(evaluator -> evaluator(bgc, args), d.evaluators)
-end
-
-function (d::ProcessDiagnostics)(
-    state; auxiliary=(;), t=0, p=nothing, active_parameters=nothing
-)
-    bgc = if isnothing(p) && isnothing(active_parameters)
-        d.bgc
-    else
-        parameterized(d.bgc, p; active_parameters)
-    end
-    return d(state, bgc; auxiliary, t)
-end
-
-function (d::ProcessDiagnostics)(state, bgc; auxiliary=(;), t=0)
+function _diagnostic_source(d, bgc, auxiliary)
     _process_fluxes(bgc) === _process_fluxes(d.bgc) || throw(
         ArgumentError(
             "Reuse a diagnostic evaluator with the same constructed model and active parameters.",
         ),
     )
-    aux = ode_auxiliary_values(_diagnostic_auxiliary_source(d.auxiliaries, auxiliary), t)
-    return _evaluate_diagnostics(d, bgc, state, aux)
+    return _diagnostic_auxiliary_source(d.auxiliaries, auxiliary)
+end
+
+@inline _diagnostic_auxiliary_source(::Val{Names}, auxiliary) where {Names} =
+    ode_auxiliary_source(Names, auxiliary)
+
+@inline function _evaluate_diagnostics(d, bgc, state, aux)
+    args = (_diagnostic_inputs(d.tracers, state)..., aux...)
+    return map(terms -> _sum_fluxes(terms, bgc, args), d.terms)
+end
+
+function (d::ProcessDiagnostics)(state, bgc=d.bgc; auxiliary=(;), t=0)
+    source = _diagnostic_source(d, bgc, auxiliary)
+    return _evaluate_diagnostics(d, bgc, state, ode_auxiliary_values(source, t))
 end
 
 """
-    diagnostic_trajectory(d, solution; times=solution.t, auxiliary=(;),
-                          p=nothing, active_parameters=nothing)
+    diagnostic_trajectory(d, solution, bgc=d.bgc; times=solution.t, auxiliary=(;))
 
-Evaluate a selection on a saved SciML solution, or at explicitly requested
-interpolation times. Returns `(times, keys, values)` with one tuple of diagnostic
-values per time. For an active-parameter solve, provide the same active set and
-use the solution's `prob.p` by default. Supply the same auxiliary forcing as in
-the solve. Averaging and biomass weighting can be performed on the sampled values.
+Return `(times, keys, values)` with one diagnostic tuple per saved or interpolated
+SciML state. For active parameters, pass the same parameterized model used in the
+solve (e.g. `parameterized(bgc, solution.prob.p; active_parameters)`) and the same
+auxiliary forcing.
 """
 function diagnostic_trajectory(
-    d::ProcessDiagnostics,
-    solution;
-    times=solution.t,
-    auxiliary=(;),
-    p=nothing,
-    active_parameters=nothing,
+    d::ProcessDiagnostics, solution, bgc=d.bgc; times=solution.t, auxiliary=(;)
 )
-    if isnothing(p) && !isnothing(active_parameters)
-        p = solution.prob.p
-    end
-    bgc = if isnothing(p) && isnothing(active_parameters)
-        d.bgc
-    else
-        parameterized(d.bgc, p; active_parameters)
-    end
-    source = _diagnostic_auxiliary_source(d.auxiliaries, auxiliary)
+    source = _diagnostic_source(d, bgc, auxiliary)
     states = times === solution.t ? solution.u : map(t -> solution(t), times)
     values = map(states, times) do state, t
         return _evaluate_diagnostics(d, bgc, state, ode_auxiliary_values(source, t))

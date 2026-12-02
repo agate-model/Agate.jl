@@ -5,9 +5,9 @@ import Oceananigans: time_step!
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers, required_biogeochemical_auxiliary_fields
 using ..Compilation:
-    RateOp, FluxTerm, operand_values, apply_rate_factors, apply_weight, _sum_fluxes
+    RateOp, FluxTerm, Weight, operand_values, apply_rate_factors, _sum_fluxes
 using ..Processes: specific_rate_roles, process_specific_rate
-using ..Runtime: parameterized, ode_auxiliary_source, ode_auxiliary_values
+using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
 
 export box_model_budget
 export box_model_mass_balance
