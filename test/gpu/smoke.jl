@@ -6,7 +6,8 @@ using CUDA
 using Test
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
-using Oceananigans: RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!, compute!
+using Oceananigans:
+    RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!, compute!
 using Oceananigans.Architectures: GPU, array_type
 using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
 using Oceananigans.Fields: FunctionField, ZeroField, interior
@@ -125,7 +126,7 @@ using Oceananigans.Grids: Periodic, Bounded
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
         )
-        @test !isempty(Agate.Diagnostics._select_diagnostics(direct, Agate.Diagnostics.Tendency, nothing, false).labels)
+        @test !isempty(keys(biogeochemical_diagnostics(direct, Agate.Diagnostics.Tendency)))
         @test direct.parameters.maximum_growth_rate isa array_type(GPU())
         @test direct.parameters.palatability_matrix isa array_type(GPU())
         @test direct.parameters.assimilation_matrix isa array_type(GPU())
@@ -143,16 +144,17 @@ using Oceananigans.Grids: Periodic, Bounded
         state = (NO₃=7.0f0, P_1=0.01f0, P_2=0.01f0, Z_1=0.05f0)
         set!(model; state...)
         reference = Agate.Construction.construct(definition; scalar_type=Float32)
-        history = (t=[0.0f0], u=[state])
         for (selector, specific) in ((NPP, false), (GrazingLoss, true))
+            rates = biogeochemical_diagnostics(reference, selector; tracer=:P_1, specific)
             field = only(biogeochemical_fields(model, selector; tracer=:P_1, specific))
             compute!(field)
             expected = map(-3.5f0:1.0f0:-0.5f0) do z
                 auxiliary = (PAR=gpu_smoke_PAR(0.0f0, 0.0f0, z, 0.0f0),)
-                result = biogeochemical_diagnostics(reference, history, selector; tracer=:P_1, specific, auxiliary)
-                return only(only(result.values))
+                return only(rates(reference, state; auxiliary))
             end
-            @test all(isapprox.(Array(interior(field)), reshape(expected, 1, 1, 4); rtol=1f-5))
+            @test all(
+                isapprox.(Array(interior(field)), reshape(expected, 1, 1, 4); rtol=1.0f-5)
+            )
         end
         time_step!(model, 60.0f0)
         @test model.clock.iteration == 1
@@ -227,7 +229,7 @@ using Oceananigans.Grids: Periodic, Bounded
         P20 = Array(interior(npd_model.tracers.P_1))
         set!(npd_model; initial..., T=30.0f0)
         compute!(production)
-        @test Array(interior(production)) ≈ 2f0 .* production20
+        @test Array(interior(production)) ≈ 2.0f0 .* production20
         time_step!(npd_model, 60.0f0)
         P30 = Array(interior(npd_model.tracers.P_1))
         @test all(P30 .> P20)

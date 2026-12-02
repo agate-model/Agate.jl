@@ -11,11 +11,9 @@ function process_compiler_isapprox(x, y)
     return isapprox(x, y; rtol=PROCESS_COMPILER_RTOL, atol=10eps(max(abs(x), abs(y))))
 end
 
-function diagnostic_at(bgc, state, selector; kwargs...)
-    result = Agate.Diagnostics.biogeochemical_diagnostics(
-        bgc, (t=[0.0], u=[state]), selector; kwargs...
-    )
-    return NamedTuple{result.keys}(only(result.values))
+function diagnostic_at(bgc, state, selector; auxiliary=(;), kwargs...)
+    rates = Agate.Diagnostics.biogeochemical_diagnostics(bgc, selector; kwargs...)
+    return rates(bgc, state; auxiliary)
 end
 
 struct DummyGrid{T,Arch}

@@ -15,20 +15,27 @@ _diagnostic_binding(p::NPDPlankton) = (p.runtime, _exchange_tracers(p), _depende
 function _diagnostic_binding(bgc)
     hasproperty(bgc, :underlying_biogeochemistry) &&
         return _diagnostic_binding(bgc.underlying_biogeochemistry)
-    throw(ArgumentError("Live diagnostic fields require an Agate biogeochemical runtime."))
+    return throw(
+        ArgumentError("Live diagnostic fields require an Agate biogeochemical runtime.")
+    )
 end
 
 function _live_field(fields, name)
-    hasproperty(fields, name) || throw(ArgumentError("Missing live diagnostic input :$name."))
+    hasproperty(fields, name) ||
+        throw(ArgumentError("Missing live diagnostic input :$name."))
     return getproperty(fields, name)
 end
 
 _live_tracer_fields(model) = model.tracers
 _live_tracer_fields(model::BoxModel) = model.fields
-_live_auxiliary_fields(model) =
-    merge(model.auxiliary_fields, biogeochemical_auxiliary_fields(model.biogeochemistry))
-_live_auxiliary_fields(model::BoxModel) =
-    merge(model.fields, biogeochemical_auxiliary_fields(model.biogeochemistry))
+function _live_auxiliary_fields(model)
+    return merge(
+        model.auxiliary_fields, biogeochemical_auxiliary_fields(model.biogeochemistry)
+    )
+end
+function _live_auxiliary_fields(model::BoxModel)
+    return merge(model.fields, biogeochemical_auxiliary_fields(model.biogeochemistry))
+end
 
 function _live_inputs(model, bgc, exchanges, dependencies)
     tracer_fields = _live_tracer_fields(model)
@@ -60,8 +67,13 @@ the selector and diagnostic key, with a normalization suffix where applicable.
 Compute the fields on demand or pass them to an Oceananigans output writer.
 For NPD coupling the fields describe the Agate component's rates.
 """
-function biogeochemical_fields(model, selector; tracer=nothing, specific::Bool=false,
-                               normalize_by::Union{Nothing,Symbol}=nothing)
+function biogeochemical_fields(
+    model,
+    selector;
+    tracer=nothing,
+    specific::Bool=false,
+    normalize_by::Union{Nothing,Symbol}=nothing,
+)
     bgc, exchanges, dependencies = _diagnostic_binding(model.biogeochemistry)
     inputs = _live_inputs(model, bgc, exchanges, dependencies)
     rates = biogeochemical_diagnostics(bgc, selector; tracer, specific, normalize_by)

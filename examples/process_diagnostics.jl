@@ -26,7 +26,11 @@ outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer
 filename = "process_diagnostics.jld2"
 simulation = Simulation(model; Δt=20minutes, stop_time=30day)
 simulation.output_writers[:fields] = JLD2Writer(
-    model, merge(model.fields, outputs); filename, schedule=TimeInterval(day / 4), overwrite_files=true,
+    model,
+    merge(model.fields, outputs);
+    filename,
+    schedule=TimeInterval(day / 4),
+    overwrite_files=true,
 )
 run!(simulation)
 nothing #hide
@@ -51,10 +55,18 @@ end
 axislegend(pools)
 axislegend(plankton)
 
-rates = Axis(fig[2, 1:2]; title="Phytoplankton production and losses",
-    xlabel="Time (days)", ylabel="mmol N m^-3 d^-1")
-for (label, selector) in (("Production (NPP proxy)", NPP), ("Grazing", GrazingLoss), ("Mortality", MortalityLoss))
-    names = filter(name -> startswith(string(name), string(nameof(selector), "_")), keys(outputs))
+rates = Axis(
+    fig[2, 1:2];
+    title="Phytoplankton production and losses",
+    xlabel="Time (days)",
+    ylabel="mmol N m^-3 d^-1",
+)
+for (label, selector) in (
+    ("Production (NPP proxy)", NPP), ("Grazing", GrazingLoss), ("Mortality", MortalityLoss)
+)
+    names = filter(
+        name -> startswith(string(name), string(nameof(selector), "_")), keys(outputs)
+    )
     series = map(name -> FieldTimeSeries(filename, string(name)), names)
     total = sum(field[1, 1, 1, :] for field in series)
     lines!(rates, first(series).times ./ day, total .* day; label, linewidth=2)

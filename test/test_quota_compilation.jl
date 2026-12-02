@@ -70,17 +70,41 @@ using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
         bgc, quota_runtime_args(; P_1_carbon=0.0, P_1_nitrogen=0.1, P_1_phosphorus=0.01)
     )
     @test all(isfinite, values(zero_biomass)) && all(iszero, values(zero_biomass))
-    @test diagnostic_at(bgc, args[5:end-1], :nitrogen_uptake; tracer=:P_1_nitrogen, auxiliary=(PAR=args[end],)).P_1_nitrogen ≈ tendency.P_1_nitrogen
+    @test only(
+        diagnostic_at(
+            bgc,
+            args[5:(end - 1)],
+            :nitrogen_uptake;
+            tracer=:P_1_nitrogen,
+            auxiliary=(PAR=args[end],),
+        ),
+    ) ≈ tendency.P_1_nitrogen
     # Nitrogen uptake per carbon, including the absent-biomass convention.
     selection = (tracer=:P_1_nitrogen, normalize_by=:P_1_carbon, auxiliary=(PAR=args[end],))
     for (carbon, expected) in ((2.0, (0.1 / 1.2) * (1 - (1 / 3)^2)), (0.0, 0.0))
         input = quota_runtime_args(; P_1_carbon=carbon, P_1_nitrogen=0.2)
-        uptake = diagnostic_at(bgc, input[5:end-1], Agate.Processes.NutrientUptake; selection...)
-        @test uptake.P_1_nitrogen ≈ expected
+        uptake = diagnostic_at(
+            bgc, input[5:(end - 1)], Agate.Processes.NutrientUptake; selection...
+        )
+        @test only(uptake) ≈ expected
         @test model_tendencies(bgc, input).P_1_nitrogen ≈ expected * carbon
     end
-    @test_throws ArgumentError diagnostic_at(bgc, args[5:end-1], :nitrogen_uptake; tracer=:P_1_nitrogen, specific=true, auxiliary=(PAR=args[end],))
-    @test_throws ArgumentError diagnostic_at(bgc, args[5:end-1], :nitrogen_uptake; tracer=:P_2_nitrogen, normalize_by=:P_1_carbon, auxiliary=(PAR=args[end],))
+    @test_throws ArgumentError diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_1_nitrogen,
+        specific=true,
+        auxiliary=(PAR=args[end],),
+    )
+    @test_throws ArgumentError diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_2_nitrogen,
+        normalize_by=:P_1_carbon,
+        auxiliary=(PAR=args[end],),
+    )
     carbon_growth(nitrogen) = bgc(
         Val(:P_1_carbon),
         quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=0.018)...,

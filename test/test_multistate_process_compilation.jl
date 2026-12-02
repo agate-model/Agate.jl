@@ -152,13 +152,15 @@ using Agate.Processes:
         state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
         expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
         diagnostic = diagnostic_at(model, state, :growth)
-        @test all(diagnostic[name] ≈ value for (name, value) in pairs(expected))
+        @test all(
+            diagnostic[Symbol("growth_", name)] ≈ value for (name, value) in pairs(expected)
+        )
         for (selector, value) in ((Exudation, 0.2), (Biosynthesis, 0.8))
-            @test diagnostic_at(model, state, selector; tracer=:P).P ≈ value
+            @test only(diagnostic_at(model, state, selector; tracer=:P)) ≈ value
         end
-        @test diagnostic_at(
-            model, merge(state, (P=0.0,)), Growth; tracer=:P, specific=true
-        ).P ≈ 0.4
+        @test only(
+            diagnostic_at(model, merge(state, (P=0.0,)), Growth; tracer=:P, specific=true)
+        ) ≈ 0.4
 
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
             @test_throws ArgumentError Agate.Construction.construct(

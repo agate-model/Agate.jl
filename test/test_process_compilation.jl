@@ -68,10 +68,10 @@ end
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
     @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
-        (source=-1.0, sink=1.0)
+        (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
     @test diagnostic_at(
         bgc, (source=0.0, sink=1.0), :transfer; tracer=:source, specific=true
-    ) == (source=-0.5,)
+    ) == (transfer_source_specific=-0.5,)
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(transfer_rate=0.0,)
     )

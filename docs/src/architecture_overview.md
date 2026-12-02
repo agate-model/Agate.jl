@@ -77,7 +77,11 @@ Model providers with separately represented fixation and respiration can special
 rates used in NPP, photosynthesis and respiration. For example:
 
 ```julia
-(NPP=(fixation=1, respiration=-1), Photosynthesis=(fixation=1,), Respiration=(respiration=1,))
+(
+    NPP=(fixation=1, respiration=-1),
+    Photosynthesis=(fixation=1,),
+    Respiration=(respiration=1,),
+)
 ```
 
 Each named process must identify a `:plankton` participant and use its reference biomass

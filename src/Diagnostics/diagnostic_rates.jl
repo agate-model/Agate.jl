@@ -32,9 +32,19 @@ of selectors requests separate named quantities, with the same names as
 Call `rates(bgc, state; auxiliary, t)` with the original model (or its current
 parameterization), complete tracer state and forcing. Use `diagnostics=rates` in
 `ode_problem` to integrate these rates as cumulative diagnostic variables.
+
+`tracer` selects realized tracers or groups. Raw processes and `Tendency` return
+signed tracer contributions; standard rates are grouped by reference biomass.
+`specific=true` selects analytical rates per unit of the output tracer;
+`normalize_by` instead specifies a realized denominator tracer. Unsupported or
+ambiguous normalizations raise an error. Limitation factors are dimensionless.
+See the biogeochemical diagnostics guide for scientific definitions and units.
 """
 function biogeochemical_diagnostics(
-    bgc, selector; tracer=nothing, specific::Bool=false,
+    bgc,
+    selector;
+    tracer=nothing,
+    specific::Bool=false,
     normalize_by::Union{Nothing,Symbol}=nothing,
 )
     selectors = selector isa Tuple ? selector : (selector,)
@@ -48,16 +58,18 @@ function biogeochemical_diagnostics(
             push!(terms, rate_terms)
         end
     end
-    length(unique(names)) == length(names) || throw(ArgumentError("Duplicate diagnostic names."))
+    length(unique(names)) == length(names) ||
+        throw(ArgumentError("Duplicate diagnostic names."))
     selection = _diagnostic_evaluator(bgc, Tuple(names), Tuple(terms))
     return DiagnosticRates{Tuple(names),typeof(selection)}(selection)
 end
 
-prepare_ode_diagnostics(bgc, selectors::Union{Type,Symbol,Tuple}) =
-    biogeochemical_diagnostics(bgc, selectors)
+function prepare_ode_diagnostics(bgc, selectors::Union{Type,Symbol,Tuple})
+    return biogeochemical_diagnostics(bgc, selectors)
+end
 function prepare_ode_diagnostics(bgc, rates::DiagnosticRates)
     rates.selection.tracers == Val(required_biogeochemical_tracers(bgc)) &&
-        rates.selection.auxiliaries == required_biogeochemical_auxiliary_fields(bgc) ||
+    rates.selection.auxiliaries == required_biogeochemical_auxiliary_fields(bgc) ||
         throw(ArgumentError("Diagnostic inputs do not match the ODE model."))
     return rates
 end

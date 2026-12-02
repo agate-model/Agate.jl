@@ -63,9 +63,6 @@ _matches(value, filter::Tuple) = value in filter
 _process_matches(entry, ::Nothing) = true
 _process_matches(entry, name::Symbol) = entry.name === name
 _process_matches(entry, process_type::Type) = entry.process_type <: process_type
-function _process_matches(entry, filters::Tuple)
-    return any(filter -> _process_matches(entry, filter), filters)
-end
 
 _resolve_tracers(bgc, ::Nothing) = nothing
 function _resolve_tracers(bgc, selection)
@@ -99,13 +96,3 @@ end
     args = (_diagnostic_inputs(d.tracers, state)..., aux...)
     return map(terms -> _sum_fluxes(terms, bgc, args), d.terms)
 end
-
-function _trajectory_values(d, bgc, times, states, auxiliary)
-    source = ode_auxiliary_source(d.auxiliaries, auxiliary)
-    values = map(states, times) do state, t
-        return _evaluate_diagnostics(d, bgc, state, ode_auxiliary_values(source, t))
-    end
-    return (; times=collect(times), keys=d.labels, values)
-end
-
-_solution_states(solution, times) = times == solution.t ? solution.u : map(solution, times)

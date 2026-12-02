@@ -91,12 +91,17 @@ end
     # diagnostic objectives, with the same active parameters and tolerances.
     for (diagnostics, output_index) in (((), p1_index), (rates, length(u0) + 1))
         problem = Agate.Runtime.ode_problem(
-            bgc, u0, tspan; p=p0, active_parameters=active,
-            auxiliary=(; PAR=100.0), diagnostics,
+            bgc,
+            u0,
+            tspan;
+            p=p0,
+            active_parameters=active,
+            auxiliary=(; PAR=100.0),
+            diagnostics,
         )
         @test length(problem.u0) == length(u0) + length(diagnostics)
         @test problem.u0[1:length(u0)] == u0
-        @test all(iszero, problem.u0[length(u0)+1:end])
+        @test all(iszero, problem.u0[(length(u0) + 1):end])
 
         function endpoint(p; sensealg=nothing)
             prob = remake(problem; p)
