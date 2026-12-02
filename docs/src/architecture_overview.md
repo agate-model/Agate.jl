@@ -68,18 +68,16 @@ those named structures.
 The host-side process metadata retains named rates, participant identities, factors and
 routed flux weights. Selection resolves process types and tracer groups once. Raw and
 standard rate diagnostics reuse the compiler's tracer grouping and static flux terms;
-SciML and OceanBioME box-model adapters supply saved states to the same evaluator.
+the same selected rate expressions drive SciML callbacks and optional cumulative
+ODE states, as well as OceanBioME/Oceananigans live computed fields. Each framework
+controls evaluation and output scheduling.
 
 Model providers with separately represented fixation and respiration can specialize
 `Agate.ModelFamilies.production_processes(family)` to identify the gross reference-biomass
 rates used in NPP, photosynthesis and respiration. For example:
 
 ```julia
-(
-    NPP=(fixation=1, respiration=-1),
-    Photosynthesis=(fixation=1,),
-    Respiration=(respiration=1,),
-)
+(NPP=(fixation=1, respiration=-1), Photosynthesis=(fixation=1,), Respiration=(respiration=1,))
 ```
 
 Each named process must identify a `:plankton` participant and use its reference biomass

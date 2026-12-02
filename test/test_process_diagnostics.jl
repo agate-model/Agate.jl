@@ -2,7 +2,8 @@ using Agate.Diagnostics
 using Agate.Runtime: active_parameters, ode_problem, parameterized
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
-using SciMLBase: successful_retcode
+using SciMLBase: successful_retcode, remake
+using DiffEqCallbacks: SavedValues, SavingCallback
 
 @testset "Process diagnostics" begin
     selectors = (:Growth, :Grazing, :Mortality, :Consumption, :NutrientUptake, :Remineralization)
@@ -98,27 +99,24 @@ using SciMLBase: successful_retcode
     problem = ode_problem(
         bgc, runtime_npz_u0(), (0.0, day); p, active_parameters=active, auxiliary=forcing,
     )
-    sol = solve(problem, Tsit5(); saveat=day / 2)
+    # Sample during the solve, including the active parameters supplied by remake.
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1, specific=true)
+    @test keys(rates) == (:NPP_P_1_specific,)
+    problem = remake(problem; p=[1.6mu])
+    current = parameterized(bgc, problem.p; active_parameters=active)
+    saved = SavedValues(Float64, typeof(rates(current, problem.u0; auxiliary=forcing)))
+    sample(u, t, integrator) = rates(
+        parameterized(bgc, integrator.p; active_parameters=active), u; auxiliary=forcing, t
+    )
+    times = [0.0, day / 2, day]
+    callback = SavingCallback(sample, saved; saveat=times, save_start=true, save_end=true)
+    sol = solve(problem, Tsit5(); saveat=times, callback)
     @test successful_retcode(sol)
-    current = parameterized(bgc, sol.prob.p; active_parameters=active)
-    trajectory = biogeochemical_diagnostics(
-        current, sol, NPP; tracer=:P_1, specific=true, auxiliary=forcing,
-    )
-    @test trajectory.keys == (:P_1,)
-    @test trajectory.times == sol.t
-    for (value, u, t) in zip(trajectory.values, sol.u, sol.t)
-        @test only(value) ≈ growth_factor(only(p), u[1], forcing.PAR(t))
-    end
-    sampled = biogeochemical_diagnostics(
-        current, sol, NPP; tracer=:P_1, specific=true,
-        times=[day / 4], auxiliary=forcing,
-    )
-    @test only(only(sampled.values)) ≈ growth_factor(only(p), sol(day / 4)[1], forcing.PAR(day / 4))
-    budget = biogeochemical_diagnostics(current, sol, Tendency; tracer=:P_1, auxiliary=forcing)
-    for (values, u, t) in zip(budget.values, sol.u, sol.t)
-        expected = current(Val(:P_1), 0, 0, 0, t, u..., forcing.PAR(t))
-        @test isapprox(only(values), expected; atol=1e-18, rtol=1e-12)
-    end
+    @test saved.t == sol.t == times
+    @test only.(saved.saveval) ≈ [growth_factor(only(problem.p), u[1], forcing.PAR(t)) for (u, t) in zip(sol.u, sol.t)]
+    # Retain the trajectory path until the integrated diagnostic AD test passes.
+    trajectory = biogeochemical_diagnostics(current, sol, NPP; tracer=:P_1, specific=true, auxiliary=forcing)
+    @test only.(saved.saveval) ≈ only.(trajectory.values)
 end
 
 @testset "Diagnostic reconstruction and construction traits" begin
@@ -140,36 +138,6 @@ end
     current = parameterized(traits.bgc, p; active_parameters=traits.active_parameters)
     @test diagnostic_at(current, state, GrazingGain; auxiliary).Z_1 ≈
         diagnostic_at(updated, state, GrazingGain; auxiliary).Z_1
-end
-
-@testset "BoxModel diagnostic output" begin
-    grid = BoxModelGrid()
-    bgc = runtime_npz_model(; grid)
-    light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0))
-    model = BoxModel(; grid, biogeochemistry=Biogeochemistry(bgc; light_attenuation))
-    set!(model; runtime_npz_test_state()...)
-    par = CenterField(grid)
-    set!(par, 100.0)
-    tracers = required_biogeochemical_tracers(bgc)
-    fields = (; (name => getproperty(model.fields, name) for name in tracers)..., PAR=par)
-    mktempdir() do dir
-        filename = joinpath(dir, "diagnostics.jld2")
-        simulation = Simulation(model; Δt=10minutes, stop_time=20minutes, verbose=false)
-        simulation.output_writers[:fields] = JLD2Writer(
-            model, fields; filename, schedule=TimeInterval(10minutes), overwrite_files=true,
-        )
-        run!(simulation)
-        results = map(name -> FieldTimeSeries(filename, string(name)), keys(fields))
-        results = NamedTuple{keys(fields)}(results)
-        times = results.N.times
-        states = [NamedTuple{tracers}(map(name -> results[name][1, 1, 1, i], tracers)) for i in eachindex(times)]
-        history = (t=times, u=states)
-        for selector in (NPP, GrazingLoss, GrazingGain, Tendency)
-            @test biogeochemical_diagnostics(bgc, results, selector) ==
-                biogeochemical_diagnostics(bgc, history, selector; auxiliary=(PAR=100.0,))
-        end
-        @test_throws ArgumentError biogeochemical_diagnostics(bgc, results, NPP; times=[-1.0])
-    end
 end
 
 # The same scientific mapping can combine independent fixation and respiratory
@@ -214,4 +182,29 @@ end
         @test diagnostic_at(bgc, only(history.u), selector; tracer=:P_1, specific=true).P_1 ≈ expected
     end
     @test_throws ArgumentError biogeochemical_diagnostics(bgc, history, Grazing; tracer=:P_1, specific=true)
+end
+
+@testset "Online integrated diagnostic rates" begin
+    # A linear mortality model supplies an exact integral, not a second numerical
+    # implementation of the same diagnostic expression.
+    components = (P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon, size_structure=[1.0]), D=Pool(:carbon))
+    mortality = Mortality(LinearMortality(); plankton=:P, products=Products(:D), bindings=(rate=:rate,))
+    bgc = construct(ModelDefinition(; components, processes=(; mortality), parameters=(rate=Parameter(0.25),)))
+    names = required_biogeochemical_tracers(bgc)
+    u0 = [name === :P_1 ? 2.0 : 0.0 for name in names]
+    rates = biogeochemical_diagnostics(bgc, (MortalityLoss, Mortality); tracer=:P_1)
+    @test keys(rates) == (:MortalityLoss_P_1, :Mortality_P_1)
+    tspan = (0.0, 4.0)
+    # The shorthand and prepared selection should agree, including no effect on
+    # the original prognostic trajectory beyond numerical solver tolerance.
+    base, selected, shorthand = map(((), rates, (MortalityLoss,))) do diagnostics
+        prob = ode_problem(bgc, u0, tspan; diagnostics)
+        solve(prob, Tsit5(); abstol=1e-12, reltol=1e-10, saveat=1.0)
+    end
+    @test all(successful_retcode, (base, selected, shorthand))
+    @test Array(selected)[1:length(u0), :] ≈ Array(base)
+    @test Array(shorthand) ≈ Array(selected)[1:end-1, :]
+    expected = 2 .* (1 .- exp.(-0.25 .* selected.t))
+    @test Array(selected)[end-1, :] ≈ expected
+    @test Array(selected)[end, :] ≈ -expected
 end

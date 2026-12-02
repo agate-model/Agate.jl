@@ -1,12 +1,12 @@
 using Agate.Diagnostics
 using Agate.Construction: construct
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
-using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
+using OceanBioME: Biogeochemistry, BoxModel, BoxModelGrid, PrescribedPhotosyntheticallyActiveRadiation
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
 using Oceananigans:
     RectilinearGrid, NonhydrostaticModel, Simulation, JLD2Writer, FieldTimeSeries,
-    TimeInterval, AveragedTimeInterval, set!, run!, compute!, CenterField
-using Oceananigans.Fields: ConstantField, interior
+    TimeInterval, AveragedTimeInterval, set!, run!, compute!, CenterField, Clock, Center
+using Oceananigans.Fields: ConstantField, FunctionField, interior
 
 @testset "Live spatial diagnostics and output" begin
     grid = RectilinearGrid(; size=(2, 2, 4), extent=(2, 2, 4))
@@ -75,5 +75,39 @@ end
         compute!(field)
         expected = only(diagnostic_at(runtime, state, selector; tracer, auxiliary))
         @test all(isapprox.(Array(interior(field)), expected))
+    end
+end
+
+@testset "Live BoxModel diagnostics" begin
+    grid = BoxModelGrid()
+    bgc = runtime_npz_model(; grid)
+    clock = Clock(; time=0.0)
+    irradiance(t) = 100.0 + t / 60
+    par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
+    light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(par)
+    model = BoxModel(; grid, clock, biogeochemistry=Biogeochemistry(bgc; light_attenuation))
+    set!(model; runtime_npz_test_state()...)
+    outputs = biogeochemical_fields(model, (NPP, GrazingLoss); tracer=:P)
+    names = required_biogeochemical_tracers(bgc)
+    mktempdir() do dir
+        filename = joinpath(dir, "diagnostics.jld2")
+        simulation = Simulation(model; Δt=600.0, stop_time=1200.0, verbose=false)
+        simulation.output_writers[:fields] = JLD2Writer(
+            model, merge(model.fields, outputs); filename, schedule=TimeInterval(600.0), overwrite_files=true,
+        )
+        run!(simulation)
+        rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss); tracer=:P)
+        tracers = map(name -> FieldTimeSeries(filename, string(name)), names)
+        times = first(tracers).times
+        @test times == [0.0, 600.0, 1200.0]
+        expected = map(eachindex(times)) do i
+            state = map(series -> series[1, 1, 1, i], tracers)
+            return rates(bgc, state; auxiliary=(PAR=irradiance(times[i]),), t=times[i])
+        end
+        for name in keys(rates)
+            series = FieldTimeSeries(filename, string(name))
+            @test series.times == times
+            @test series[1, 1, 1, :] ≈ getproperty.(expected, name)
+        end
     end
 end

@@ -22,25 +22,20 @@ model = BoxModel(; grid, biogeochemistry=Biogeochemistry(bgc; light_attenuation)
 initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
 set!(model; initial_conditions...)
 
+outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
 filename = "process_diagnostics.jld2"
 simulation = Simulation(model; Δt=20minutes, stop_time=30day)
 simulation.output_writers[:fields] = JLD2Writer(
-    model, model.fields; filename, schedule=TimeInterval(day / 4), overwrite_files=true
+    model, merge(model.fields, outputs); filename, schedule=TimeInterval(day / 4), overwrite_files=true,
 )
 run!(simulation)
 nothing #hide
 
 # ## Diagnose production and losses
 
-# Read the saved tracer fields. Supply the same constant irradiance as in the
-# simulation (time-varying drivers can also be read from saved fields).
-
+# Read the tracer concentrations and diagnostic rates written during integration.
 tracers = tracer_names(bgc)
 results = (; (name => FieldTimeSeries(filename, string(name)) for name in tracers)...)
-auxiliary = (PAR=100.0,)
-npp = biogeochemical_diagnostics(bgc, results, NPP; tracer=:P, auxiliary)
-grazing = biogeochemical_diagnostics(bgc, results, GrazingLoss; tracer=:P, auxiliary)
-mortality = biogeochemical_diagnostics(bgc, results, MortalityLoss; tracer=:P, auxiliary)
 
 # Onyx represents nitrogen, so NPP is the growth-based production proxy in
 # nitrogen units. Plot community production and losses as positive magnitudes.
@@ -56,17 +51,13 @@ end
 axislegend(pools)
 axislegend(plankton)
 
-rates = Axis(
-    fig[2, 1:2];
-    title="Phytoplankton production and losses",
-    xlabel="Time (days)",
-    ylabel="mmol N m^-3 d^-1",
-)
-for (label, diagnostic) in
-    (("Production (NPP proxy)", npp), ("Grazing", grazing), ("Mortality", mortality))
-    lines!(
-        rates, diagnostic.times ./ day, sum.(diagnostic.values) .* day; label, linewidth=2
-    )
+rates = Axis(fig[2, 1:2]; title="Phytoplankton production and losses",
+    xlabel="Time (days)", ylabel="mmol N m^-3 d^-1")
+for (label, selector) in (("Production (NPP proxy)", NPP), ("Grazing", GrazingLoss), ("Mortality", MortalityLoss))
+    names = filter(name -> startswith(string(name), string(nameof(selector), "_")), keys(outputs))
+    series = map(name -> FieldTimeSeries(filename, string(name)), names)
+    total = sum(field[1, 1, 1, :] for field in series)
+    lines!(rates, first(series).times ./ day, total .* day; label, linewidth=2)
 end
 axislegend(rates)
 linkxaxes!(pools, plankton, rates)

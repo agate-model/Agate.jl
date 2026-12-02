@@ -3,6 +3,10 @@ using SciMLBase: ODEProblem
 """Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
 
 Active parameter vectors must use one-based indexing, including when remaking the problem.
+Select `diagnostics` (default `()`) using diagnostic types or a prepared evaluator
+from `Agate.Diagnostics.biogeochemical_diagnostics`. When enabled, cumulative
+integrals of the selected rates are appended to the tracer state, in diagnostic key
+order, starting at zero. `u0` contains the original tracer values only.
 """
 function ode_problem(
     bgc,
@@ -12,6 +16,7 @@ function ode_problem(
     active_parameters=nothing,
     auxiliary=(;),
     coordinates=(0, 0, 0),
+    diagnostics=(),
 )
     validate_active_parameters(bgc, p, active_parameters)
     active_map = active_parameters === nothing ? (;) : active_parameters.static_map
@@ -26,6 +31,8 @@ function ode_problem(
     )
 
     tracer_tags = map(Val, tracer_names)
+    selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
+    initial_state = diagnostic_initial_state(u0, selected_diagnostics)
 
     if isempty(active_map)
         parameterized_bgc = ParameterizedBGC(bgc, bgc.parameters)
@@ -33,7 +40,7 @@ function ode_problem(
         rhs! = function (du, u, parameters_vector, t)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
+                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t, selected_diagnostics
             )
             return nothing
         end
@@ -43,13 +50,37 @@ function ode_problem(
             parameterized_bgc = ParameterizedBGC(bgc, parameters)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
+                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t, selected_diagnostics
             )
             return nothing
         end
     end
 
-    return p === nothing ? ODEProblem(rhs!, u0, tspan) : ODEProblem(rhs!, u0, tspan, p)
+    return p === nothing ? ODEProblem(rhs!, initial_state, tspan) : ODEProblem(rhs!, initial_state, tspan, p)
+end
+
+# The disabled path specializes on the empty tuple. No diagnostic state or rate
+# evaluation is allocated or executed in that case.
+prepare_ode_diagnostics(bgc, ::Tuple{}) = ()
+prepare_ode_diagnostics(bgc, diagnostics) = throw(ArgumentError("Invalid diagnostic selection."))
+diagnostic_initial_state(u0, ::Tuple{}) = u0
+diagnostic_initial_state(u0, diagnostics) = vcat(u0, zeros(eltype(u0), length(diagnostics)))
+
+@inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t, ::Tuple{})
+    return ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)
+end
+
+@inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t, diagnostics)
+    state = ntuple(i -> u[i], Val(length(tracer_tags)))
+    ode_tendencies!(du, bgc, tracer_tags, coordinates, state, aux_values, t)
+    rates = values(diagnostics(bgc, state, aux_values))
+    return ode_diagnostic_tendencies!(du, rates, length(tracer_tags) + 1)
+end
+
+@inline ode_diagnostic_tendencies!(du, ::Tuple{}, n) = nothing
+@inline function ode_diagnostic_tendencies!(du, rates::Tuple, n)
+    du[n] = first(rates)
+    return ode_diagnostic_tendencies!(du, Base.tail(rates), n + 1)
 end
 
 @inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)

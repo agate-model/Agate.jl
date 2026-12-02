@@ -178,7 +178,9 @@ end
                                normalize_by=nothing, auxiliary=(;), times=nothing)
 
 Evaluate a scientific diagnostic, process name/type (or tuple), or limitation factor
-from a SciML solution, `(t, u)` history or named tuple of one-cell `FieldTimeSeries`.
+from a SciML solution or `(t, u)` history. This trajectory overload is retained
+while online sensitivity support is validated. For online evaluation, prepare
+a diagnostic evaluator with `biogeochemical_diagnostics(bgc, selector; ...)`.
 Use the model and auxiliary forcing from the simulation; `times` optionally selects
 saved times (or interpolates a SciML solution).
 
@@ -205,36 +207,9 @@ function _diagnostic_trajectory(d, bgc, results, times, auxiliary)
 end
 
 function _diagnostic_trajectory(d, bgc, results::NamedTuple, times, auxiliary)
-    # A simple (t, u) history also follows the saved SciML trajectory convention.
-    if hasproperty(results, :t) && hasproperty(results, :u)
-        sample_times = isnothing(times) ? results.t : times
-        indices = _saved_indices(results.t, sample_times)
-        return _trajectory_values(d, bgc, sample_times, map(i -> results.u[i], indices), auxiliary)
-    end
-    tracer_names = required_biogeochemical_tracers(bgc)
-    fields = map(name -> getproperty(results, name), tracer_names)
-    saved_times = first(fields).times
-    sample_times = isnothing(times) ? saved_times : times
-    indices = _saved_indices(saved_times, sample_times)
-    for field in fields
-        _validate_box_series(field, saved_times)
-    end
-    aux_names = required_biogeochemical_auxiliary_fields(bgc)
-    drivers = map(aux_names) do name
-        if hasproperty(results, name)
-            field = getproperty(results, name)
-            _validate_box_series(field, saved_times)
-            return field
-        end
-        hasproperty(auxiliary, name) || throw(ArgumentError("Missing saved auxiliary field :$name."))
-        return getproperty(auxiliary, name)
-    end
-    values = map(indices, sample_times) do i, t
-        state = map(field -> field[1, 1, 1, i], fields)
-        aux = map(driver -> _box_driver(driver, i, t), drivers)
-        return _evaluate_diagnostics(d, bgc, state, aux)
-    end
-    return (; times=collect(sample_times), keys=d.labels, values)
+    sample_times = isnothing(times) ? results.t : times
+    indices = _saved_indices(results.t, sample_times)
+    return _trajectory_values(d, bgc, sample_times, map(i -> results.u[i], indices), auxiliary)
 end
 
 function _saved_indices(saved_times, times)
@@ -245,13 +220,3 @@ function _saved_indices(saved_times, times)
         return i
     end
 end
-
-function _validate_box_series(field, times)
-    field isa FieldTimeSeries || throw(ArgumentError("BoxModel results must contain FieldTimeSeries."))
-    size(field.grid) == (1, 1, 1) || throw(ArgumentError("Expected a one-cell BoxModel grid."))
-    field.times == times || throw(ArgumentError("Saved fields must have matching times."))
-    return nothing
-end
-_box_driver(field::FieldTimeSeries, i, t) = field[1, 1, 1, i]
-_box_driver(f::Function, i, t) = f(t)
-_box_driver(value, i, t) = value

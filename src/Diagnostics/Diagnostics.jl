@@ -1,7 +1,7 @@
 """Diagnostic helpers for constructed Agate models."""
 module Diagnostics
 
-import Oceananigans: time_step!, FieldTimeSeries
+import Oceananigans: time_step!
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers, required_biogeochemical_auxiliary_fields
 using ..Compilation: RateOp, FluxSpec, FluxTerm, Weight, group_fluxes, compile_tendency, operand_values, apply_rate_factors, _sum_fluxes, factor_op_value
@@ -21,6 +21,7 @@ export Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 include("box_model.jl")
 include("process_diagnostics.jl")
 include("biogeochemical_diagnostics.jl")
+include("diagnostic_rates.jl")
 include("biogeochemical_fields.jl")
 
 end # module

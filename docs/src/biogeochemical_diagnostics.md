@@ -1,53 +1,73 @@
 # [Biogeochemical diagnostics](@id biogeochemical_diagnostics_guide)
 
-Analyse the biological rates and environmental factors driving a simulated ecosystem.
-Agate evaluates diagnostics from saved model states using the same equations and
-parameters as the simulation. The [Onyx box model example](@ref process_diagnostics_example)
-illustrates the workflow and plots plankton concentrations, production and losses.
+Analyse biological rates and environmental factors during a simulation. Agate prepares
+selected diagnostic expressions from the same compiled equations as the prognostic
+model. The [Onyx box model example](@ref process_diagnostics_example) plots tracer
+concentrations and rates recorded during integration.
 
-## Evaluate a simulation
+## OceanBioME and Oceananigans
 
-Use the constructed model `bgc` and its saved simulation results. For example, diagnose
-primary production, grazing losses and mortality in a phytoplankton group `P`:
+Construct computed fields from a live BoxModel or spatial Oceananigans model:
 
 ```julia
 using Agate.Diagnostics
 
-npp = biogeochemical_diagnostics(bgc, results, NPP; tracer=:P, auxiliary)
-grazing = biogeochemical_diagnostics(bgc, results, GrazingLoss; tracer=:P, auxiliary)
-mortality = biogeochemical_diagnostics(bgc, results, MortalityLoss; tracer=:P, auxiliary)
-```
-
-For OceanBioME box models, `results` is a named tuple of `FieldTimeSeries` for the
-model tracers and any saved auxiliary fields. Each series must contain one grid cell
-and share the same sampling times. Supply any remaining drivers through `auxiliary`,
-for example `auxiliary=(PAR=100.0,)` for constant irradiance. For a SciML solution,
-pass the solution as `results` and supply the original auxiliary forcing. Use the
-realized or parameterized model that generated the trajectory.
-
-The optional `times` keyword selects saved box-model times or evaluates a SciML
-solution at the requested times.
-
-## Online spatial diagnostics
-
-Construct computed fields from a live Oceananigans model (including Agate-backed
-OceanBioME NPD models). For example, write monthly averaged phytoplankton production
-and losses using the existing Oceananigans output machinery:
-
-```julia
 outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
 simulation.output_writers[:biology] = JLD2Writer(
     model, outputs; filename="biology.jld2", schedule=AveragedTimeInterval(30day),
 )
 ```
 
-The named tuple contains fields such as `NPP_P_1`. Use `TimeInterval` instead for
-instantaneous output, or `compute!(outputs.NPP_P_1)` for direct evaluation. Rates
-are recomputed from the live state when sampled; averaged rates therefore account
-for changes in the drivers within the output interval. For coupled NPD models these
-are Agate's biological contributions, including virtual exchange fluxes, rather than
-all native OceanBioME or physical tendencies. The saved box-model and SciML workflows
-use the same rate expressions and require complete tracer states.
+The named tuple contains fields such as `NPP_P_1`. Use `TimeInterval` for instantaneous
+output. Oceananigans controls the sampling, averaging and output. Only requested
+fields are evaluated. For coupled NPD models the rates describe the Agate component,
+including virtual exchange fluxes. To record concentrations and rates together in
+an OceanBioME BoxModel, pass `merge(model.fields, outputs)` to the writer.
+
+## SciML box ODEs
+
+Select the same quantities before integration. To calculate mean production or
+losses, append cumulative diagnostic integrals to the ODE state:
+
+```julia
+using Agate.Runtime: ode_problem
+using OrdinaryDiffEq: solve, Tsit5
+
+rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
+prob = ode_problem(bgc, u0, tspan; auxiliary, diagnostics=rates)
+sol = solve(prob, Tsit5(); saveat=[first(tspan), last(tspan)])
+integrals = Array(sol)[length(u0)+1:end, :]
+means = (integrals[:, end] - integrals[:, 1]) ./ (last(tspan) - first(tspan))
+mean_rates = NamedTuple{keys(rates)}(Tuple(means))
+```
+
+The initial condition `u0` contains only tracers; Agate initializes the appended
+integrals to zero. The default `diagnostics=()` leaves the original ODE unchanged.
+The shorter `diagnostics=(NPP, GrazingLoss)` selects all matching tracers. The same
+active parameters and time-dependent auxiliary values are used for the tendencies
+and diagnostic integrals. The additional variables participate in solver error
+control. For a final-year mean, save the integrals at both ends of that year.
+
+For instantaneous rates instead, use SciML's `SavingCallback` from DiffEqCallbacks
+(install it in your application environment):
+
+```julia
+using DiffEqCallbacks: SavingCallback, SavedValues
+
+rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P)
+prob = ode_problem(bgc, u0, tspan; auxiliary)
+saved = SavedValues(typeof(first(tspan)), typeof(rates(bgc, u0; auxiliary, t=first(tspan))))
+sample(u, t, integrator) = rates(bgc, u; auxiliary, t)
+callback = SavingCallback(sample, saved; saveat=first(tspan):day:last(tspan))
+sol = solve(prob, Tsit5(); callback, save_everystep=false)
+```
+
+Read instantaneous times and values from `saved.t` and `saved.saveval`. For active
+parameters, evaluate `rates(parameterized(bgc, integrator.p; active_parameters=active),
+u; auxiliary, t)` inside `sample` (import `parameterized` from `Agate.Runtime`). This
+uses the current parameter vector even when the problem is remade. For differentiable
+integral objectives use the appended ODE states, rather than mutable callback storage.
+The local evaluator can also be called in an instantaneous observation objective.
 
 ## Scientific quantities
 
@@ -86,8 +106,8 @@ A model-defined process name or type (`Growth`, `Grazing`, `Mortality`, `Consump
 Use a tuple of names or types to select several processes.
 
 ```julia
-growth = biogeochemical_diagnostics(bgc, results, Growth; tracer=:P, auxiliary)
-budget = biogeochemical_diagnostics(bgc, results, Tendency; tracer=:P_1, auxiliary)
+growth = biogeochemical_diagnostics(bgc, Growth; tracer=:P)
+budget = biogeochemical_diagnostics(bgc, Tendency; tracer=:P_1)
 ```
 
 Process selectors return signed contributions summed per affected tracer. `Tendency`
@@ -103,7 +123,7 @@ per unit phytoplankton biomass:
 
 ```julia
 specific = biogeochemical_diagnostics(
-    bgc, results, GrazingLoss; tracer=:P_1, specific=true, auxiliary,
+    bgc, GrazingLoss; tracer=:P_1, specific=true,
 )
 ```
 
@@ -113,8 +133,8 @@ nitrogen uptake per unit of carbon in a variable-quota model:
 
 ```julia
 uptake = biogeochemical_diagnostics(
-    bgc, results, NutrientUptake;
-    tracer=:P_1_nitrogen, normalize_by=:P_1_carbon, auxiliary,
+    bgc, NutrientUptake;
+    tracer=:P_1_nitrogen, normalize_by=:P_1_carbon,
 )
 ```
 
@@ -126,13 +146,13 @@ Limitation factors are dimensionless.
 
 ## Interpret and plot the results
 
-Each result contains `times`, `keys` and `values`. At each sampled time, `values`
-contains a tuple of diagnostic values ordered by `keys`. Rate keys are tracer names;
-factor keys identify individual process/factor contributions.
-Sum compatible volumetric rates to obtain community totals, for example:
+Live fields and prepared local evaluators use names composed of the selector and
+tracer (or process/factor identity), with normalization suffixes. Sum compatible
+volumetric rates to obtain community totals. For example, after saving instantaneous
+production with the callback above:
 
 ```julia
-total_production = sum.(npp.values)
+total_production = sum.(saved.saveval)
 ```
 
 Specific rates across size classes are not additive. Compute community-specific

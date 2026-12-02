@@ -22,16 +22,12 @@ println("Prognostic P_1 tendency, no diagnostics")
 
 if "--baseline-only" ∉ ARGS
     # Separate the one-off selection cost from evaluating preselected rates.
-    history = (t=[0.0], u=[u])
-    selected = Agate.Diagnostics._select_diagnostics(bgc, NPP, :P_1, true)
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1, specific=true)
     println("Selected specific production (evaluation only)")
-    @btime Agate.Diagnostics._evaluate_diagnostics(
-        $selected, $bgc, $u, $(values(auxiliary))
-    )
-    println("Specific production (selection and evaluation)")
-    @btime biogeochemical_diagnostics(
-        $bgc, $history, NPP; tracer=:P_1, specific=true, auxiliary=$auxiliary
-    )
-    println("All routed tendencies (selection and evaluation)")
-    @btime biogeochemical_diagnostics($bgc, $history, Tendency; auxiliary=$auxiliary)
+    @btime $rates($bgc, $u, $(values(auxiliary)))
+    println("Specific production (selection only)")
+    @btime biogeochemical_diagnostics($bgc, NPP; tracer=:P_1, specific=true)
+    tendencies = biogeochemical_diagnostics(bgc, Tendency)
+    println("All routed tendencies (evaluation only)")
+    @btime $tendencies($bgc, $u, $(values(auxiliary)))
 end
