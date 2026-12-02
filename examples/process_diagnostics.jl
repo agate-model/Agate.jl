@@ -3,8 +3,7 @@
 # Run Onyx and diagnose biological rates along the resulting trajectory.
 
 using Onyx
-using Agate.Diagnostics: process_diagnostics
-using Agate.Processes: Growth, Grazing, Mortality
+using Agate.Diagnostics
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers

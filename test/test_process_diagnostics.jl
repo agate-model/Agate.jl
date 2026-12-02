@@ -1,11 +1,19 @@
-using Agate.Diagnostics: diagnostic_catalogue, process_diagnostics
-using Agate.Processes: Growth, Grazing, Remineralization
+using Agate.Diagnostics
 using Agate.Runtime: active_parameters, ode_problem, parameterized
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
 
 @testset "Process diagnostics" begin
+    selectors = (
+        :Growth, :Grazing, :Mortality, :Consumption, :NutrientUptake, :Remineralization
+    )
+    @test all(in(names(Agate.Diagnostics)), selectors)
+    @test all(
+        name -> getproperty(Agate.Diagnostics, name) === getproperty(Agate.Processes, name),
+        selectors,
+    )
+
     bgc = runtime_npz_model()
     state = runtime_npz_test_state()
     auxiliary = (PAR=100.0,)

@@ -2,7 +2,6 @@ using Agate
 using Onyx
 using BenchmarkTools
 using Agate.Diagnostics
-using Agate.Processes: Growth
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
 # Use the same Onyx state for the baseline (no diagnostic calls), a selected

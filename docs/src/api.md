@@ -169,8 +169,7 @@ The [process diagnostics example](@ref process_diagnostics_example) shows how to
 post-process a model trajectory using the same compiled rates as its tendencies.
 
 ```julia
-using Agate.Processes: Growth, Grazing, Mortality
-using Agate.Diagnostics: process_diagnostics
+using Agate.Diagnostics
 
 production = process_diagnostics(bgc, solution; process=Growth, auxiliary)
 grazing = process_diagnostics(bgc, solution; process=Grazing, tracer=:P, auxiliary)
@@ -178,7 +177,9 @@ mortality = process_diagnostics(bgc, solution; process=Mortality, tracer=:P, aux
 budget = process_diagnostics(bgc, solution; tracer=:P_1, auxiliary)
 ```
 
-Select processes by type or declared name. `Grazing` selects living-prey
+Select processes by type or declared name. `Diagnostics` exports the process selectors
+`Growth`, `Grazing`, `Mortality`, `Consumption`, `NutrientUptake`, and
+`Remineralization`. `Grazing` selects living-prey
 consumption (linear and preferential grazing); `Consumption` also includes
 heterotrophic substrate uptake. Without `tracer`, the default is gross process
 fluxes. With `tracer`, the default is signed contributions to the selected
