@@ -1,54 +1,70 @@
 # # [Process diagnostics](@id process_diagnostics_example)
 
-# Run Onyx and diagnose biological rates along the resulting trajectory.
+# We use Onyx to explore how phytoplankton growth, grazing and mortality shape
+# the development of a plankton community in a well-mixed box.
 
 using Onyx
 using Agate.Diagnostics
+using Agate.Introspection: tracer_names
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
-using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
+using CairoMakie
+
+# ## Simulate the ecosystem
 
 bgc = Onyx.construct()
 state = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
 auxiliary = (PAR=100.0,)
-tracers = required_biogeochemical_tracers(bgc)
+tracers = tracer_names(bgc)
 u0 = [state[name] for name in tracers]
-solution = solve(ode_problem(bgc, u0, (0.0, 3day); auxiliary), Tsit5(); saveat=day / 4)
+solution = solve(ode_problem(bgc, u0, (0.0, 30day); auxiliary), Tsit5(); saveat=day / 4)
 
-# Gross growth rates (one per phytoplankton class) and total production per day.
+# ## Diagnose phytoplankton growth and losses
 
-production = process_diagnostics(bgc, solution; process=Growth, auxiliary)
-total_production = sum.(production.values) .* day
+# Select the phytoplankton group (`:P`) to obtain the signed contributions of
+# each process to phytoplankton biomass across its size classes.
 
-# Signed contributions to phytoplankton biomass. Select a group or a single class.
-
-retained = process_diagnostics(bgc, solution; process=Growth, tracer=:P, auxiliary)
+growth = process_diagnostics(bgc, solution; process=Growth, tracer=:P, auxiliary)
 grazing = process_diagnostics(bgc, solution; process=Grazing, tracer=:P, auxiliary)
 mortality = process_diagnostics(bgc, solution; process=Mortality, tracer=:P, auxiliary)
-budget = process_diagnostics(bgc, solution; tracer=:P_1, auxiliary)
-collect(zip(budget.keys, last(budget.values)))
 
-# A specific growth rate is defined even at zero biomass. Reuse a local evaluator
-# for calibration or instantaneous analysis; its equations are identical to those
-# used in the trajectory diagnostics.
+# ## Plot the ecosystem trajectory and biological rates
 
-specific = process_diagnostics(bgc; process=Growth, tracer=:P_1, normalization=:plankton)
-absent = merge(state, (P_1=0.0,))
-sum(specific(absent; auxiliary)) * day
+# The upper panels show the tracer concentrations. The lower panel shows the
+# contributions of growth, grazing and mortality to total phytoplankton biomass,
+# summed across size classes and expressed per day.
 
-# Evaluate the specific retained growth of P_1 over the final day and compute
-# its time-weighted mean (d^-1).
+fig = Figure(; size=(1000, 700), fontsize=14)
 
-final_day = process_diagnostics(
-    bgc,
-    solution;
-    process=Growth,
-    tracer=:P_1,
-    normalization=:plankton,
-    times=range(2day, 3day; length=25),
-    auxiliary,
+pools = Axis(fig[1, 1]; title="Nutrient and detritus", ylabel="mmol N m^-3")
+plankton = Axis(fig[1, 2]; title="Plankton", ylabel="mmol N m^-3")
+
+for (i, tracer) in enumerate(tracers)
+    ax = tracer in (:N, :D) ? pools : plankton
+    lines!(ax, solution.t ./ day, solution[i, :]; label=string(tracer), linewidth=2)
+end
+
+axislegend(pools)
+axislegend(plankton)
+
+rates = Axis(
+    fig[2, 1:2];
+    title="Phytoplankton growth and losses",
+    xlabel="Time (days)",
+    ylabel="mmol N m^-3 d^-1",
 )
-rates = sum.(final_day.values)
-mean_rate = sum(diff(final_day.times) .* (rates[1:(end - 1)] .+ rates[2:end]) ./ 2) / day
-mean_rate * day
+
+for (label, diagnostic) in
+    (("Growth", growth), ("Grazing", grazing), ("Mortality", mortality))
+    lines!(
+        rates, diagnostic.times ./ day, sum.(diagnostic.values) .* day; label, linewidth=2
+    )
+end
+
+hlines!(rates, [0.0]; color=:gray, linestyle=:dash)
+axislegend(rates)
+linkxaxes!(pools, plankton, rates)
+
+save(joinpath(@__DIR__, "process_diagnostics.png"), fig)
+fig
