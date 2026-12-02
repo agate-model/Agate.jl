@@ -110,6 +110,7 @@ function _living_consumption_fluxes!(
     assimilation = parameter_operand(slots.assimilation, context, axis_positions)
 
     for state_ref in state_refs
+        start = length(fluxes) + 1
         resource_tracer = state_tracer(layout, state_ref, resource.component_index)
         rate = _consumption_rate(
             named.process.formulation,
@@ -145,6 +146,15 @@ function _living_consumption_fluxes!(
                 fluxes, named, context, rate, assimilation, element; ratio
             )
         end
+        identify_fluxes!(
+            fluxes,
+            start,
+            (;
+                consumer=consumer.tracer,
+                resource=resource.tracer,
+                inventory=resource_tracer,
+            ),
+        )
     end
     return nothing
 end
@@ -160,6 +170,7 @@ function _heterotrophic_consumption_fluxes!(
     shared_operands::Tuple,
 )
     layout = context.layout
+    start = length(fluxes) + 1
     rate = _consumption_rate(
         named.process.formulation,
         slots,
@@ -185,6 +196,11 @@ function _heterotrophic_consumption_fluxes!(
     )
     _append_unassimilated_products!(
         fluxes, named, context, rate, assimilation, named.semantic_facts.reference_element
+    )
+    identify_fluxes!(
+        fluxes,
+        start,
+        (; consumer=consumer.tracer, resource=resource.tracer, inventory=resource.tracer),
     )
     return nothing
 end

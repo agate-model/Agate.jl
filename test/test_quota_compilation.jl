@@ -1,4 +1,5 @@
 using ForwardDiff
+using Agate.Diagnostics: process_diagnostics
 
 using Agate.Construction: construct
 using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
@@ -70,6 +71,16 @@ using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
         bgc, quota_runtime_args(; P_1_carbon=0.0, P_1_nitrogen=0.1, P_1_phosphorus=0.01)
     )
     @test all(isfinite, values(zero_biomass)) && all(iszero, values(zero_biomass))
+    uptake = process_diagnostics(
+        bgc;
+        process=:nitrogen_uptake,
+        participants=(plankton=:P_1_carbon,),
+        quantity=:specific_rate,
+    )
+    @test only(uptake(args[5:(end - 1)]; auxiliary=(PAR=args[end],))) ≈
+        tendency.P_1_nitrogen
+    absent_args = quota_runtime_args(; P_1_carbon=0.0)
+    @test only(uptake(absent_args[5:(end - 1)]; auxiliary=(PAR=absent_args[end],))) == 0
     carbon_growth(nitrogen) = bgc(
         Val(:P_1_carbon),
         quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=0.018)...,

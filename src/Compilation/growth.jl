@@ -43,6 +43,7 @@ function process_fluxes(
     fluxes = Any[]
 
     for participant in participants
+        start = length(fluxes) + 1
         rate = _growth_rate(named, context, participant, scale_ref)
         product_targets = named.semantic_facts.product_targets
         if isnothing(product_targets)
@@ -77,6 +78,7 @@ function process_fluxes(
             end
         end
         append!(fluxes, _growth_resource_fluxes(named, context, rate, participant))
+        identify_fluxes!(fluxes, start, (; plankton=participant.tracer))
     end
     return Tuple(fluxes)
 end

@@ -11,6 +11,7 @@ function process_fluxes(
     fluxes = Any[]
 
     for participant in participants
+        start = length(fluxes) + 1
         axis_positions = (plankton=participant.position,)
         operands = (
             input_operand(layout, resource),
@@ -27,6 +28,15 @@ function process_fluxes(
             fluxes,
             FluxSpec(resource, rate, Weight{-1}()),
             FluxSpec(participant.tracer, rate, Weight{1}()),
+        )
+        identify_fluxes!(
+            fluxes,
+            start,
+            (;
+                plankton=reference_tracers[participant.component_index],
+                resource,
+                inventory=participant.tracer,
+            ),
         )
     end
     return Tuple(fluxes)

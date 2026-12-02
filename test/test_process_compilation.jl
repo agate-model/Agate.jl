@@ -1,3 +1,4 @@
+using Agate.Diagnostics: diagnostic_catalogue, process_diagnostics
 using Agate.Compilation: CompileContext, input_operand, process_parameter_operands
 using Agate.Processes: ModelDefinition
 using Agate.Parameters: Parameter
@@ -26,6 +27,12 @@ function Agate.Processes.process_facts(process::ExtensionTransfer, ::Symbol, ::N
     return (; source=process.source, destination=process.destination)
 end
 Agate.Processes.process_rate(::ExtensionTransferRate, source, rate) = source * rate
+Agate.Processes.specific_rate_roles(::ExtensionTransferRate) = (:source,)
+function Agate.Processes.process_specific_rate(
+    ::ExtensionTransferRate, ::Val{:source}, source, rate
+)
+    return rate
+end
 
 function Agate.Compilation.process_fluxes(
     named::Agate.Processes.CanonicalProcess{P}, context::CompileContext
@@ -41,8 +48,12 @@ function Agate.Compilation.process_fluxes(
         ExtensionTransferRate(), (input_operand(context.layout, source), parameters.rate)
     )
     return (
-        Agate.Compilation.FluxSpec(source, rate, Agate.Compilation.Weight{-1}()),
-        Agate.Compilation.FluxSpec(destination, rate, Agate.Compilation.Weight{1}()),
+        Agate.Compilation.FluxSpec(
+            source, rate, Agate.Compilation.Weight{-1}(), (; source, destination)
+        ),
+        Agate.Compilation.FluxSpec(
+            destination, rate, Agate.Compilation.Weight{1}(), (; source, destination)
+        ),
     )
 end
 
@@ -57,6 +68,11 @@ end
     bgc = Agate.Construction.construct(definition)
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
+    @test only(diagnostic_catalogue(bgc)).participants ==
+        (source=:source, destination=:sink)
+    @test only(process_diagnostics(bgc; process=:transfer)((source=2.0, sink=1.0))) == 1.0
+    specific = process_diagnostics(bgc; process=:transfer, quantity=:specific_rate)
+    @test only(specific((source=0.0, sink=1.0))) == 0.5
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(transfer_rate=0.0,)
     )

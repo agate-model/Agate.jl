@@ -24,6 +24,18 @@ struct FluxSpec{Rate,FluxWeight}
     target::Symbol
     rate::Rate
     weight::FluxWeight
+    participants::NamedTuple
+end
+
+FluxSpec(target, rate, weight) = FluxSpec(target, rate, weight, (;))
+
+# Attach realized identities to all routed contributions from one biological rate.
+function identify_fluxes!(fluxes, start, participants::NamedTuple)
+    for i in start:length(fluxes)
+        flux = fluxes[i]
+        fluxes[i] = FluxSpec(flux.target, flux.rate, flux.weight, participants)
+    end
+    return nothing
 end
 
 @inline flux_target(flux::FluxSpec) = flux.target
@@ -162,16 +174,29 @@ end
 """Compile each grouped target flux tuple into a concrete tracer equation."""
 compile_tendencies(grouped::NamedTuple) = map(compile_tendency, grouped)
 
-"""Derive all generic process fluxes for a canonical model."""
-function model_fluxes(context::CompileContext)
+"""Retain the declared process name alongside its realized fluxes on the host."""
+function model_process_fluxes(context::CompileContext)
+    return Pair{Symbol,Tuple}[
+        process_id(named) => process_fluxes(named, context) for
+        named in values(context.definition.processes)
+    ]
+end
+
+function model_fluxes(processes::AbstractVector)
     fluxes = Any[]
-    for named in values(context.definition.processes)
-        append!(fluxes, process_fluxes(named, context))
+    for (_, process_fluxes) in processes
+        append!(fluxes, process_fluxes)
     end
     return Tuple(fluxes)
 end
 
+model_fluxes(context::CompileContext) = model_fluxes(model_process_fluxes(context))
+
 """Compile a canonical model into one static equation per requested concrete tracer."""
 function compile_model_tendencies(context::CompileContext; target_order::Tuple)
-    return compile_tendencies(group_fluxes(model_fluxes(context); target_order))
+    return compile_model_tendencies(model_process_fluxes(context); target_order)
+end
+
+function compile_model_tendencies(processes::AbstractVector; target_order::Tuple)
+    return compile_tendencies(group_fluxes(model_fluxes(processes); target_order))
 end

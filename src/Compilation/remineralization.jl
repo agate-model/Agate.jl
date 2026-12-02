@@ -7,6 +7,7 @@ function process_fluxes(
     fluxes = Any[]
 
     for source_component in process.sources
+        start = length(fluxes) + 1
         slots = getproperty(named.binding_refs.process, source_component)
         source = _scalar_component_target(layout, source_component)
         rate_ref = slots.rate
@@ -19,6 +20,7 @@ function process_fluxes(
             FluxSpec(source, rate, Weight{-1}()),
             FluxSpec(destination, rate, Weight{1}()),
         )
+        identify_fluxes!(fluxes, start, (; source))
     end
     return Tuple(fluxes)
 end

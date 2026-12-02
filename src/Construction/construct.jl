@@ -17,7 +17,7 @@ using ..Processes:
     build_parameter_plan,
     parameter_plan_metadata
 
-using ..Compilation: CompileContext, compile_model_tendencies
+using ..Compilation: CompileContext, compile_model_tendencies, model_process_fluxes
 
 """Move `x` to the requested Oceananigans architecture."""
 function on_architecture(arch, x)
@@ -213,14 +213,15 @@ function _construct_process_definition(
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
     compile_context = CompileContext(canonical, layout, parameter_plan)
-    equations = compile_model_tendencies(compile_context; target_order=tracer_names)
+    process_fluxes = model_process_fluxes(compile_context)
+    equations = compile_model_tendencies(process_fluxes; target_order=tracer_names)
     metadata = merge(
         model_metadata(
             layout;
             parameter_axes=parameter_plan_metadata(canonical, parameter_plan),
             parameter_constraints=constraints,
         ),
-        (; model_settings),
+        (; model_settings, process_fluxes),
     )
     sinking_velocities = if isnothing(sinking_tracers)
         nothing

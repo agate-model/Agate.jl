@@ -1,3 +1,4 @@
+using Agate.Diagnostics: process_diagnostics
 using ForwardDiff
 using Oceananigans.Biogeochemistry:
     required_biogeochemical_auxiliary_fields, required_biogeochemical_tracers
@@ -180,6 +181,12 @@ end
             ModelDefinition(; components, processes=(; mortality), parameters)
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
+        specific = process_diagnostics(
+            model;
+            process=:mortality,
+            participants=(inventory=:P_1_nitrogen,),
+            quantity=:specific_rate,
+        )
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
             tendencies = model_tendencies(model, food_web_args(model, state; temperature))
             expected = (
@@ -192,6 +199,12 @@ end
             )
             # Check the full loss and product budget, including non-elemental states.
             @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
+            input = food_web_args(model, state; temperature)[5:(end - 1)]
+            @test only(specific(input; auxiliary=(; temperature))) ≈ loss1 / 2
+            absent = merge(state, (P_1_nitrogen=0.0,))
+            absent_input = food_web_args(model, absent; temperature)[5:(end - 1)]
+            limit = formulation isa LinearMortality ? loss1 / 2 : 0.0
+            @test only(specific(absent_input; auxiliary=(; temperature))) ≈ limit
         end
     end
 end
@@ -244,6 +257,21 @@ end
     @test process_compiler_isapprox(consumption30, 2 * consumption20)
     direct_consumption20 = -1.5e-5 * 0.03 * Agate.Processes.factor_value(Monod(), 0.5, 0.15)
     @test process_compiler_isapprox(consumption20, direct_consumption20)
+    specific_consumption = process_diagnostics(
+        bgc;
+        process=:consume_POM,
+        participants=(consumer=:B_1, resource=:POM),
+        quantity=:specific_rate,
+    )
+    for s in (consumption_state, (POM=0.0, B_1=0.03), (POM=0.5, B_1=0.0))
+        input = food_web_args(bgc, s)[5:(end - 2)]
+        expected = (1.5e-5 * s.B_1 / (0.15 + s.POM), 1.5e-5 * s.POM / (0.15 + s.POM))
+        @test all(
+            isapprox.(
+                specific_consumption(input; auxiliary=(PAR=0.0, temperature=20.0)), expected
+            ),
+        )
+    end
 
     growth_state = (N=5.0, P_1=0.05)
     growth20 = bgc(
@@ -377,6 +405,29 @@ end
     )
     @test prey_losses(zero_proportional, 0.0, 0.0) == (0.0, 0.0)
     @test prey_losses(zero_switching, 0.0, 0.0) == (0.0, 0.0)
+
+    for (model, other_prey_limit, no_prey_limit) in (
+        (proportional, 0.8 / 1.8, 0.8),
+        (switching, 0.0, 0.8),
+        (zero_proportional, 1.0, NaN),
+        (zero_switching, 0.0, NaN),
+    )
+        specific = process_diagnostics(
+            model;
+            process=:grazing_living,
+            participants=(consumer=:Z_1, resource=:P_1),
+            quantity=:specific_rate,
+            normalization=:inventory,
+        )
+        for (b, expected) in ((1.0, other_prey_limit), (0.0, no_prey_limit))
+            input = food_web_args(model, (P_1=0.0, B_1=b, Z_1=1.0))[5:(end - 2)]
+            actual = only(specific(input; auxiliary=(PAR=0.0, temperature=20.0)))
+            @test (isnan(expected) ? isnan(actual) : actual ≈ expected)
+        end
+        input = food_web_args(model, (P_1=0.75, B_1=0.25, Z_1=1.0))[5:(end - 2)]
+        @test only(specific(input; auxiliary=(PAR=0.0, temperature=20.0))) ≈
+            first(prey_losses(model, 0.75, 0.25)) / 0.75
+    end
 end
 
 @testset "Linear grazing is exact mass action" begin
@@ -419,4 +470,13 @@ end
     )
     expected = (-p_loss, -b_loss, 0.7 * p_loss + 0.6 * b_loss, 0.3 * p_loss + 0.4 * b_loss)
     @test all(isapprox.(actual, expected))
+    specific = process_diagnostics(
+        model;
+        process=:grazing,
+        participants=(consumer=:Z_1, resource=:P_1),
+        quantity=:specific_rate,
+    )
+    @test specific(args[5:end]) == (0.25 * 0.8 * 3.0, 0.25 * 0.8 * 2.0)
+    zero_prey = food_web_args(model, (P_1=0.0, B_1=4.0, Z_1=3.0))[5:end]
+    @test specific(zero_prey) == (0.25 * 0.8 * 3.0, 0.0)
 end

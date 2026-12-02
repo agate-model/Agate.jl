@@ -1,3 +1,4 @@
+using Agate.Diagnostics: process_diagnostics
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -148,6 +149,23 @@ using Agate.Processes:
             (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0),
             (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04),
         )
+        state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
+        flux = process_diagnostics(model; process=:growth)
+        @test only(flux(state)) == 1.0
+        diagnostic = process_diagnostics(model; process=:growth, quantity=:tendency)
+        expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
+        @test all(
+            value ≈ expected[label.tracer] for
+            (label, value) in zip(keys(diagnostic), diagnostic(state))
+        )
+        retained = process_diagnostics(
+            model;
+            process=:growth,
+            quantity=:specific_tendency,
+            tracer=:P,
+            normalization=:plankton,
+        )
+        @test only(retained(merge(state, (P=0.0,)))) ≈ 0.4
 
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
             @test_throws ArgumentError Agate.Construction.construct(
