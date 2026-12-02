@@ -174,18 +174,21 @@ end
 """Compile each grouped target flux tuple into a concrete tracer equation."""
 compile_tendencies(grouped::NamedTuple) = map(compile_tendency, grouped)
 
-"""Retain the declared process name alongside its realized fluxes on the host."""
+"""Retain the declared process name and type alongside its realized fluxes on the host."""
 function model_process_fluxes(context::CompileContext)
-    return Pair{Symbol,Tuple}[
-        process_id(named) => process_fluxes(named, context) for
-        named in values(context.definition.processes)
+    return NamedTuple[
+        (;
+            name=process_id(named),
+            process_type=typeof(named.process),
+            fluxes=process_fluxes(named, context),
+        ) for named in values(context.definition.processes)
     ]
 end
 
 function model_fluxes(processes::AbstractVector)
     fluxes = Any[]
-    for (_, process_fluxes) in processes
-        append!(fluxes, process_fluxes)
+    for process in processes
+        append!(fluxes, process.fluxes)
     end
     return Tuple(fluxes)
 end

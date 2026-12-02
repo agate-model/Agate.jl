@@ -13,6 +13,7 @@ using Agate.Processes:
     NutrientResponse,
     Temperature,
     Consumption,
+    Grazing,
     Smith,
     Monod,
     Q10,
@@ -181,6 +182,11 @@ end
             ModelDefinition(; components, processes=(; mortality), parameters)
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
+        @test keys(process_diagnostics(model; process=Mortality, tracer=:P_1)) == keys(
+            process_diagnostics(
+                model; process=:mortality, tracer=(:P_1_nitrogen, :P_1_chlorophyll)
+            ),
+        )
         specific = process_diagnostics(
             model;
             process=:mortality,
@@ -241,6 +247,10 @@ end
     @test :M ∈ participants(definition.processes.growth_autotrophs).plankton
     @test :M ∈ participants(definition.processes.grazing_living).consumer
     @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR, :temperature)
+    @test keys(process_diagnostics(bgc; process=Grazing)) ==
+        keys(process_diagnostics(bgc; process=:grazing_living))
+    @test length(keys(process_diagnostics(bgc; process=Consumption))) >
+        length(keys(process_diagnostics(bgc; process=Grazing)))
 
     state = (N=5.0, D=0.1, POM=0.5, P_1=0.05, B_1=0.03, M_1=0.02, Z_1=0.04)
     args = food_web_args(bgc, state; PAR=100.0, temperature=25.0)
@@ -471,7 +481,7 @@ end
     @test all(isapprox.(actual, expected))
     specific = process_diagnostics(
         model;
-        process=:grazing,
+        process=Grazing,
         participants=(consumer=:Z_1, resource=:P_1),
         normalization=:all,
     )

@@ -45,7 +45,7 @@ export PreferentialGrazing, LinearGrazing, HeterotrophicConsumption
 export LinearMortality, QuadraticMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
 export Growth, NutrientResponse, QuotaResponse, NutrientUptake
-export Consumption, Mortality, Products, Remineralization
+export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterSlot
 export process_id, formulation, factors

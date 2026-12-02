@@ -130,6 +130,7 @@ Agate.Processes.NutrientLimitation
 Agate.Processes.Temperature
 Agate.Processes.NutrientUptake
 Agate.Processes.Consumption
+Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
 Agate.Processes.Remineralization
@@ -164,13 +165,33 @@ Agate.Parameters.BroadcastConsumerAcrossResources
 
 ### Process diagnostics
 
-The [process diagnostics example](@ref process_diagnostics_example) uses Onyx to
-show how to discover, select and evaluate rates from the compiled model.
-`quantity=:flux` gives one gross rate per realized process instance;
-`quantity=:tendency` gives signed tracer contributions with all routing and
-stoichiometric weights. With `normalization=nothing` these are volumetric rates
-in the source or target tracer units per time. Select a participant role for an
-analytic specific rate, or `normalization=:all` for every supported role.
+The [process diagnostics example](@ref process_diagnostics_example) shows how to
+post-process a model trajectory using the same compiled rates as its tendencies.
+
+```julia
+using Agate.Processes: Growth, Grazing, Mortality
+using Agate.Diagnostics: process_diagnostics
+
+production = process_diagnostics(bgc, solution; process=Growth, auxiliary)
+grazing = process_diagnostics(bgc, solution; process=Grazing, tracer=:P, auxiliary)
+mortality = process_diagnostics(bgc, solution; process=Mortality, tracer=:P, auxiliary)
+budget = process_diagnostics(bgc, solution; tracer=:P_1, auxiliary)
+```
+
+Select processes by type or declared name. `Grazing` selects living-prey
+consumption (linear and preferential grazing); `Consumption` also includes
+heterotrophic substrate uptake. Without `tracer`, the default is gross process
+fluxes. With `tracer`, the default is signed contributions to the selected
+tracer(s), including all routing and stoichiometric weights. A group, PFT or
+size-class selector expands to its realized tracers. For example, `:P` selects
+the phytoplankton group and `:P_1` selects its first size class. Contributions
+remain separate; sum only quantities with compatible units.
+
+Gross growth need not equal net primary production or retained biomass growth:
+interpret it according to the provider's physiology, including respiration and
+product routing. Select `quantity=:tendency` for all routed contributions.
+With `normalization=nothing`, rates are volumetric. Select a participant role for
+an analytic specific rate, or `normalization=:all` for every supported role.
 
 | Process                                    | Normalization role                                            |
 |:------------------------------------------ |:------------------------------------------------------------- |
@@ -198,7 +219,6 @@ separately. The local CPU evaluator can also be reused by spatial adapters.
 ```@docs
 Agate.Diagnostics.diagnostic_catalogue
 Agate.Diagnostics.process_diagnostics
-Agate.Diagnostics.diagnostic_trajectory
 ```
 
 ### Construction-trait sensitivity

@@ -70,7 +70,9 @@ end
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
     @test only(diagnostic_catalogue(bgc)).participants ==
         (source=:source, destination=:sink)
-    @test only(process_diagnostics(bgc; process=:transfer)((source=2.0, sink=1.0))) == 1.0
+    @test only(
+        process_diagnostics(bgc; process=ExtensionTransfer)((source=2.0, sink=1.0))
+    ) == 1.0
     specific = process_diagnostics(bgc; process=:transfer, normalization=:source)
     @test only(specific((source=0.0, sink=1.0))) == 0.5
     @test_throws ArgumentError Agate.Construction.construct(

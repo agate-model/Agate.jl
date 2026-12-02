@@ -369,16 +369,28 @@ function model_metadata(layout::ModelLayout; parameter_axes=(;), parameter_const
         end,
     )
     plankton_tracer_set = Set{Symbol}()
-    for name in keys(layout.component_state_tracers)
-        getproperty(layout.component_state_tracers, name) isa NamedTuple || continue
-        union!(plankton_tracer_set, getproperty(layout.component_tracers, name))
+    class_tracers = Dict{Symbol,Tuple}()
+    for (name, mapping) in pairs(layout.component_state_tracers)
+        mapping isa NamedTuple || continue
+        union!(plankton_tracer_set, component_tracers(layout, name))
+        for (i, entity) in enumerate(component_entities(layout, name))
+            class_tracers[entity] = map(tracers -> tracers[i], values(mapping))
+        end
     end
+    pft_tracers = map(pft_entities) do entities
+        return Tuple(tracer for entity in entities for tracer in class_tracers[entity])
+    end
+    size_class_tracers = NamedTuple{layout.size_classes}(
+        Tuple(class_tracers[entity] for entity in layout.size_classes)
+    )
+    tracer_groups = merge(size_class_tracers, pft_tracers, layout.component_tracers)
     plankton_tracers = Tuple(
         tracer for tracer in layout.tracer_order if tracer in plankton_tracer_set
     )
     return (;
         pft_entities,
         component_tracers=layout.component_tracers,
+        tracer_groups,
         plankton_tracers,
         plankton_diameters=Tuple(
             diameter_metadata(diameter) for diameter in layout.size_class_diameters

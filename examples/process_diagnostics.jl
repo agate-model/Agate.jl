@@ -1,10 +1,10 @@
 # # [Process diagnostics](@id process_diagnostics_example)
 
-# Agate exposes gross process rates, routed tracer tendencies and analytic specific
-# rates using the same compiled expressions that drive model integration.
+# Run Onyx and diagnose biological rates along the resulting trajectory.
 
 using Onyx
-using Agate.Diagnostics: diagnostic_catalogue, process_diagnostics, diagnostic_trajectory
+using Agate.Diagnostics: process_diagnostics
+using Agate.Processes: Growth, Grazing, Mortality
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
@@ -13,54 +13,43 @@ using Oceananigans.Units: day
 bgc = Onyx.construct()
 state = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
 auxiliary = (PAR=100.0,)
-
-# Select P_1 growth using its catalogue entry.
-
-catalogue = diagnostic_catalogue(bgc)
-entry = first(
-    filter(catalogue) do item
-        return :plankton in item.specific_roles && item.participants.plankton === :P_1
-    end,
-)
-selection = (process=entry.process, participants=(plankton=:P_1,))
-gross = process_diagnostics(bgc; selection...)
-specific = process_diagnostics(bgc; selection..., normalization=:plankton)
-keys(specific)
-
-# At zero biomass, gross production vanishes but the specific growth factor remains.
-
-absent = merge(state, (P_1=0.0,))
-@assert only(gross(absent; auxiliary)) == 0
-@assert only(specific(absent; auxiliary)) ≈ only(gross(state; auxiliary)) / state.P_1
-
-# Evaluate a saved trajectory and average specific growth over the final day (d⁻¹).
-
 tracers = required_biogeochemical_tracers(bgc)
 u0 = [state[name] for name in tracers]
-solution = solve(
-    ode_problem(bgc, u0, (0.0, 3day); auxiliary),
-    Tsit5();
-    saveat=day / 4,
-    abstol=1e-9,
-    reltol=1e-9,
+solution = solve(ode_problem(bgc, u0, (0.0, 3day); auxiliary), Tsit5(); saveat=day / 4)
+
+# Gross growth rates (one per phytoplankton class) and total production per day.
+
+production = process_diagnostics(bgc, solution; process=Growth, auxiliary)
+total_production = sum.(production.values) .* day
+
+# Signed contributions to phytoplankton biomass. Select a group or a single class.
+
+retained = process_diagnostics(bgc, solution; process=Growth, tracer=:P, auxiliary)
+grazing = process_diagnostics(bgc, solution; process=Grazing, tracer=:P, auxiliary)
+mortality = process_diagnostics(bgc, solution; process=Mortality, tracer=:P, auxiliary)
+budget = process_diagnostics(bgc, solution; tracer=:P_1, auxiliary)
+collect(zip(budget.keys, last(budget.values)))
+
+# A specific growth rate is defined even at zero biomass. Reuse a local evaluator
+# for calibration or instantaneous analysis; its equations are identical to those
+# used in the trajectory diagnostics.
+
+specific = process_diagnostics(bgc; process=Growth, tracer=:P_1, normalization=:plankton)
+absent = merge(state, (P_1=0.0,))
+sum(specific(absent; auxiliary)) * day
+
+# Evaluate the specific retained growth of P_1 over the final day and compute
+# its time-weighted mean (d^-1).
+
+final_day = process_diagnostics(
+    bgc,
+    solution;
+    process=Growth,
+    tracer=:P_1,
+    normalization=:plankton,
+    times=range(2day, 3day; length=25),
+    auxiliary,
 )
-production = diagnostic_trajectory(gross, solution; auxiliary)
-specific_growth = diagnostic_trajectory(specific, solution; auxiliary)
-p1 = findfirst(==(:P_1), tracers)
-for (u, flux, rate) in zip(solution.u, production.values, specific_growth.values)
-    @assert only(flux) ≈ only(rate) * u[p1]
-end
-final_day = diagnostic_trajectory(
-    specific, solution; times=range(2day, 3day; length=25), auxiliary
-)
-rates = only.(final_day.values)
+rates = sum.(final_day.values)
 mean_rate = sum(diff(final_day.times) .* (rates[1:(end - 1)] .+ rates[2:end]) ./ 2) / day
 mean_rate * day
-
-# Signed process contributions sum to the P_1 biological tendency.
-
-contributions = process_diagnostics(bgc; quantity=:tendency, tracer=:P_1)
-u, t = last(solution.u), last(solution.t)
-contribution_values = contributions(u; auxiliary, t)
-@assert sum(contribution_values) ≈ bgc(Val(:P_1), 0, 0, 0, t, u..., auxiliary.PAR)
-collect(zip(keys(contributions), contribution_values))

@@ -219,6 +219,9 @@ end
 
 authored_parameter_bindings(process::Consumption) = process.bindings
 
+"""Type alias for living-prey consumption (linear or preferential grazing)."""
+const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing}}
+
 """Plankton mortality process with optional multiplicative factors and products.
 
 Factors modify the shared specific loss intensity, including all state losses and product fluxes.

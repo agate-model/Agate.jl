@@ -2,6 +2,7 @@ using Agate
 using Onyx
 using BenchmarkTools
 using Agate.Diagnostics
+using Agate.Processes: Growth
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
 # Use the same Onyx state for the baseline (no diagnostic calls), a selected
@@ -21,13 +22,8 @@ println("Prognostic P_1 tendency, no diagnostics")
 @btime benchmark_tendency($bgc, $u, $auxiliary)
 
 if "--baseline-only" ∉ ARGS
-    entry = first(
-        filter(diagnostic_catalogue(bgc)) do item
-            return :plankton in item.specific_roles && item.participants.plankton === :P_1
-        end,
-    )
     selected = process_diagnostics(
-        bgc; process=entry.process, participants=(plankton=:P_1,), normalization=:plankton
+        bgc; process=Growth, participants=(plankton=:P_1,), normalization=:plankton
     )
     all_rates = process_diagnostics(bgc; quantity=:tendency)
     println("Selected specific growth rate")

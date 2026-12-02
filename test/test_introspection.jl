@@ -1,4 +1,6 @@
 using Agate
+using Agate.Diagnostics: process_diagnostics
+using Agate.Processes: Growth
 using Agate.Introspection:
     tracer_names,
     parameter_names,
@@ -80,6 +82,12 @@ using Test
         @test named_pfts.mesozoo == [:mesozoo_1]
         @test named_pfts.diat == [:diat_1, :diat_2, :diat_3]
         @test named_pfts.dino == [:dino_1, :dino_2]
+        for (group, classes) in (
+            (:diat, Tuple(named_pfts.diat)), (:P, Tuple([named_pfts.diat; named_pfts.dino]))
+        )
+            @test keys(process_diagnostics(named_bgc; process=Growth, tracer=group)) ==
+                keys(process_diagnostics(named_bgc; process=Growth, tracer=classes))
+        end
         @test plankton_diameters(named_bgc) ≈ [2.0, 5.0, 10.0, 8.0, 20.0, 100.0, 30.0, 60.0]
 
         named_pal = interaction_matrix(named_bgc, :palatability_matrix)

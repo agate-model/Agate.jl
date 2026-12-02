@@ -1,4 +1,5 @@
-using Agate.Diagnostics: diagnostic_catalogue, process_diagnostics, diagnostic_trajectory
+using Agate.Diagnostics: diagnostic_catalogue, process_diagnostics
+using Agate.Processes: Growth, Grazing, Remineralization
 using Agate.Runtime: active_parameters, ode_problem, parameterized
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
@@ -13,6 +14,20 @@ using SciMLBase: successful_retcode
     @test length(catalogue) == 7 # 2 growth, 4 grazing, 1 remineralization
     @test Set(entry.process for entry in catalogue) ==
         Set((:growth_P, :grazing_Z_on_P, :remineralization))
+    for (kind, name) in (
+        (Growth, :growth_P),
+        (Grazing, :grazing_Z_on_P),
+        (Remineralization, :remineralization),
+    )
+        @test keys(process_diagnostics(bgc; process=kind)) ==
+            keys(process_diagnostics(bgc; process=name))
+    end
+    @test keys(process_diagnostics(bgc; process=(Growth, :remineralization))) ==
+        keys(process_diagnostics(bgc; process=(:growth_P, :remineralization)))
+    @test keys(process_diagnostics(bgc; tracer=:P)) ==
+        keys(process_diagnostics(bgc; tracer=(:P_1, :P_2), quantity=:tendency))
+    @test keys(process_diagnostics(bgc; tracer=(:P, :P_1))) ==
+        keys(process_diagnostics(bgc; tracer=:P))
 
     # All signed, routed contributions recover the prognostic tendencies.
     tendency = process_diagnostics(bgc; quantity=:tendency)
@@ -67,13 +82,18 @@ using SciMLBase: successful_retcode
     @test only(retained(state; auxiliary)) ≈
         only(grazing(state; auxiliary)) * params.assimilation_matrix[1, 1]
     specific_loss = process_diagnostics(
-        bgc; selection..., quantity=:tendency, tracer=:P_1, normalization=:inventory
+        bgc;
+        process=Grazing,
+        participants=selection.participants,
+        tracer=:P_1,
+        normalization=:inventory,
     )
     @test only(specific_loss(absent; auxiliary)) ≈ -grazing_rate(absent)
     @test only(process_diagnostics(bgc; process=:remineralization)(state; auxiliary)) ≈
         state.D * params.detritus_remineralization
     @test_throws ArgumentError process_diagnostics(bgc; process=:not_a_process)
-    @test_throws ArgumentError process_diagnostics(bgc; tracer=:P_1)
+    @test_throws ArgumentError process_diagnostics(bgc; tracer=:P_1, quantity=:flux)
+    @test_throws ArgumentError process_diagnostics(bgc; tracer=(:P_1, :unknown))
     @test_throws ArgumentError process_diagnostics(
         bgc; growth_selection..., normalization=:consumer
     )
@@ -103,17 +123,34 @@ using SciMLBase: successful_retcode
     sol = solve(problem, Tsit5(); saveat=day / 2)
     @test successful_retcode(sol)
     current = parameterized(bgc, sol.prob.p; active_parameters=active)
-    trajectory = diagnostic_trajectory(specific_growth, sol, current; auxiliary=forcing)
+    trajectory = process_diagnostics(
+        current,
+        sol;
+        process=Growth,
+        participants=(plankton=:P_1,),
+        normalization=:plankton,
+        auxiliary=forcing,
+    )
     @test trajectory.keys == keys(specific_growth)
     @test trajectory.times == sol.t
     for (value, u, t) in zip(trajectory.values, sol.u, sol.t)
         @test only(value) ≈ growth_factor(only(p), u[1], forcing.PAR(t))
     end
-    sampled = diagnostic_trajectory(
-        specific_growth, sol, current; times=[day / 4], auxiliary=forcing
+    sampled = process_diagnostics(
+        current,
+        sol;
+        growth_selection...,
+        normalization=:plankton,
+        times=[day / 4],
+        auxiliary=forcing,
     )
     @test only(only(sampled.values)) ≈
         only(specific_growth(sol(day / 4), current; auxiliary=forcing, t=day / 4))
+    budget = process_diagnostics(current, sol; tracer=:P_1, auxiliary=forcing)
+    for (values, u, t) in zip(budget.values, sol.u, sol.t)
+        expected = current(Val(:P_1), 0, 0, 0, t, u..., forcing.PAR(t))
+        @test isapprox(sum(values), expected; atol=1e-18, rtol=1e-12)
+    end
 end
 
 @testset "Diagnostic reconstruction and construction traits" begin

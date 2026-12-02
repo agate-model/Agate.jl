@@ -11,7 +11,7 @@ using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
 
 export box_model_budget
 export box_model_mass_balance
-export diagnostic_catalogue, process_diagnostics, diagnostic_trajectory
+export diagnostic_catalogue, process_diagnostics
 
 include("box_model.jl")
 include("process_diagnostics.jl")
