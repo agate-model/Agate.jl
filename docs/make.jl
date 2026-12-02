@@ -125,6 +125,7 @@ makedocs(;
         "Models" => model_pages,
         "Defining new models" => defining_models_pages,
         "Library" => "library.md",
+        "Biogeochemical diagnostics" => "biogeochemical_diagnostics.md",
         "Differentiable modelling" => differentiable_modelling_pages,
         "Contributor guide" => contributor_pages,
         "API reference" => "api.md",

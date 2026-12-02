@@ -63,6 +63,32 @@ Canonicalization establishes scientific meaning. Model realization establishes n
 Parameter planning establishes labelled storage. Runtime indices and array positions implement
 those named structures.
 
+## Biogeochemical diagnostic evaluation
+
+The host-side process metadata retains named rates, participant identities, factors and
+routed flux weights. Diagnostic selection resolves process types and tracer groups once,
+then builds a local evaluator using the compiled rate operands and flux terms. Standard
+scientific quantities combine these terms by reference biomass tracer; the SciML and
+OceanBioME box-model adapters supply saved tracer and auxiliary values to the same evaluator.
+The prognostic kernels continue to evaluate the static tendency IR.
+
+Model providers with separately represented fixation and respiration can specialize
+`Agate.ModelFamilies.production_processes(family)` to identify the gross reference-biomass
+rates used in NPP, photosynthesis and respiration. For example:
+
+```julia
+(
+    NPP=(fixation=1, respiration=-1),
+    Photosynthesis=(fixation=1,),
+    Respiration=(respiration=1,),
+)
+```
+
+Each named process must identify a `:plankton` participant and use its reference biomass
+units. The provider establishes the scientific correspondence and Agate combines the
+compiled terms using the declared signs. See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide)
+for interpretation and usage.
+
 ## Custom process extension boundary
 
 Custom process implementations that need new flux topology can extend

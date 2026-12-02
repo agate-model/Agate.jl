@@ -165,70 +165,7 @@ Agate.Parameters.BroadcastConsumerAcrossResources
 
 ### Biogeochemical diagnostics
 
-The [biogeochemical diagnostics example](@ref process_diagnostics_example) uses an
-OceanBioME box model to examine production and losses. The same interface accepts
-SciML trajectories for calibration.
-
-```julia
-using Agate.Diagnostics
-
-npp = biogeochemical_diagnostics(bgc, results, NPP; auxiliary)
-grazing = biogeochemical_diagnostics(bgc, results, GrazingLoss; tracer=:P, auxiliary)
-specific = biogeochemical_diagnostics(
-    bgc, results, GrazingGain; tracer=:Z_1, specific=true, auxiliary
-)
-budget = biogeochemical_diagnostics(bgc, results, Tendency; tracer=:P_1, auxiliary)
-```
-
-Standard diagnostic quantities use the compiled rates and routing weights, with
-losses reported as positive magnitudes. They are aggregated by reference biomass
-tracer. The following Darwin3 correspondences apply when the model represents the
-corresponding physiology and the reference inventory is carbon.
-
-| Selector                                     | Interpretation                                       | Darwin3 diagnostic         |
-|:-------------------------------------------- |:---------------------------------------------------- |:-------------------------- |
-| `NPP`                                        | Net photosynthetic production before exudation       | `PP`                       |
-| `Photosynthesis`                             | Explicit gross photosynthetic fixation               | `PC` (specific)            |
-| `Respiration`                                | Explicit respiratory loss                            | `Resp`                     |
-| `GrazingLoss`                                | Prey removed by grazing                              | `GR`                       |
-| `GrazingGain`                                | Assimilation by grazers                              | `GrGn`, `GrGC` (specific)  |
-| `HeterotrophicProduction`                    | Assimilation of non-living substrates                | `HP` (model-dependent)     |
-| `MortalityLoss`                              | Mortality of reference biomass                       | `Mort`                     |
-| `Exudation`                                  | Growth routed away from reference biomass            | `EXU`                      |
-| `Biosynthesis`                               | Growth and consumption retained as reference biomass | `BioSyn` (model-dependent) |
-| `Tendency`                                   | Signed contributions to selected tracers             | `gECO` (sum)               |
-| `Light`, `Temperature`, `NutrientLimitation` | Compiled growth factors                              | `fIph`, `fTph`, `fnut`     |
-| `NutrientResponse`, `QuotaResponse`          | Individual nutrient-response factors                 | `limN`, `limP`, etc.       |
-
-See the [Darwin3 diagnostic definitions](https://darwin3.readthedocs.io/en/latest/phys_pkgs/darwin.html#diagnostics).
-Light-driven `Growth` provides the default NPP proxy when respiratory loss is implicit.
-For nitrogen models such as Onyx, production is in nitrogen units; carbon comparisons
-require an appropriate conversion. A provider can specify explicit fixation and
-respiration via `Agate.ModelFamilies.production_processes(family)`, returning named
-process coefficients (e.g. `NPP=(fixation=1, respiration=-1)`). Each mapped process
-must identify its reference biomass via `:plankton`. Providers own the correspondence
-between their physiology and these quantities. Explicit fixation and respiration
-are available only with declared mappings.
-
-Select a raw process using its name or type (`Growth`, `Grazing`, `Mortality`,
-`Consumption`, `NutrientUptake`, `Remineralization`), or a tuple of them. Raw rates
-without a tracer are gross; supplying `tracer` returns signed routed contributions.
-A group or PFT selects its realized tracers. `specific=true` normalizes analytically
-by the focal biomass; a raw process with ambiguous normalization requires a more
-specific selector. Rates retain the existing zero-biomass limits and shared
-consumer capacities; undefined singular limits return `NaN`. Limitation factors
-are dimensionless and remain separate.
-
-The return value contains `times`, `keys`, and `values` (one tuple per sampled
-state, ordered by the keys). Standard rate keys are reference tracer names. Raw
-process and factor keys identify individual contributions. Sum only rates with
-compatible units; specific rates across classes are not additive community rates.
-
-For SciML, supply the original auxiliary forcing and realized or parameterized
-model. For BoxModel, pass a named tuple of `FieldTimeSeries` for all tracers and
-any saved auxiliary fields. Missing drivers can be supplied through `auxiliary`.
-Saved fields must be single-cell series with matching times. The `times` keyword
-selects saved BoxModel times or evaluates a SciML solution at requested times.
+See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usage, scientific definitions and output conventions.
 
 ```@docs
 Agate.Diagnostics.diagnostic_catalogue
@@ -347,6 +284,7 @@ Agate.ModelFamilies.AbstractModelFamily
 Agate.Parameters.parameter_definitions
 Agate.ModelFamilies.default_components
 Agate.ModelFamilies.default_processes
+Agate.ModelFamilies.production_processes
 ```
 
 ## OceanBioME NPD integration
