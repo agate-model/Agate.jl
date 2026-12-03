@@ -1,4 +1,10 @@
 using Agate.Diagnostics
+using Agate.Components: Plankton, Pool
+using Agate.Construction: construct
+using Agate.Parameters: Parameter
+using Agate.Processes: LinearGrazing, LinearMortality, Products, ModelDefinition
+using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
+using Oceananigans.Units: day
 using Agate.Runtime: active_parameters, ode_problem, parameterized
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
@@ -6,15 +12,6 @@ using SciMLBase: successful_retcode, remake
 using DiffEqCallbacks: SavedValues, SavingCallback
 
 @testset "Process diagnostics" begin
-    selectors = (
-        :Growth, :Grazing, :Mortality, :Consumption, :NutrientUptake, :Remineralization
-    )
-    @test all(in(names(Agate.Diagnostics)), selectors)
-    @test all(
-        name -> getproperty(Agate.Diagnostics, name) === getproperty(Agate.Processes, name),
-        selectors,
-    )
-
     bgc = runtime_npz_model()
     state = runtime_npz_test_state()
     auxiliary = (PAR=100.0,)
@@ -38,7 +35,7 @@ using DiffEqCallbacks: SavedValues, SavingCallback
     # Raw process diagnostics return signed contributions to each affected tracer.
     tendency = diagnostic_at(bgc, state, Tendency; auxiliary)
     expected = model_tendencies(bgc, runtime_npz_args())
-    @test Set(keys(tendency)) == Set(Symbol("Tendency_", name) for name in keys(expected))
+    @test keys(tendency) == map(name -> Symbol("Tendency_", name), keys(expected))
     @test all(
         isapprox(tendency[Symbol("Tendency_", name)], value; atol=1e-18, rtol=1e-12) for
         (name, value) in pairs(expected)
@@ -109,8 +106,21 @@ using DiffEqCallbacks: SavedValues, SavingCallback
         factor = biogeochemical_diagnostics(bgc, selector; tracer=:P_1)
         @test all(s -> only(factor(bgc, s; auxiliary)) ≈ expected, (state, absent))
     end
-    @test diagnostic_at(bgc, state, NPP; tracer=:P, auxiliary) ==
-        diagnostic_at(bgc, state, NPP; tracer=(:P_1, :P_2), auxiliary)
+    expected = diagnostic_at(bgc, state, NPP; tracer=:P, auxiliary)
+    for tracer in ((:P_1, :P_2), [:P_1, :P_2], Agate.Introspection.plankton_tracers(bgc))
+        @test diagnostic_at(bgc, state, NPP; tracer, auxiliary) == expected
+    end
+    @test_throws ArgumentError biogeochemical_diagnostics(
+        bgc, NPP; specific=true, normalize_by=:P_1
+    )
+    ambiguous = runtime_npz_model(;
+        plankton_pfts=(P=(P=[2.0], Q=[10.0]), Z=(Z=[20.0, 100.0],))
+    )
+    @test_throws "Ambiguous tracer group :P" biogeochemical_diagnostics(
+        ambiguous, NPP; tracer=:P
+    )
+    @test length(biogeochemical_diagnostics(ambiguous, NPP; tracer=[:P_1, :Q_1])) == 2
+    @test_throws "inputs do not match" Agate.Runtime.prepare_ode_diagnostics(ambiguous, npp)
     @test_throws ArgumentError biogeochemical_diagnostics(bgc, Photosynthesis)
     @test_throws ArgumentError biogeochemical_diagnostics(bgc, Grazing; specific=true)
     @test_throws ArgumentError biogeochemical_diagnostics(bgc, :not_a_process)
@@ -119,6 +129,8 @@ using DiffEqCallbacks: SavedValues, SavingCallback
     )
     @test_throws ArgumentError npp(bgc, state)
     @test_throws DimensionMismatch npp(bgc, [1.0]; auxiliary)
+    @test_throws DimensionMismatch npp(bgc, state, ())
+    @test_throws DimensionMismatch npp(bgc, state, (100.0, 20.0))
 
     # Test the public numerical evaluator's inference and active parameters.
     @test only(@inferred(specific_npp(bgc, state, (auxiliary.PAR,)))) ≈ expected_growth
@@ -165,6 +177,11 @@ end
     auxiliary = (PAR=100.0,)
     @test diagnostic_at(bgc, state, GrazingGain; auxiliary) ==
         diagnostic_at(replayed, state, GrazingGain; auxiliary)
+    prepared = biogeochemical_diagnostics(bgc, GrazingGain)
+    @test_throws "this model construction" Agate.Runtime.prepare_ode_diagnostics(
+        replayed, prepared
+    )
+    @test_throws "this model construction" prepared(replayed, state; auxiliary)
     traits = Agate.Construction.active_traits(
         family, recipe; trait_selection=(specificity=(:Z_1,),)
     )
@@ -216,6 +233,23 @@ end
     )
     @test rates.Respiration_P_1 ≈ state.P_1 * 1e-6
     @test rates.NPP_P_1 ≈ rates.Photosynthesis_P_1 - state.P_1 * 1e-6
+    family = DiagnosticProductionFamily()
+    definition = ModelDefinition(family)
+    plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
+    mapping = Agate.ModelFamilies.production_processes(family)
+    direct = construct(definition; plankton_pfts, production_mapping=mapping)
+    @test diagnostic_at(direct, state, NPP; tracer=:P_1, auxiliary).NPP_P_1 ≈ rates.NPP_P_1
+    for invalid in (
+        (NPP=(missing=1,),),
+        (NPP=(growth_P=2,),),
+        (NPP=(remineralization=1,),),
+        (Unknown=(growth_P=1,),),
+        (NPP=(;),),
+    )
+        @test_throws ArgumentError construct(
+            definition; plankton_pfts, production_mapping=invalid
+        )
+    end
 end
 
 @testset "Self-grazing gain and loss" begin
@@ -267,6 +301,7 @@ end
             states=(carbon=:carbon,), reference_state=:carbon, size_structure=[1.0]
         ),
         D=Pool(:carbon),
+        inert=Pool(:carbon),
     )
     mortality = Mortality(
         LinearMortality(); plankton=:P, products=Products(:D), bindings=(rate=:rate,)
@@ -281,6 +316,13 @@ end
     rates = biogeochemical_diagnostics(bgc, (MortalityLoss, Mortality); tracer=:P_1)
     @test keys(rates) == (:MortalityLoss_P_1, :Mortality_P_1)
     tspan = (0.0, 4.0)
+    tendency = diagnostic_at(bgc, u0, Tendency)
+    @test keys(tendency) == map(name -> Symbol("Tendency_", name), names)
+    @test tendency.Tendency_inert == 0.0
+    @test_throws ArgumentError ode_problem(bgc, u0, tspan; diagnostics=1)
+    problem = ode_problem(bgc, u0, tspan; diagnostics=rates)
+    invalid = remake(problem; u0)
+    @test_throws DimensionMismatch invalid.f(similar(u0), u0, invalid.p, 0.0)
     # The shorthand and prepared selection should agree, including no effect on
     # the original prognostic trajectory beyond numerical solver tolerance.
     base, selected, shorthand = map(((), rates, (MortalityLoss,))) do diagnostics

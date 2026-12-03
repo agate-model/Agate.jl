@@ -1,4 +1,4 @@
-using Agate.Diagnostics: Exudation, Biosynthesis
+using Agate.Diagnostics: GrowthRelease, Biosynthesis
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -151,7 +151,7 @@ using Agate.Processes:
         @test all(
             diagnostic[Symbol("growth_", name)] ≈ value for (name, value) in pairs(expected)
         )
-        for (selector, value) in ((Exudation, 0.2), (Biosynthesis, 0.8))
+        for (selector, value) in ((GrowthRelease, 0.2), (Biosynthesis, 0.8))
             @test only(diagnostic_at(model, state, selector; tracer=:P)) ≈ value
         end
         @test only(

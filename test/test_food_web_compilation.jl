@@ -136,11 +136,13 @@ function food_web_parameter_overrides(::Type{T}=Float64) where {T<:Real}
     )
 end
 
-function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
+function food_web_state(bgc, state::NamedTuple)
     tracers = required_biogeochemical_tracers(bgc)
-    tracer_values = Tuple(
-        hasproperty(state, tracer) ? getproperty(state, tracer) : 0.0 for tracer in tracers
-    )
+    return NamedTuple{tracers}(map(tracer -> get(state, tracer, 0.0), tracers))
+end
+
+function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
+    tracer_values = values(food_web_state(bgc, state))
     auxiliary_values = Tuple(
         if auxiliary === :PAR
             PAR
@@ -272,9 +274,10 @@ end
     state = (N=5.0, D=0.1, POM=0.5, P_1=0.05, B_1=0.03, M_1=0.02, Z_1=0.04)
     auxiliary = (PAR=100.0, temperature=25.0)
     thermal = diagnostic_at(bgc, state, Temperature; tracer=:P_1, auxiliary)
-    @test thermal.Temperature_growth_autotrophs_P_1_temperature ≈ sqrt(2.0)
-    @test values(diagnostic_at(bgc, state, Grazing; auxiliary)) ==
-        values(diagnostic_at(bgc, state, :grazing_living; auxiliary))
+    @test only(thermal) ≈ sqrt(2.0)
+    @test_throws "growth factors" Agate.Diagnostics.biogeochemical_diagnostics(
+        bgc, Temperature; tracer=:B
+    )
     @test :Consumption_POM in keys(diagnostic_at(bgc, state, Consumption; auxiliary))
     @test :Grazing_POM ∉ keys(diagnostic_at(bgc, state, Grazing; auxiliary))
     args = food_web_args(bgc, state; PAR=100.0, temperature=25.0)
@@ -293,11 +296,11 @@ end
     @test process_compiler_isapprox(consumption20, direct_consumption20)
     auxiliary = (PAR=0.0, temperature=20.0)
     assimilation = only(bgc.parameters.bacterial_assimilation)
-    input = food_web_args(bgc, consumption_state)[5:(end - 2)]
+    input = food_web_state(bgc, consumption_state)
     @test only(diagnostic_at(bgc, input, HeterotrophicProduction; tracer=:B, auxiliary)) ≈
         -direct_consumption20 * assimilation
     for s in (consumption_state, (POM=0.0, B_1=0.03), (POM=0.5, B_1=0.0))
-        input = food_web_args(bgc, s)[5:(end - 2)]
+        input = food_web_state(bgc, s)
         specific = diagnostic_at(
             bgc, input, :consume_POM; tracer=(:POM, :B_1), specific=true, auxiliary
         )
@@ -451,7 +454,7 @@ end
             (0.0, 0.0, no_prey_limit),
             (0.75, 0.25, first(prey_losses(model, 0.75, 0.25)) / 0.75),
         )
-            input = food_web_args(model, (P_1=p, B_1=b, Z_1=1.0))[5:(end - 2)]
+            input = food_web_state(model, (P_1=p, B_1=b, Z_1=1.0))
             actual = only(
                 diagnostic_at(
                     model, input, GrazingLoss; tracer=:P_1, specific=true, auxiliary
@@ -459,7 +462,7 @@ end
             )
             @test (isnan(expected) ? isnan(actual) : actual ≈ expected)
         end
-        input = food_web_args(model, (P_1=0.75, B_1=0.25, Z_1=0.0))[5:(end - 2)]
+        input = food_web_state(model, (P_1=0.75, B_1=0.25, Z_1=0.0))
         @test only(
             diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true, auxiliary)
         ) ≈ sum(prey_losses(model, 0.75, 0.25))
@@ -507,7 +510,7 @@ end
     expected = (-p_loss, -b_loss, 0.7 * p_loss + 0.6 * b_loss, 0.3 * p_loss + 0.4 * b_loss)
     @test all(isapprox.(actual, expected))
     for p in (2.0, 0.0)
-        input = food_web_args(model, (P_1=p, B_1=4.0, Z_1=3.0))[5:end]
+        input = food_web_state(model, (P_1=p, B_1=4.0, Z_1=3.0))
         @test only(diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true)) ≈
             0.25 * 0.8 * 3.0
         @test only(diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true)) ≈

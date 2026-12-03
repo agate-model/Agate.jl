@@ -6,7 +6,9 @@ Active parameter vectors must use one-based indexing, including when remaking th
 Select `diagnostics` (default `()`) using diagnostic types or a prepared evaluator
 from `Agate.Diagnostics.biogeochemical_diagnostics`. When enabled, cumulative
 integrals of the selected rates are appended to the tracer state, in diagnostic key
-order, starting at zero. `u0` contains the original tracer values only.
+order, starting at zero. `u0` contains the original tracer values only when calling
+`ode_problem`. For `remake(prob; u0=...)`, provide the full augmented state (including
+cumulative diagnostics), or reconstruct the problem to reset the integrals.
 """
 function ode_problem(
     bgc,
@@ -95,6 +97,9 @@ end
 @inline function ode_tendencies!(
     du, bgc, tracer_tags, coordinates, u, aux_values, t, diagnostics
 )
+    expected = length(tracer_tags) + length(diagnostics)
+    length(u) == length(du) == expected ||
+        throw(DimensionMismatch("Expected $expected augmented ODE state values."))
     state = ntuple(i -> u[i], Val(length(tracer_tags)))
     ode_tendencies!(du, bgc, tracer_tags, coordinates, state, aux_values, t)
     rates = values(diagnostics(bgc, state, aux_values))

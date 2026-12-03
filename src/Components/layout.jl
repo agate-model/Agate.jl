@@ -383,14 +383,14 @@ function model_metadata(layout::ModelLayout; parameter_axes=(;), parameter_const
     size_class_tracers = NamedTuple{layout.size_classes}(
         Tuple(class_tracers[entity] for entity in layout.size_classes)
     )
-    tracer_groups = merge(size_class_tracers, pft_tracers, layout.component_tracers)
+    diagnostic_groups = (size_class_tracers, pft_tracers, layout.component_tracers)
     plankton_tracers = Tuple(
         tracer for tracer in layout.tracer_order if tracer in plankton_tracer_set
     )
     return (;
         pft_entities,
         component_tracers=layout.component_tracers,
-        tracer_groups,
+        diagnostic_groups,
         plankton_tracers,
         plankton_diameters=Tuple(
             diameter_metadata(diameter) for diameter in layout.size_class_diameters

@@ -10,7 +10,6 @@ using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
 
-isdefined(@__MODULE__, :DiagnosticMetrics) || include("diagnostic_extension_helpers.jl")
 using .DiagnosticMetrics
 
 @testset "Enzyme downstream diagnostic gradients" begin
@@ -29,13 +28,9 @@ using .DiagnosticMetrics
         )
         return gradient
     end
-    for (selector, expected) in
-        ((TotalBiomass, 1.0), (MeanSize, sqrt(32.0) * 3(log(2) - log(8)) / 16))
-        let rates = biogeochemical_diagnostics(bgc, selector)
-            objective = values -> only(rates(bgc, values, ()))
-            @test reverse_gradient(objective, u)[index] ≈ expected
-        end
-    end
+    size_rates = biogeochemical_diagnostics(bgc, MeanSize)
+    size_objective = values -> only(size_rates(bgc, values, ()))
+    @test reverse_gradient(size_objective, u)[index] ≈ sqrt(32.0) * 3(log(2) - log(8)) / 16
     rates = biogeochemical_diagnostics(bgc, FRatio)
     active = Agate.Runtime.active_parameters(bgc; maximum_no3=(:P_1,))
     objective =

@@ -2,6 +2,7 @@ using Agate.Compilation: CompileContext, input_operand, process_parameter_operan
 using Agate.Processes: ModelDefinition
 using Agate.Parameters: Parameter
 using Agate.Components: component_tracers
+using Agate.Diagnostics: Tendency
 
 struct ExtensionTransfer <: Agate.Processes.AbstractProcess
     source::Symbol
@@ -52,14 +53,18 @@ function Agate.Compilation.process_rates(
     )
     spec = Agate.Compilation.RateSpec(rate, (; source, destination), routes)
     # Identical independent events must both contribute to the tracer equations.
-    return (spec, spec)
+    return if Agate.Processes.process_id(named) === :duplicate_transfer
+        (spec, spec)
+    else
+        (spec,)
+    end
 end
 
 @testset "Custom process extension" begin
     components = (
         source=Agate.Components.Pool(:carbon), sink=Agate.Components.Pool(:carbon)
     )
-    parameters = (transfer_rate=Parameter(0.25),)
+    parameters = (transfer_rate=Parameter(0.5),)
     transfer = ExtensionTransfer(:source, :sink; bindings=(rate=:transfer_rate,))
 
     definition = ModelDefinition(; components, processes=(transfer=transfer,), parameters)
@@ -67,8 +72,13 @@ end
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
     events = Agate.Introspection.realized_rates(bgc, ExtensionTransfer)
-    @test length(events) == 2
-    @test sum(event.rate(bgc, (2.0, 1.0)) for event in events) == 1.0
+    @test only(events).rate(bgc, (2.0, 1.0)) == 1.0
+    duplicate = Agate.Construction.construct(
+        ModelDefinition(; components, processes=(duplicate_transfer=transfer,), parameters)
+    )
+    @test length(Agate.Introspection.realized_rates(duplicate, ExtensionTransfer)) == 2
+    @test diagnostic_at(duplicate, (source=2.0, sink=1.0), Tendency) ==
+        (Tendency_source=-2.0, Tendency_sink=2.0)
     @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
         (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
     @test diagnostic_at(

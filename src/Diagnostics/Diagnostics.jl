@@ -12,18 +12,21 @@ using ..Compilation:
     operand_values,
     apply_rate_factors,
     _sum_fluxes,
-    factor_op_value
+    factor_op_value,
+    compiled_subfactors
 using ..Processes: specific_rate_roles, process_specific_rate
 using ..Processes: Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
-using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
+using ..Construction: AgateBGC
+using ..Integrations: NPDPlankton
+using ..Runtime: ParameterizedBGC, ode_auxiliary_source, ode_auxiliary_values
 using ..Introspection: _process_rates, _process_matches
 
 export box_model_budget
 export box_model_mass_balance
 export biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
-export HeterotrophicProduction, Exudation, Biosynthesis, Tendency
+export HeterotrophicProduction, GrowthRelease, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
 export Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 

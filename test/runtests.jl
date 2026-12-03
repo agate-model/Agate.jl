@@ -2,6 +2,7 @@ using Agate
 using Test
 
 include("test_helpers.jl")
+include("diagnostic_extension_helpers.jl")
 include("test_layout_indices.jl")
 include("test_library.jl")
 include("test_components.jl")

@@ -17,70 +17,6 @@ using OceanBioME.Models.NutrientsPlanktonDetritusModels:
 using OceanBioME.Models.NutrientsPlanktonDetritusModels.NutrientsModels:
     Nutrients, NitrateAmmonia, N, PO₄
 
-# A directly authored model exercises Agate's NPD adapter independently of providers.
-function npd_test_definition()
-    C = Agate.Components
-    P = Agate.Processes
-    components = (
-        NO₃=C.Pool(:nitrogen),
-        NH₄=C.Pool(:nitrogen),
-        DOM=C.Pool(:nitrogen),
-        solid_waste=C.Pool(:nitrogen),
-        dissolved_waste=C.Pool(:nitrogen),
-        inorganic_waste=C.Pool(:nitrogen),
-        P=C.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-    )
-    processes = (
-        growth=P.Growth(;
-            plankton=:P,
-            reference_resource=:NO₃,
-            bindings=(maximum_rate=:maximum_growth_rate,),
-            factors=(
-                light=P.Light(P.Smith(); driver=:PAR),
-                temperature=P.Temperature(
-                    P.Q10(:plankton);
-                    driver=:T,
-                    bindings=(
-                        q10=:temperature_q10, reference_temperature=:reference_temperature
-                    ),
-                ),
-            ),
-        ),
-        mortality=P.Mortality(
-            P.LinearMortality();
-            plankton=:P,
-            bindings=(rate=:mortality_rate,),
-            products=P.Products(
-                (
-                    solid=:solid_waste,
-                    dissolved=:dissolved_waste,
-                    inorganic=:inorganic_waste,
-                );
-                fractions=(dissolved=:dissolved_fraction, inorganic=:inorganic_fraction),
-            ),
-        ),
-        remineralization=P.Remineralization(
-            P.LinearRemineralization();
-            sources=:DOM,
-            destination=:NH₄,
-            bindings=(rate=:remineralization_rate,),
-        ),
-    )
-    parameters = (
-        maximum_growth_rate=Agate.Parameters.Parameter(1.0),
-        alpha=Agate.Parameters.Parameter(0.1),
-        temperature_q10=Agate.Parameters.Parameter(2.0),
-        reference_temperature=Agate.Parameters.Parameter(20.0),
-        mortality_rate=Agate.Parameters.Parameter(0.2),
-        dissolved_fraction=Agate.Parameters.Parameter(0.25),
-        inorganic_fraction=Agate.Parameters.Parameter(0.125),
-        remineralization_rate=Agate.Parameters.Parameter(0.4),
-    )
-    return Agate.ModelDefinition(; components, processes, parameters)
-end
-
 npd_test_cell(x) = fill(x, 1, 1, 1)
 function npd_test_fields(; NO₃=1.0, NH₄=0.1, DOM=0.5, P_1=1.0, T=20.0)
     return (
@@ -93,23 +29,6 @@ function npd_test_fields(; NO₃=1.0, NH₄=0.1, DOM=0.5, P_1=1.0, T=20.0)
         T=npd_test_cell(T),
         PO₄=npd_test_cell(1.0),
     )
-end
-
-# The external provider contract is exercised without depending on a model package.
-struct TestNPDFamily <: Agate.ModelFamilies.AbstractModelFamily end
-Agate.Construction.family_id(::TestNPDFamily) = :TestNPD
-Agate.ModelFamilies.default_components(::TestNPDFamily) = npd_test_definition().components
-Agate.ModelFamilies.default_processes(::TestNPDFamily) = npd_test_definition().processes
-Agate.Parameters.parameter_definitions(::TestNPDFamily) = npd_test_definition().parameters
-Agate.ModelFamilies.plankton_roles(::TestNPDFamily) = (phytoplankton=:P,)
-function Agate.ModelFamilies.setting_definitions(::TestNPDFamily)
-    return (
-        chlorophyll_ratio=Agate.ModelFamilies.ModelSetting(1.31; domain=:nonnegative),
-        carbon_ratio=Agate.ModelFamilies.ModelSetting(6.56; domain=:positive),
-    )
-end
-function Agate.Integrations.npd_configuration(::TestNPDFamily, _)
-    return (nutrient_tracers=(:NO₃, :NH₄), consumed_detritus=(:DOM,), dependencies=(:T,))
 end
 
 @testset "NPD model-provider interface" begin

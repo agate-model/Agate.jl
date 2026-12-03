@@ -4,9 +4,7 @@ using Oceananigans.Grids: Center
 using OceanBioME: BoxModel
 using Oceananigans.Biogeochemistry: biogeochemical_auxiliary_fields
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: NutrientsPlanktonDetritus
-using ..Construction: AgateBGC
-using ..Runtime: ParameterizedBGC
-using ..Integrations: NPDPlankton, _exchange_tracers, _dependencies
+using ..Integrations: _exchange_tracers, _dependencies
 
 # Resolve the same runtime inputs as the prognostic coupling, on the host.
 _diagnostic_binding(bgc::Union{AgateBGC,ParameterizedBGC}) = (bgc, (), ())

@@ -36,8 +36,7 @@ using .DiagnosticMetrics
         metrics = metric_model(; grid)
         metric_box = NonhydrostaticModel(grid; biogeochemistry=Biogeochemistry(metrics))
         set!(metric_box; metric_state(Float32)...)
-        for (selector, expected) in
-            ((FRatio, 2.0f0 / 3), (TotalBiomass, 4.0f0), (MeanSize, sqrt(32.0f0)))
+        for (selector, expected) in ((FRatio, 2.0f0 / 3), (MeanSize, sqrt(32.0f0)))
             field = only(biogeochemical_fields(metric_box, selector))
             compute!(field)
             @test all(isapprox.(Array(interior(field)), expected; rtol=1.0f-5))

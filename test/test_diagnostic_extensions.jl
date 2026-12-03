@@ -7,7 +7,6 @@ using Oceananigans: set!, compute!
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
 
-isdefined(@__MODULE__, :DiagnosticMetrics) || include("diagnostic_extension_helpers.jl")
 using .DiagnosticMetrics
 
 @testset "Nonlinear, state and trait diagnostics" begin
@@ -37,17 +36,12 @@ using .DiagnosticMetrics
     objective(v) = only(ratios(parameterized(bgc, [v]; active_parameters=active), state))
     @test objective(0.4) ≈ 5 / 7
     @test ForwardDiff.derivative(objective, 0.2) ≈ 5 / 18
-    @test ForwardDiff.derivative(
-        x -> only(biomass(bgc, merge(state, (P_1_carbon=x,)))), 1.0
-    ) == 1.0
     derivative = ForwardDiff.derivative(
         x -> only(size(bgc, merge(state, (P_1_carbon=x,)))), 1.0
     )
     @test derivative ≈ expected_size * 3(log(2) - log(8)) / 16
-    for selector in (FRatio, TotalBiomass, MeanSize),
-        options in ((tracer=:P,), (specific=true,), (normalize_by=:P_1_carbon,))
-
-        @test_throws ArgumentError biogeochemical_diagnostics(bgc, selector; options...)
+    for options in ((tracer=:P,), (specific=true,), (normalize_by=:P_1_carbon,))
+        @test_throws ArgumentError biogeochemical_diagnostics(bgc, FRatio; options...)
     end
 
     grid = BoxModelGrid()

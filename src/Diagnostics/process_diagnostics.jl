@@ -22,16 +22,22 @@ _matches(value, filter::Tuple) = value in filter
 _resolve_tracers(bgc, ::Nothing) = nothing
 function _resolve_tracers(bgc, selection)
     names = required_biogeochemical_tracers(bgc)
-    groups = bgc.metadata.tracer_groups
+    groups = bgc.metadata.diagnostic_groups
     selected = Symbol[]
-    for name in (selection isa Tuple ? selection : (selection,))
+    for name in (selection isa Union{Tuple,AbstractVector} ? selection : (selection,))
         name isa Symbol || throw(ArgumentError("Tracer selectors must be Symbols."))
         if name in names
             push!(selected, name)
-        elseif hasproperty(groups, name)
-            append!(selected, getproperty(groups, name))
         else
-            throw(ArgumentError("Unknown tracer or tracer group :$name."))
+            matches = Tuple(group[name] for group in groups if hasproperty(group, name))
+            isempty(matches) &&
+                throw(ArgumentError("Unknown tracer or tracer group :$name."))
+            all(group -> Set(group) == Set(first(matches)), matches) || throw(
+                ArgumentError(
+                    "Ambiguous tracer group :$name; select explicit realized tracers."
+                ),
+            )
+            append!(selected, first(matches))
         end
     end
     return Tuple(unique(selected))
@@ -48,6 +54,8 @@ end
 end
 
 @inline function _evaluate_diagnostics(d, bgc, state, aux)
+    length(aux) == length(d.auxiliaries) ||
+        throw(DimensionMismatch("Expected $(length(d.auxiliaries)) auxiliary values."))
     args = (_diagnostic_inputs(d.tracers, state)..., aux...)
     return map(terms -> _sum_fluxes(terms, bgc, args), d.terms)
 end

@@ -7,7 +7,7 @@ struct GrazingGain <: ScientificDiagnostic end
 struct GrazingLoss <: ScientificDiagnostic end
 struct MortalityLoss <: ScientificDiagnostic end
 struct HeterotrophicProduction <: ScientificDiagnostic end
-struct Exudation <: ScientificDiagnostic end
+struct GrowthRelease <: ScientificDiagnostic end
 struct Biosynthesis <: ScientificDiagnostic end
 struct Tendency <: ScientificDiagnostic end
 
@@ -24,15 +24,8 @@ function _standard_terms(entry, spec, selector, mappings)
         if hasproperty(mappings, name)
             mapping = getproperty(mappings, name)
             hasproperty(mapping, entry.name) || return nothing
-            hasproperty(p, :plankton) || throw(
-                ArgumentError(
-                    "Mapped production processes must identify a :plankton participant."
-                ),
-            )
             hasproperty(p, :inventory) && p.inventory !== p.plankton && return nothing
             sign = getproperty(mapping, entry.name)
-            sign isa Integer && !(sign isa Bool) && sign in (-1, 1) ||
-                throw(ArgumentError("Production coefficients must be +1 or -1."))
             role = hasproperty(p, :inventory) ? :inventory : :plankton
             return (p.plankton, role, (Weight{Int(sign)}(),))
         end
@@ -59,13 +52,16 @@ function _standard_terms(entry, spec, selector, mappings)
         )
         isempty(weights) && return nothing
         return (p.consumer, :consumer, weights)
-    elseif selector in (Exudation, Biosynthesis) && kind <: Growth
+    elseif selector in (GrowthRelease, Biosynthesis) && kind <: Growth
         retained = Tuple(
             weight for
             (target, weight) in spec.routes if target === p.plankton && _positive(weight)
         )
-        weights =
-            selector === Exudation ? (Weight{1}(), map(_reverse, retained)...) : retained
+        weights = if selector === GrowthRelease
+            (Weight{1}(), map(_reverse, retained)...)
+        else
+            retained
+        end
         return (p.plankton, :plankton, weights)
     end
     return nothing
@@ -99,6 +95,13 @@ end
 function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
     selected = _resolve_tracers(bgc, tracer)
     mappings = bgc.metadata.production_processes
+    if selector in (Photosynthesis, Respiration) && !hasproperty(mappings, nameof(selector))
+        throw(
+            ArgumentError(
+                "Declare a $selector production mapping before selecting this diagnostic."
+            ),
+        )
+    end
     if selector === NPP &&
         !hasproperty(mappings, :NPP) &&
         (hasproperty(mappings, :Photosynthesis) || hasproperty(mappings, :Respiration))
@@ -107,12 +110,6 @@ function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
                 "Declare an NPP mapping for explicit photosynthesis or respiration."
             ),
         )
-    end
-    if selector in (NPP, Photosynthesis, Respiration) &&
-        hasproperty(mappings, nameof(selector))
-        known = Set(entry.name for entry in _process_rates(bgc))
-        all(in(known), keys(getproperty(mappings, nameof(selector)))) ||
-            throw(ArgumentError("Unknown process in the provider's $selector mapping."))
     end
     fluxes = Pair[]
     for entry in _process_rates(bgc), spec in entry.rates
@@ -131,11 +128,18 @@ function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
     return _routed_terms(fluxes, selector)
 end
 
+struct ZeroDiagnostic end
+@inline (::ZeroDiagnostic)(bgc, args) = zero(first(args))
+
 function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
     selected = _resolve_tracers(bgc, tracer)
     process = selector === Tendency ? nothing : selector
+    entries = _process_rates(bgc)
+    process isa Symbol &&
+        !any(entry -> _process_matches(entry, process), entries) &&
+        throw(ArgumentError("Unknown process :$process."))
     fluxes = Pair[]
-    for entry in _process_rates(bgc)
+    for entry in entries
         _process_matches(entry, process) || continue
         for spec in entry.rates, (target, weight) in spec.routes
             _matches(target, selected) || continue
@@ -146,6 +150,15 @@ function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
             end
             push!(fluxes, target => FluxTerm(rate, weight))
         end
+    end
+    if selector === Tendency
+        targets = filter(
+            name -> _matches(name, selected), required_biogeochemical_tracers(bgc)
+        )
+        isempty(targets) &&
+            throw(ArgumentError("No Tendency diagnostics match the selected tracers."))
+        grouped = group_fluxes(Tuple(fluxes); target_order=targets)
+        return map(terms -> isempty(terms) ? (ZeroDiagnostic(),) : terms, grouped)
     end
     return _routed_terms(fluxes, selector)
 end
@@ -175,7 +188,7 @@ function _factor_terms!(
                 tracer,
                 selector,
                 definition.responses,
-                first(op.operands).operands,
+                compiled_subfactors(op, definition),
                 factor_path,
             )
         end
@@ -203,11 +216,15 @@ function _factor_evaluator(bgc, selector, tracer, specific)
             )
         end
     end
-    isempty(labels) && throw(ArgumentError("No $selector factors match the selection."))
+    isempty(labels) &&
+        throw(ArgumentError("No $selector growth factors match the selection."))
     return NamedTuple{Tuple(labels)}(Tuple(terms))
 end
 
 function _select_diagnostics(bgc, selector, tracer, specific, normalize_by)
+    specific &&
+        !isnothing(normalize_by) &&
+        throw(ArgumentError("Choose either specific=true or normalize_by."))
     if !isnothing(normalize_by) && !(normalize_by in required_biogeochemical_tracers(bgc))
         throw(ArgumentError("normalize_by must name a realized tracer."))
     end

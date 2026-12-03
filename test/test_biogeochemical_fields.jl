@@ -1,6 +1,7 @@
 using Agate.Diagnostics
 using Agate.Integrations: construct_npd_plankton
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
+using Agate.Runtime: prepare_ode_diagnostics
 using OceanBioME:
     Biogeochemistry, BoxModel, BoxModelGrid, PrescribedPhotosyntheticallyActiveRadiation
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
@@ -15,7 +16,6 @@ using Oceananigans:
     set!,
     run!,
     compute!,
-    CenterField,
     Clock,
     Center
 using Oceananigans.Fields: ConstantField, FunctionField, interior
@@ -23,11 +23,12 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
 @testset "Live spatial diagnostics and output" begin
     grid = RectilinearGrid(; size=(2, 2, 4), extent=(2, 2, 4))
     bgc = runtime_npz_model(; grid)
-    par = CenterField(grid)
-    set!(par, (x, y, z) -> 100 + 10z)
+    clock = Clock(; time=0.0)
+    irradiance(x, y, z, t) = 10.0 + z + t
+    par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
     light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(par)
     model = NonhydrostaticModel(
-        grid; biogeochemistry=Biogeochemistry(bgc; light_attenuation)
+        grid; clock, biogeochemistry=Biogeochemistry(bgc; light_attenuation)
     )
     set!(model; runtime_npz_test_state()...)
     set!(model; P_1=(x, y, z) -> 0.01 + 0.001x)
@@ -37,13 +38,11 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
         Set((:NPP_P_1, :NPP_P_2, :GrazingLoss_P_1, :GrazingLoss_P_2))
     specific = biogeochemical_fields(model, NPP; tracer=:P_1, specific=true)
     averaged = biogeochemical_fields(model, Light; tracer=:P_1)
-    foreach(compute!, values(averaged))
-    expected_light = Array(interior(only(averaged)))
 
     mktempdir() do dir
         filename = joinpath(dir, "rates.jld2")
         averages = joinpath(dir, "averages.jld2")
-        simulation = Simulation(model; Δt=10.0, stop_time=20.0, verbose=false)
+        simulation = Simulation(model; Δt=5.0, stop_time=20.0, verbose=false)
         simulation.output_writers[:rates] = JLD2Writer(
             model,
             outputs;
@@ -64,21 +63,30 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
         foreach(compute!, values(merge(outputs, specific)))
         # Compare the actual final live state against the existing local evaluator.
         tracers = required_biogeochemical_tracers(bgc)
+        series = FieldTimeSeries(averages, string(only(keys(averaged))))
+        @test series.times[end] ≈ 20.0
+        mean_light = series[length(series.times)]
+        light = biogeochemical_diagnostics(bgc, Light; tracer=:P_1)
         for (i, j, k) in ((1, 1, 1), (2, 2, 4))
             state = NamedTuple{tracers}(map(n -> model.tracers[n][i, j, k], tracers))
             auxiliary = (PAR=par[i, j, k],)
             rates = diagnostic_at(bgc, state, (NPP, GrazingLoss); tracer=:P, auxiliary)
             @test all(outputs[name][i, j, k] ≈ value for (name, value) in pairs(rates))
             @test specific.NPP_P_1_specific[i, j, k] * state.P_1 ≈ outputs.NPP_P_1[i, j, k]
+            # Monotonic light forcing: the average is bounded by left- and
+            # right-endpoint quadrature over the four time steps.
+            samples = map(0.0:5.0:20.0) do t
+                return only(light(bgc, state; auxiliary=(PAR=auxiliary.PAR - 20.0 + t,)))
+            end
+            @test sum(samples[1:4]) / 4 - 1e-12 <=
+                mean_light[i, j, k] <=
+                sum(samples[2:5]) / 4 + 1e-12
         end
         for (name, field) in pairs(outputs)
             series = FieldTimeSeries(filename, string(name))
             @test series.times[end] ≈ 20.0
             @test Array(interior(series[length(series.times)])) ≈ Array(interior(field))
         end
-        series = FieldTimeSeries(averages, string(only(keys(averaged))))
-        @test series.times[end] ≈ 20.0
-        @test Array(interior(series[length(series.times)])) ≈ expected_light
     end
 end
 
@@ -97,9 +105,15 @@ end
     for (selector, tracer) in ((NPP, :P_1), (Tendency, :solid_waste), (Tendency, :P_1))
         field = only(biogeochemical_fields(model, selector; tracer))
         compute!(field)
+        rates = biogeochemical_diagnostics(plankton, selector; tracer)
         expected = only(diagnostic_at(runtime, state, selector; tracer, auxiliary))
+        @test only(rates(plankton, state; auxiliary)) ≈ expected
+        @test only(rates(runtime, state; auxiliary)) ≈ expected
         @test all(isapprox.(Array(interior(field)), expected))
     end
+    @test_throws "underlying Agate runtime" prepare_ode_diagnostics(
+        plankton, biogeochemical_diagnostics(plankton, NPP)
+    )
 end
 
 @testset "Live BoxModel diagnostics" begin

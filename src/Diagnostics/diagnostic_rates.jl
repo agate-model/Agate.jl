@@ -1,17 +1,33 @@
 import ..Runtime: prepare_ode_diagnostics
 
+@inline _diagnostic_runtime(bgc) = bgc
+@inline _diagnostic_runtime(bgc::NPDPlankton) = bgc.runtime
+
 _selector_name(selector::Symbol) = selector
 _selector_name(selector::Type) = selector === Grazing ? :Grazing : nameof(selector)
 
 # Keep selection and symbolic names on the host. Only the numerical terms are
 # passed to spatial kernels. The evaluator reads the current model parameters.
-struct DiagnosticRates{Names,Selection}
+struct DiagnosticRates{Names,Selection,Origin}
     selection::Selection
+    origin::Origin
+end
+
+function DiagnosticRates{Names}(selection, origin) where {Names}
+    return DiagnosticRates{Names,typeof(selection),typeof(origin)}(selection, origin)
 end
 Base.keys(::DiagnosticRates{Names}) where {Names} = Names
 Base.length(rates::DiagnosticRates) = length(keys(rates))
 
 @inline function (rates::DiagnosticRates{Names})(bgc, state, aux::Tuple) where {Names}
+    bgc = _diagnostic_runtime(bgc)
+    rates.origin === nothing ||
+        rates.origin === bgc.metadata.process_rates ||
+        throw(
+            ArgumentError(
+                "Prepare diagnostic rates for this model construction before evaluating."
+            ),
+        )
     return NamedTuple{Names}(_evaluate_diagnostics(rates.selection, bgc, state, aux))
 end
 
@@ -39,7 +55,9 @@ followed by auxiliary values, each in the model's required order.
 function diagnostic_terms(
     bgc, selector; tracer=nothing, specific=false, normalize_by=nothing
 )
-    return _select_diagnostics(bgc, selector, tracer, specific, normalize_by)
+    return _select_diagnostics(
+        _diagnostic_runtime(bgc), selector, tracer, specific, normalize_by
+    )
 end
 
 """
@@ -50,13 +68,18 @@ of selectors requests separate named quantities, with the same names as
 [`biogeochemical_fields`](@ref). `keys(rates)` gives the output order.
 
 Call `rates(bgc, state; auxiliary, t)` with the original model (or its current
-parameterization), complete tracer state and forcing. Use `diagnostics=rates` in
+parameterization), complete tracer state and forcing. An `NPDPlankton` adapter
+uses its underlying runtime's full tracer and auxiliary layout, including virtual
+exchange pools. Prepare a new evaluator after reconstructing a model.
+Use `diagnostics=rates` in
 `ode_problem` to integrate these rates as cumulative diagnostic variables.
 
-`tracer` selects realized tracers or groups. Raw processes and `Tendency` return
-signed tracer contributions; standard rates are grouped by reference biomass.
+`tracer` selects realized tracers or groups by symbol, tuple or vector. Raw processes
+return signed tracer contributions; `Tendency` includes every selected tracer in
+runtime order, including zeros. Standard rates are grouped by reference biomass.
 `specific=true` selects analytical rates per unit of the output tracer;
-`normalize_by` instead specifies a realized denominator tracer. Unsupported or
+`normalize_by` instead specifies a realized denominator tracer; the options are
+mutually exclusive. Factor selectors describe growth factors. Unsupported or
 ambiguous normalizations raise an error. Limitation factors are dimensionless.
 See the biogeochemical diagnostics guide for scientific definitions and units.
 """
@@ -67,6 +90,15 @@ function biogeochemical_diagnostics(
     specific::Bool=false,
     normalize_by::Union{Nothing,Symbol}=nothing,
 )
+    bgc = _diagnostic_runtime(bgc)
+    bgc isa Union{AgateBGC,ParameterizedBGC} && !isnothing(bgc.metadata) || throw(
+        ArgumentError(
+            "Diagnostics require a constructed Agate runtime with host metadata."
+        ),
+    )
+    specific &&
+        !isnothing(normalize_by) &&
+        throw(ArgumentError("Choose either specific=true or normalize_by."))
     selectors = selector isa Tuple ? selector : (selector,)
     isempty(selectors) && throw(ArgumentError("Select at least one diagnostic."))
     suffix = isnothing(normalize_by) ? (specific ? "_specific" : "") : "_per_$normalize_by"
@@ -90,15 +122,23 @@ function biogeochemical_diagnostics(
         tracers=Val(required_biogeochemical_tracers(bgc)),
         auxiliaries=required_biogeochemical_auxiliary_fields(bgc),
     )
-    return DiagnosticRates{Tuple(names),typeof(selection)}(selection)
+    return DiagnosticRates{Tuple(names)}(selection, _process_rates(bgc))
 end
 
 function prepare_ode_diagnostics(bgc, selectors::Union{Type,Symbol,Tuple})
-    return biogeochemical_diagnostics(bgc, selectors)
+    return prepare_ode_diagnostics(bgc, biogeochemical_diagnostics(bgc, selectors))
 end
 function prepare_ode_diagnostics(bgc, rates::DiagnosticRates)
+    bgc isa Union{AgateBGC,ParameterizedBGC} ||
+        throw(ArgumentError("Integrate diagnostics using the underlying Agate runtime."))
     rates.selection.tracers == Val(required_biogeochemical_tracers(bgc)) &&
     rates.selection.auxiliaries == required_biogeochemical_auxiliary_fields(bgc) ||
         throw(ArgumentError("Diagnostic inputs do not match the ODE model."))
-    return rates
+    rates.origin === _process_rates(bgc) || throw(
+        ArgumentError(
+            "Prepare diagnostic rates for this model construction before integrating."
+        ),
+    )
+    # The numerical RHS does not need the host-side provenance.
+    return DiagnosticRates{keys(rates)}(rates.selection, nothing)
 end
