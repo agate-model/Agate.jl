@@ -296,3 +296,44 @@ end
     @test Array(selected)[end - 1, :] ≈ expected
     @test Array(selected)[end, :] ≈ -expected
 end
+
+module DownstreamDiagnostics
+using Agate.Diagnostics: NPP
+import Agate.Diagnostics: diagnostic_terms
+
+struct TotalNPP end
+function diagnostic_terms(
+    bgc, ::Type{TotalNPP}; tracer=nothing, specific=false, normalize_by=nothing
+)
+    !specific && isnothing(normalize_by) ||
+        throw(ArgumentError("TotalNPP sums absolute production rates."))
+    outputs = diagnostic_terms(bgc, NPP; tracer)
+    return (; total=Tuple(Iterators.flatten(values(outputs))))
+end
+
+struct InvalidDiagnostic{Case} end
+function diagnostic_terms(bgc, ::Type{InvalidDiagnostic{Case}}; kwargs...) where {Case}
+    return ((), (;), (total=(),), (total=1.0,))[Case]
+end
+end
+
+@testset "Downstream diagnostic extension" begin
+    bgc, state = runtime_npz_model(), runtime_npz_test_state()
+    auxiliary = (PAR=100.0,)
+    selector = DownstreamDiagnostics.TotalNPP
+    rates = biogeochemical_diagnostics(bgc, selector)
+    npp = diagnostic_at(bgc, state, NPP; auxiliary)
+    @test keys(rates) == (:TotalNPP_total,)
+    @test only(@inferred(rates(bgc, state, (auxiliary.PAR,)))) ≈ sum(values(npp))
+    @test diagnostic_at(bgc, state, (NPP, selector); auxiliary) ==
+        merge(npp, (TotalNPP_total=sum(values(npp)),))
+    @test only(diagnostic_at(bgc, state, selector; tracer=:P_1, auxiliary)) == npp.NPP_P_1
+    for options in ((specific=true,), (normalize_by=:P_1,))
+        @test_throws ArgumentError biogeochemical_diagnostics(bgc, selector; options...)
+    end
+    for case in 1:4
+        @test_throws ArgumentError biogeochemical_diagnostics(
+            bgc, DownstreamDiagnostics.InvalidDiagnostic{case}
+        )
+    end
+end

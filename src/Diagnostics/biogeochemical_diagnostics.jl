@@ -90,11 +90,10 @@ function _specific_rate(rate, participants, denominator, process)
 end
 
 # Both scientific rates and raw process contributions lower to ordinary fluxes.
-function _routed_evaluator(bgc, fluxes, selector)
+function _routed_terms(fluxes, selector)
     isempty(fluxes) &&
         throw(ArgumentError("No $selector diagnostics match the selected tracers."))
-    grouped = group_fluxes(Tuple(fluxes))
-    return _diagnostic_evaluator(bgc, keys(grouped), values(grouped))
+    return group_fluxes(Tuple(fluxes))
 end
 
 function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
@@ -129,7 +128,7 @@ function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
         end
         append!(fluxes, (target => FluxTerm(rate, weight) for weight in weights))
     end
-    return _routed_evaluator(bgc, fluxes, selector)
+    return _routed_terms(fluxes, selector)
 end
 
 function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
@@ -148,7 +147,7 @@ function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
             push!(fluxes, target => FluxTerm(rate, weight))
         end
     end
-    return _routed_evaluator(bgc, fluxes, selector)
+    return _routed_terms(fluxes, selector)
 end
 
 # Factor diagnostics evaluate the same compiled FactorOps, including individual
@@ -164,7 +163,7 @@ function _factor_terms!(
     for ((name, definition), op) in zip(pairs(definitions), operations)
         factor_path = (path..., name)
         if definition isa selector
-            push!(labels, (; process, tracer, factor=factor_path))
+            push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
             push!(terms, (FluxTerm(DiagnosticFactor(op), Weight{1}()),))
         end
         if definition isa NutrientLimitation
@@ -187,7 +186,7 @@ end
 function _factor_evaluator(bgc, selector, tracer, specific)
     specific && throw(ArgumentError("Limitation factors are already dimensionless."))
     selected = _resolve_tracers(bgc, tracer)
-    labels, terms = NamedTuple[], Any[]
+    labels, terms = Symbol[], Any[]
     for entry in _process_rates(bgc)
         _process_matches(entry, Growth) || continue
         for spec in entry.rates
@@ -205,16 +204,7 @@ function _factor_evaluator(bgc, selector, tracer, specific)
         end
     end
     isempty(labels) && throw(ArgumentError("No $selector factors match the selection."))
-    return _diagnostic_evaluator(bgc, Tuple(labels), Tuple(terms))
-end
-
-function _diagnostic_evaluator(bgc, labels, terms)
-    return (;
-        labels,
-        terms,
-        tracers=Val(required_biogeochemical_tracers(bgc)),
-        auxiliaries=required_biogeochemical_auxiliary_fields(bgc),
-    )
+    return NamedTuple{Tuple(labels)}(Tuple(terms))
 end
 
 function _select_diagnostics(bgc, selector, tracer, specific, normalize_by)

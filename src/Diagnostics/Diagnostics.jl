@@ -20,7 +20,7 @@ using ..Runtime: ode_auxiliary_source, ode_auxiliary_values
 
 export box_model_budget
 export box_model_mass_balance
-export biogeochemical_diagnostics, biogeochemical_fields
+export biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
 export HeterotrophicProduction, Exudation, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse

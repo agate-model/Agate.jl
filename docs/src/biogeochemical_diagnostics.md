@@ -67,3 +67,10 @@ schedule. With active parameters, evaluate using
 `parameterized(bgc, integrator.p; active_parameters)` to read the current parameters.
 See the [API reference](@ref Agate.Diagnostics.biogeochemical_diagnostics) for
 arguments and output names.
+
+## Custom quantities
+
+Define a selector type and extend [`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms)
+to combine existing rate terms under output labels such as `:community`. The hook
+runs during preparation and specifies the quantity's process selection and normalization
+rules. Custom quantities use the same SciML and live-field interfaces as built-in selectors.

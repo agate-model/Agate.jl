@@ -1,7 +1,5 @@
 import ..Runtime: prepare_ode_diagnostics
 
-_field_label(label::Symbol) = label
-_field_label(label::NamedTuple) = join((label.process, label.tracer, label.factor...), "_")
 _selector_name(selector::Symbol) = selector
 _selector_name(selector::Type) = selector === Grazing ? :Grazing : nameof(selector)
 
@@ -20,6 +18,28 @@ end
 function (rates::DiagnosticRates)(bgc, state; auxiliary=(;), t=0)
     source = ode_auxiliary_source(rates.selection.auxiliaries, auxiliary)
     return rates(bgc, state, ode_auxiliary_values(source, t))
+end
+
+"""
+    diagnostic_terms(bgc, selector; tracer=nothing, specific=false, normalize_by=nothing)
+
+Return a nonempty named tuple of output labels to nonempty tuples of scalar terms.
+Each output sums its terms and is named `Selector_label`, plus any normalization suffix.
+
+Extend this setup-time hook for a downstream selector type. Reuse, concatenate and
+relabel the opaque term tuples returned by existing selections. Custom methods
+implement or reject the `tracer`, `specific` and `normalize_by` options explicitly.
+The resulting outputs share the local, SciML and field evaluation paths.
+
+Advanced numerical terms follow `term(bgc, positional_inputs)`, with access to current
+`bgc.parameters`; spatial kernels supply no host metadata. Such terms must support
+their intended CPU, GPU and AD paths. Inputs contain the required tracer values
+followed by auxiliary values, each in the model's required order.
+"""
+function diagnostic_terms(
+    bgc, selector; tracer=nothing, specific=false, normalize_by=nothing
+)
+    return _select_diagnostics(bgc, selector, tracer, specific, normalize_by)
 end
 
 """
@@ -52,15 +72,24 @@ function biogeochemical_diagnostics(
     suffix = isnothing(normalize_by) ? (specific ? "_specific" : "") : "_per_$normalize_by"
     names, terms = Symbol[], Any[]
     for quantity in selectors
-        d = _select_diagnostics(bgc, quantity, tracer, specific, normalize_by)
-        for (label, rate_terms) in zip(d.labels, d.terms)
-            push!(names, Symbol(_selector_name(quantity), "_", _field_label(label), suffix))
+        d = diagnostic_terms(bgc, quantity; tracer, specific, normalize_by)
+        d isa NamedTuple && !isempty(d) ||
+            throw(ArgumentError("diagnostic_terms must return a nonempty NamedTuple."))
+        for (label, rate_terms) in pairs(d)
+            rate_terms isa Tuple && !isempty(rate_terms) || throw(
+                ArgumentError("Diagnostic :$label must contain a nonempty tuple of terms."),
+            )
+            push!(names, Symbol(_selector_name(quantity), "_", label, suffix))
             push!(terms, rate_terms)
         end
     end
     length(unique(names)) == length(names) ||
         throw(ArgumentError("Duplicate diagnostic names."))
-    selection = _diagnostic_evaluator(bgc, Tuple(names), Tuple(terms))
+    selection = (;
+        terms=Tuple(terms),
+        tracers=Val(required_biogeochemical_tracers(bgc)),
+        auxiliaries=required_biogeochemical_auxiliary_fields(bgc),
+    )
     return DiagnosticRates{Tuple(names),typeof(selection)}(selection)
 end
 
