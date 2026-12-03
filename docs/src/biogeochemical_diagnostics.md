@@ -74,3 +74,7 @@ Define a selector type and extend [`diagnostic_terms`](@ref Agate.Diagnostics.di
 to combine existing rate terms under output labels such as `:community`. The hook
 runs during preparation and specifies the quantity's process selection and normalization
 rules. Custom quantities use the same SciML and live-field interfaces as built-in selectors.
+
+For individual interactions, [`realized_rates`](@ref Agate.Introspection.realized_rates)
+provides participants, gross rates and signed tracer routes. Reuse its numerical
+terms in the same hook; select the intended inventory explicitly for quota models.

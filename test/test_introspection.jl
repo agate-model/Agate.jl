@@ -1,5 +1,5 @@
 using Agate
-using Agate.Processes: Growth
+using Agate.Processes: Growth, Grazing
 using Agate.Introspection:
     tracer_names,
     parameter_names,
@@ -10,6 +10,7 @@ using Agate.Introspection:
     nonplankton_tracers,
     tracer_groups,
     interaction_matrix,
+    realized_rates,
     model_summary
 using Test
 
@@ -123,5 +124,36 @@ using Test
         @test isempty(plankton_diameters(model))
         @test parameter_names(model) == [:rate]
         @test_throws ArgumentError interaction_matrix(model, :palatability_matrix)
+    end
+end
+
+@testset "Realized rate introspection" begin
+    bgc = runtime_npz_model()
+    state, args = runtime_npz_test_state(), runtime_npz_args()[5:end]
+    rows = realized_rates(bgc, Grazing)
+    @test length(rows) == 4
+    @test rows == realized_rates(bgc, :grazing_Z_on_P)
+    @test isempty(realized_rates(bgc, :unknown))
+    @test_throws ArgumentError realized_rates((; parameters=(;)))
+    @test all(
+        abs(sum(route.term(bgc, args) for route in row.routes)) < 1e-18 for row in rows
+    )
+    auxiliary = (PAR=100.0,)
+    losses = diagnostic_at(bgc, state, Agate.Diagnostics.GrazingLoss; auxiliary)
+    gains = diagnostic_at(bgc, state, Agate.Diagnostics.GrazingGain; auxiliary)
+    for resource in (:P_1, :P_2)
+        ingestion = sum(
+            row.rate(bgc, args) for row in rows if row.participants.resource === resource
+        )
+        @test ingestion ≈ losses[Symbol("GrazingLoss_", resource)]
+    end
+    for consumer in (:Z_1, :Z_2)
+        assimilation = sum(
+            route.term(bgc, args) for row in rows for
+            route in row.routes if row.participants.consumer === consumer &&
+                route.target === consumer &&
+                route.sign > 0
+        )
+        @test assimilation ≈ gains[Symbol("GrazingGain_", consumer)]
     end
 end

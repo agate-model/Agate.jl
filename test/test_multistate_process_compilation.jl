@@ -396,6 +396,13 @@ using Agate.Processes:
             ),
         )
         model = Agate.Construction.construct(definition)
+        records = Agate.Introspection.realized_rates(model, Consumption)
+        @test Set(record.participants.inventory for record in records) ==
+            Set((:P_carbon, :P_nitrogen, :P_chlorophyll))
+        @test count(
+            record -> record.participants.inventory === record.participants.resource,
+            records,
+        ) == 1
         state = (
             P_carbon=10.0,
             P_nitrogen=2.0,

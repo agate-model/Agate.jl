@@ -10,6 +10,41 @@ using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
 
+isdefined(@__MODULE__, :DiagnosticMetrics) || include("diagnostic_extension_helpers.jl")
+using .DiagnosticMetrics
+
+@testset "Enzyme downstream diagnostic gradients" begin
+    bgc = metric_model()
+    names = Agate.Introspection.tracer_names(bgc)
+    state = metric_state()
+    u = [state[name] for name in names]
+    index = findfirst(==(:P_1_carbon), names)
+    function reverse_gradient(objective, inputs)
+        gradient = zero(inputs)
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Reverse),
+            Enzyme.Const(objective),
+            Enzyme.Active,
+            Enzyme.Duplicated(copy(inputs), gradient),
+        )
+        return gradient
+    end
+    for (selector, expected) in
+        ((TotalBiomass, 1.0), (MeanSize, sqrt(32.0) * 3(log(2) - log(8)) / 16))
+        let rates = biogeochemical_diagnostics(bgc, selector)
+            objective = values -> only(rates(bgc, values, ()))
+            @test reverse_gradient(objective, u)[index] ≈ expected
+        end
+    end
+    rates = biogeochemical_diagnostics(bgc, FRatio)
+    active = Agate.Runtime.active_parameters(bgc; maximum_no3=(:P_1,))
+    objective =
+        p -> only(
+            rates(Agate.Runtime.parameterized(bgc, p; active_parameters=active), u, ())
+        )
+    @test only(reverse_gradient(objective, [0.2])) ≈ 5 / 18
+end
+
 @testset "Enzyme parameterized tendency gradients" begin
     mu0 = 0.7 / day
     base_bgc = runtime_npz_growth_fixture(; mu=mu0)

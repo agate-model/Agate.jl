@@ -248,6 +248,8 @@ end
         ),
     )
     state = (P_1=2.0, D=0.0)
+    routes = only(Agate.Introspection.realized_rates(bgc, Grazing)).routes
+    @test Tuple(route.sign for route in routes if route.target === :P_1) == (-1, 1)
     for (selector, expected) in
         ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Grazing, -0.32), (Tendency, -0.32))
         @test only(diagnostic_at(bgc, state, selector; tracer=:P_1)) ≈ expected

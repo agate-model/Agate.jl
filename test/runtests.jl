@@ -21,6 +21,7 @@ include("test_mass_balance.jl")
 include("test_introspection.jl")
 include("test_recipe_serialization.jl")
 include("test_process_diagnostics.jl")
+include("test_diagnostic_extensions.jl")
 include("test_biogeochemical_fields.jl")
 
 # Optional full-suite GPU coverage for developers. Buildkite runs the smoke test alone.

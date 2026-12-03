@@ -330,6 +330,7 @@ Agate.Introspection.plankton_diameters
 Agate.Introspection.nonplankton_tracers
 Agate.Introspection.tracer_groups
 Agate.Introspection.interaction_matrix
+Agate.Introspection.realized_rates
 ```
 
 ### Interaction matrix introspection

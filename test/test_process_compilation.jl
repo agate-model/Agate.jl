@@ -66,6 +66,9 @@ end
     bgc = Agate.Construction.construct(definition)
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
+    events = Agate.Introspection.realized_rates(bgc, ExtensionTransfer)
+    @test length(events) == 2
+    @test sum(event.rate(bgc, (2.0, 1.0)) for event in events) == 1.0
     @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
         (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
     @test diagnostic_at(

@@ -16,6 +16,7 @@ export plankton_diameters
 export nonplankton_tracers
 export tracer_groups
 export interaction_matrix
+export realized_rates
 export model_summary
 export describe
 
@@ -23,6 +24,7 @@ import Oceananigans.Biogeochemistry:
     required_biogeochemical_auxiliary_fields, required_biogeochemical_tracers
 
 using ..Integrations: NPDPlankton
+using ..Compilation: FluxTerm, Weight
 
 @inline _introspection_target(x) = x
 @inline _introspection_target(x::NPDPlankton) = x.runtime
@@ -75,6 +77,56 @@ function _model_metadata(bgc)
     target = _introspection_target(bgc)
     hasproperty(target, :metadata) || return nothing
     return getproperty(target, :metadata)
+end
+
+_route_sign(::Weight{Sign}) where {Sign} = Sign
+
+_process_matches(entry, ::Nothing) = true
+_process_matches(entry, name::Symbol) = entry.name === name
+_process_matches(entry, kind::Type) = entry.process_type <: kind
+
+function _process_rates(bgc)
+    metadata = _model_metadata(bgc)
+    hasproperty(metadata, :process_rates) ||
+        throw(ArgumentError("Model has no realized-rate metadata."))
+    return metadata.process_rates
+end
+
+"""
+    realized_rates(bgc, process=nothing)
+
+Return realized rate records, optionally selected by process name or type. Each
+record has `process`, `process_type`, `participants`, `rate`, `routes` and
+`factor_definitions`. Participant values and route targets name realized tracers.
+
+`rate` is the gross numerical rate. Each route has `target`, declared `sign` (±1),
+and an opaque signed callable `term`. The declared sign distinguishes withdrawal
+from gain even when both target the same tracer; `term` already includes this sign.
+Reuse opaque callables in diagnostic term tuples, or call `rate(bgc, inputs)` and
+`term(bgc, inputs)` with ordered tracer values followed by auxiliary values.
+They read current parameters and retain the compiled model's input and parameter
+layout; prepare them again after structural changes. For an `NPDPlankton` adapter,
+direct evaluation uses its underlying runtime.
+Distinct inventory records, duplicate events and repeated routes are preserved.
+An unmatched process returns an empty collection. Selection and metadata inspection
+take place on the host; select inventories explicitly in multi-state interactions.
+"""
+function realized_rates(bgc, process=nothing)
+    return NamedTuple[
+        (;
+            process=entry.name,
+            entry.process_type,
+            spec.participants,
+            spec.rate,
+            routes=map(spec.routes) do (target, weight)
+                return (;
+                    target, sign=_route_sign(weight), term=FluxTerm(spec.rate, weight)
+                )
+            end,
+            entry.factor_definitions,
+        ) for entry in _process_rates(bgc) if _process_matches(entry, process) for
+        spec in entry.rates
+    ]
 end
 
 """    model_settings(bgc) -> NamedTuple

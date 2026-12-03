@@ -10,8 +10,8 @@ include("Runtime/Runtime.jl")
 include("Compilation/Compilation.jl")
 include("Construction/Construction.jl")
 include("Integrations/Integrations.jl")
-include("Diagnostics/Diagnostics.jl")
 include("Introspection.jl")
+include("Diagnostics/Diagnostics.jl")
 
 using .Processes: ModelDefinition
 

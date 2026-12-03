@@ -1,15 +1,6 @@
 # All name resolution and selection occurs on the host. The selected evaluator
 # contains only concrete callables, using the same operands as the tendencies.
 
-function _process_rates(bgc)
-    hasproperty(bgc, :metadata) && hasproperty(bgc.metadata, :process_rates) || throw(
-        ArgumentError(
-            "Process diagnostics require a constructed Agate model with host metadata."
-        ),
-    )
-    return bgc.metadata.process_rates
-end
-
 _specific_roles(rate) = ()
 _specific_roles(rate::RateOp) = specific_rate_roles(rate.formulation)
 
@@ -27,10 +18,6 @@ end
 
 _matches(value, filter::Nothing) = true
 _matches(value, filter::Tuple) = value in filter
-
-_process_matches(entry, ::Nothing) = true
-_process_matches(entry, name::Symbol) = entry.name === name
-_process_matches(entry, process_type::Type) = entry.process_type <: process_type
 
 _resolve_tracers(bgc, ::Nothing) = nothing
 function _resolve_tracers(bgc, selection)

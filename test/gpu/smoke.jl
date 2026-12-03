@@ -13,6 +13,10 @@ using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
 using Oceananigans.Fields: FunctionField, ZeroField, interior
 using Oceananigans.Grids: Periodic, Bounded
 
+isdefined(@__MODULE__, :DiagnosticMetrics) ||
+    include(joinpath(@__DIR__, "..", "diagnostic_extension_helpers.jl"))
+using .DiagnosticMetrics
+
 @inline gpu_smoke_PAR(x, y, z, t) = 100.0f0 * exp(0.2f0 * z)
 
 @testset "CUDA smoke: direct Agate model and NPD coupling" begin
@@ -28,6 +32,16 @@ using Oceananigans.Grids: Periodic, Bounded
             y=(0.0f0, 2.0f0),
             z=(-4.0f0, 0.0f0),
         )
+
+        metrics = metric_model(; grid)
+        metric_box = NonhydrostaticModel(grid; biogeochemistry=Biogeochemistry(metrics))
+        set!(metric_box; metric_state(Float32)...)
+        for (selector, expected) in
+            ((FRatio, 2.0f0 / 3), (TotalBiomass, 4.0f0), (MeanSize, sqrt(32.0f0)))
+            field = only(biogeochemical_fields(metric_box, selector))
+            compute!(field)
+            @test all(isapprox.(Array(interior(field)), expected; rtol=1.0f-5))
+        end
 
         # A small directly authored model exercises generic GPU compilation and NPD coupling.
         components = (
