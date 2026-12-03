@@ -178,13 +178,7 @@ function model_fluxes(processes::AbstractVector)
     return Tuple(fluxes)
 end
 
-model_fluxes(context::CompileContext) = model_fluxes(model_process_rates(context))
-
-"""Compile a canonical model into one static equation per requested concrete tracer."""
-function compile_model_tendencies(context::CompileContext; target_order::Tuple)
-    return compile_model_tendencies(model_process_rates(context); target_order)
-end
-
+"""Compile realized process rates into one static equation per requested concrete tracer."""
 function compile_model_tendencies(processes::AbstractVector; target_order::Tuple)
     return compile_tendencies(group_fluxes(model_fluxes(processes); target_order))
 end

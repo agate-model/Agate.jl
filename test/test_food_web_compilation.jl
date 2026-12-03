@@ -271,6 +271,8 @@ end
     @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR, :temperature)
     state = (N=5.0, D=0.1, POM=0.5, P_1=0.05, B_1=0.03, M_1=0.02, Z_1=0.04)
     auxiliary = (PAR=100.0, temperature=25.0)
+    thermal = diagnostic_at(bgc, state, Temperature; tracer=:P_1, auxiliary)
+    @test thermal.Temperature_growth_autotrophs_P_1_temperature ≈ sqrt(2.0)
     @test values(diagnostic_at(bgc, state, Grazing; auxiliary)) ==
         values(diagnostic_at(bgc, state, :grazing_living; auxiliary))
     @test :Consumption_POM in keys(diagnostic_at(bgc, state, Consumption; auxiliary))
@@ -457,6 +459,10 @@ end
             )
             @test (isnan(expected) ? isnan(actual) : actual ≈ expected)
         end
+        input = food_web_args(model, (P_1=0.75, B_1=0.25, Z_1=0.0))[5:(end - 2)]
+        @test only(
+            diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true, auxiliary)
+        ) ≈ sum(prey_losses(model, 0.75, 0.25))
     end
 end
 

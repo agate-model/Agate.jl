@@ -144,13 +144,9 @@ using Agate.Processes:
         model = Agate.Construction.construct(
             ModelDefinition(; components, processes=(growth=growth(products),), parameters)
         )
-        test_tendencies(
-            model,
-            (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0),
-            (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04),
-        )
         state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
         expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
+        test_tendencies(model, state, expected)
         diagnostic = diagnostic_at(model, state, :growth)
         @test all(
             diagnostic[Symbol("growth_", name)] ≈ value for (name, value) in pairs(expected)

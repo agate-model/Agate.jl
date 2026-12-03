@@ -1,5 +1,5 @@
 using Agate.Diagnostics
-using Agate.Construction: construct
+using Agate.Integrations: construct_npd_plankton
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using OceanBioME:
     Biogeochemistry, BoxModel, BoxModelGrid, PrescribedPhotosyntheticallyActiveRadiation
@@ -84,16 +84,8 @@ end
 
 @testset "Live NPD diagnostics" begin
     grid = RectilinearGrid(; size=(1, 1, 4), extent=(1, 1, 4))
-    runtime = construct(npd_test_definition(); grid)
-    plankton = Agate.Integrations.NPDPlankton(
-        runtime;
-        owned_components=(:P,),
-        phytoplankton_components=(:P,),
-        nutrient_tracers=(:NO₃, :NH₄),
-        consumed_detritus=(:DOM,),
-        dependencies=(:T,),
-        settings=(carbon_ratio=6.56, chlorophyll_ratio=1.31),
-    )
+    plankton = construct_npd_plankton(TestNPDFamily(); plankton_pfts=(P=(P=[1.0],),), grid)
+    runtime = plankton.runtime
     light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0))
     model = NonhydrostaticModel(
         grid; biogeochemistry=LOBSTER(grid; plankton, light_attenuation)

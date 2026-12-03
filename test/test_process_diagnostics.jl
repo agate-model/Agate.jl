@@ -69,15 +69,11 @@ using DiffEqCallbacks: SavedValues, SavingCallback
         @test only(specific_npp(bgc, s; auxiliary)) ≈ expected_growth
         @test only(normalized(bgc, s; auxiliary)) ≈ expected_growth
     end
-    @test_throws ArgumentError biogeochemical_diagnostics(
-        bgc, NPP; tracer=:P_1, normalize_by=:N
-    )
-    @test_throws ArgumentError biogeochemical_diagnostics(
-        bgc, NPP; tracer=:P_1, normalize_by=:P
-    )
-    @test_throws ArgumentError biogeochemical_diagnostics(
-        bgc, Light; tracer=:P_1, normalize_by=:P_1
-    )
+    for (selector, denominator) in ((NPP, :N), (NPP, :P), (Light, :P_1))
+        @test_throws ArgumentError biogeochemical_diagnostics(
+            bgc, selector; tracer=:P_1, normalize_by=denominator
+        )
+    end
     consumer_absent = merge(state, (Z_1=0.0,))
     function specific_ingestion(s, j, k)
         food = sum(params.palatability_matrix[j, l] * s[Symbol("P_$l")] for l in 1:2)

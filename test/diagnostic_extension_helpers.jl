@@ -77,7 +77,7 @@ function diagnostic_terms(bgc, ::Type{Uptake}; kwargs...)
     return (; nitrate, ammonium)
 end
 
-function metric_model(; grid=nothing, scalar_type=nothing)
+function metric_model(; grid=nothing)
     components = (
         NO3=Pool(:nitrogen),
         NH4=Pool(:nitrogen),
@@ -112,9 +112,7 @@ function metric_model(; grid=nothing, scalar_type=nothing)
         qmax=Parameter(0.2),
         hill=Parameter(2.0),
     )
-    return construct(
-        ModelDefinition(; components, processes, parameters); grid, scalar_type
-    )
+    return construct(ModelDefinition(; components, processes, parameters); grid)
 end
 
 function metric_state(::Type{T}=Float64) where {T<:AbstractFloat}

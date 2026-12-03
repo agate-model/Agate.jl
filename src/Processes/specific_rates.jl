@@ -47,7 +47,7 @@ function process_specific_rate end
     args...,
 ) = process_rate(f, one(inventory), consumer, args...)
 @inline process_specific_rate(
-    f::Union{LinearGrazing,HeterotrophicConsumption},
+    f::Union{LinearGrazing,PreferentialGrazing,HeterotrophicConsumption},
     ::Val{:consumer},
     inventory,
     consumer,
@@ -71,17 +71,6 @@ function process_specific_rate end
     end
     return process_rate(f, one(inventory), consumer, maximum, half, palatability, total)
 end
-
-@inline process_specific_rate(
-    f::PreferentialGrazing,
-    ::Val{:consumer},
-    inventory,
-    consumer,
-    maximum,
-    half,
-    palatability,
-    total,
-) = process_rate(f, inventory, one(consumer), maximum, half, palatability, total)
 
 @inline function process_specific_rate(
     f::PreferentialGrazing,
