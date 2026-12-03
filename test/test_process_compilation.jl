@@ -33,7 +33,7 @@ function Agate.Processes.process_specific_rate(
     return rate
 end
 
-function Agate.Compilation.process_fluxes(
+function Agate.Compilation.process_rates(
     named::Agate.Processes.CanonicalProcess{P}, context::CompileContext
 ) where {P<:ExtensionTransfer}
     source = only(component_tracers(context.layout, named.semantic_facts.source))
@@ -46,21 +46,20 @@ function Agate.Compilation.process_fluxes(
     rate = Agate.Compilation.RateOp(
         ExtensionTransferRate(), (input_operand(context.layout, source), parameters.rate)
     )
-    return (
-        Agate.Compilation.FluxSpec(
-            source, rate, Agate.Compilation.Weight{-1}(), (; source, destination)
-        ),
-        Agate.Compilation.FluxSpec(
-            destination, rate, Agate.Compilation.Weight{1}(), (; source, destination)
-        ),
+    routes = (
+        source => Agate.Compilation.Weight{-1}(),
+        destination => Agate.Compilation.Weight{1}(),
     )
+    spec = Agate.Compilation.RateSpec(rate, (; source, destination), routes)
+    # Identical independent events must both contribute to the tracer equations.
+    return (spec, spec)
 end
 
 @testset "Custom process extension" begin
     components = (
         source=Agate.Components.Pool(:carbon), sink=Agate.Components.Pool(:carbon)
     )
-    parameters = (transfer_rate=Parameter(0.5),)
+    parameters = (transfer_rate=Parameter(0.25),)
     transfer = ExtensionTransfer(:source, :sink; bindings=(rate=:transfer_rate,))
 
     definition = ModelDefinition(; components, processes=(transfer=transfer,), parameters)

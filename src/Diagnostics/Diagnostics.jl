@@ -6,11 +6,9 @@ using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers, required_biogeochemical_auxiliary_fields
 using ..Compilation:
     RateOp,
-    FluxSpec,
     FluxTerm,
     Weight,
     group_fluxes,
-    compile_tendency,
     operand_values,
     apply_rate_factors,
     _sum_fluxes,

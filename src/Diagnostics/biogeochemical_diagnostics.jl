@@ -15,22 +15,22 @@ struct Tendency <: ScientificDiagnostic end
 _positive(weight) = weight isa Weight{1}
 _reverse(weight::Weight{Sign}) where {Sign} = Weight{-Sign}(weight.operands)
 
-function _standard_terms(group, selector, mappings)
-    p, kind = group.participants, group.process_type
+function _standard_terms(entry, spec, selector, mappings)
+    p, kind = spec.participants, entry.process_type
     # A provider can explicitly declare the gross reference-state processes used
     # for NPP, fixation and respiration. No implicit conversion to carbon.
     if selector in (NPP, Photosynthesis, Respiration)
         name = nameof(selector)
         if hasproperty(mappings, name)
             mapping = getproperty(mappings, name)
-            hasproperty(mapping, group.process) || return nothing
+            hasproperty(mapping, entry.name) || return nothing
             hasproperty(p, :plankton) || throw(
                 ArgumentError(
                     "Mapped production processes must identify a :plankton participant."
                 ),
             )
             hasproperty(p, :inventory) && p.inventory !== p.plankton && return nothing
-            sign = getproperty(mapping, group.process)
+            sign = getproperty(mapping, entry.name)
             sign isa Integer && !(sign isa Bool) && sign in (-1, 1) ||
                 throw(ArgumentError("Production coefficients must be +1 or -1."))
             role = hasproperty(p, :inventory) ? :inventory : :plankton
@@ -40,7 +40,7 @@ function _standard_terms(group, selector, mappings)
         # growth before product routing is the native-unit NPP proxy.
         selector === NPP &&
         kind <: Growth &&
-        any(f -> f isa Light, values(group.factor_definitions)) || return nothing
+        any(f -> f isa Light, values(entry.factor_definitions)) || return nothing
         return (p.plankton, :plankton, (Weight{1}(),))
     elseif selector === GrazingLoss && kind <: Grazing && p.inventory === p.resource
         return (p.inventory, :inventory, (Weight{1}(),))
@@ -54,13 +54,15 @@ function _standard_terms(group, selector, mappings)
         ) ||
         (selector === Biosynthesis && kind <: Consumption)
         weights = Tuple(
-            f.weight for f in group.fluxes if f.target === p.consumer && _positive(f.weight)
+            weight for
+            (target, weight) in spec.routes if target === p.consumer && _positive(weight)
         )
         isempty(weights) && return nothing
         return (p.consumer, :consumer, weights)
     elseif selector in (Exudation, Biosynthesis) && kind <: Growth
         retained = Tuple(
-            f.weight for f in group.fluxes if f.target === p.plankton && _positive(f.weight)
+            weight for
+            (target, weight) in spec.routes if target === p.plankton && _positive(weight)
         )
         weights =
             selector === Exudation ? (Weight{1}(), map(_reverse, retained)...) : retained
@@ -92,8 +94,7 @@ function _routed_evaluator(bgc, fluxes, selector)
     isempty(fluxes) &&
         throw(ArgumentError("No $selector diagnostics match the selected tracers."))
     grouped = group_fluxes(Tuple(fluxes))
-    terms = map(fluxes -> compile_tendency(fluxes).terms, values(grouped))
-    return _diagnostic_evaluator(bgc, keys(grouped), terms)
+    return _diagnostic_evaluator(bgc, keys(grouped), values(grouped))
 end
 
 function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
@@ -110,23 +111,23 @@ function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
     end
     if selector in (NPP, Photosynthesis, Respiration) &&
         hasproperty(mappings, nameof(selector))
-        known = Set(entry.name for entry in _process_fluxes(bgc))
+        known = Set(entry.name for entry in _process_rates(bgc))
         all(in(known), keys(getproperty(mappings, nameof(selector)))) ||
             throw(ArgumentError("Unknown process in the provider's $selector mapping."))
     end
-    fluxes = FluxSpec[]
-    for group in _diagnostic_groups(bgc)
-        row = _standard_terms(group, selector, mappings)
+    fluxes = Pair[]
+    for entry in _process_rates(bgc), spec in entry.rates
+        row = _standard_terms(entry, spec, selector, mappings)
         isnothing(row) && continue
         target, role, weights = row
         _matches(target, selected) || continue
-        rate = group.rate
+        rate = spec.rate
         if !isnothing(normalize_by) && normalize_by !== target
-            rate = _specific_rate(rate, group.participants, normalize_by, group.process)
+            rate = _specific_rate(rate, spec.participants, normalize_by, entry.name)
         elseif specific || !isnothing(normalize_by)
-            rate = _specific_rate(rate, role, group.process)
+            rate = _specific_rate(rate, role, entry.name)
         end
-        append!(fluxes, (FluxSpec(target, rate, weight) for weight in weights))
+        append!(fluxes, (target => FluxTerm(rate, weight) for weight in weights))
     end
     return _routed_evaluator(bgc, fluxes, selector)
 end
@@ -134,17 +135,17 @@ end
 function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
     selected = _resolve_tracers(bgc, tracer)
     process = selector === Tendency ? nothing : selector
-    fluxes = FluxSpec[]
-    for entry in _process_fluxes(bgc)
+    fluxes = Pair[]
+    for entry in _process_rates(bgc)
         _process_matches(entry, process) || continue
-        for flux in entry.fluxes
-            _matches(flux.target, selected) || continue
-            rate = flux.rate
+        for spec in entry.rates, (target, weight) in spec.routes
+            _matches(target, selected) || continue
+            rate = spec.rate
             if specific || !isnothing(normalize_by)
-                denominator = isnothing(normalize_by) ? flux.target : normalize_by
-                rate = _specific_rate(rate, flux.participants, denominator, entry.name)
+                denominator = isnothing(normalize_by) ? target : normalize_by
+                rate = _specific_rate(rate, spec.participants, denominator, entry.name)
             end
-            push!(fluxes, FluxSpec(flux.target, rate, flux.weight))
+            push!(fluxes, target => FluxTerm(rate, weight))
         end
     end
     return _routed_evaluator(bgc, fluxes, selector)
@@ -157,14 +158,13 @@ struct DiagnosticFactor{F}
 end
 @inline (f::DiagnosticFactor)(bgc, args) = factor_op_value(f.factor, bgc, args)
 
-function _factor_terms!(labels, terms, group, selector, definitions, operations, path=())
+function _factor_terms!(
+    labels, terms, process, tracer, selector, definitions, operations, path=()
+)
     for ((name, definition), op) in zip(pairs(definitions), operations)
         factor_path = (path..., name)
         if definition isa selector
-            push!(
-                labels,
-                (; group.process, tracer=group.participants.plankton, factor=factor_path),
-            )
+            push!(labels, (; process, tracer, factor=factor_path))
             push!(terms, (FluxTerm(DiagnosticFactor(op), Weight{1}()),))
         end
         if definition isa NutrientLimitation
@@ -172,7 +172,8 @@ function _factor_terms!(labels, terms, group, selector, definitions, operations,
             _factor_terms!(
                 labels,
                 terms,
-                group,
+                process,
+                tracer,
                 selector,
                 definition.responses,
                 first(op.operands).operands,
@@ -187,11 +188,21 @@ function _factor_evaluator(bgc, selector, tracer, specific)
     specific && throw(ArgumentError("Limitation factors are already dimensionless."))
     selected = _resolve_tracers(bgc, tracer)
     labels, terms = NamedTuple[], Any[]
-    for group in _diagnostic_groups(bgc; selected_process=Growth)
-        _matches(group.participants.plankton, selected) || continue
-        _factor_terms!(
-            labels, terms, group, selector, group.factor_definitions, group.rate.factors
-        )
+    for entry in _process_rates(bgc)
+        _process_matches(entry, Growth) || continue
+        for spec in entry.rates
+            target = spec.participants.plankton
+            _matches(target, selected) || continue
+            _factor_terms!(
+                labels,
+                terms,
+                entry.name,
+                target,
+                selector,
+                entry.factor_definitions,
+                spec.rate.factors,
+            )
+        end
     end
     isempty(labels) && throw(ArgumentError("No $selector factors match the selection."))
     return _diagnostic_evaluator(bgc, Tuple(labels), Tuple(terms))

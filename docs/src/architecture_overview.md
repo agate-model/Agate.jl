@@ -48,7 +48,7 @@ The central data flow is:
        resolved parameter values    CompileContext
                      |                 |
                      v                 v
-       runtime parameter values     FluxSpec tuple
+       runtime parameter values     RateSpec tuple
                      |                 |
                      |                 v
                      |          static tendency IR
@@ -65,9 +65,9 @@ those named structures.
 
 ## Biogeochemical diagnostic evaluation
 
-The host-side process metadata retains named rates, participant identities, factors and
-routed flux weights. Selection resolves process types and tracer groups once. Raw and
-standard rate diagnostics reuse the compiler's tracer grouping and static flux terms;
+Each realized rate retains its participant identities and ordered routes to affected tracers.
+The compiler projects these records into static flux terms grouped by tracer. Diagnostic
+selection uses the same records and term grouping directly;
 the same selected rate expressions drive SciML callbacks and optional cumulative
 ODE states, as well as OceanBioME/Oceananigans live computed fields. Each framework
 controls evaluation and output scheduling.
@@ -93,7 +93,7 @@ for interpretation and usage.
 
 Custom process implementations that need new flux topology can extend
 `Processes.process_facts` to attach setup-validated semantic facts to an `AbstractProcess` and
-`Compilation.process_fluxes` to lower the resulting `CanonicalProcess` using the shared
+`Compilation.process_rates` to lower the resulting `CanonicalProcess` using the shared
 `CompileContext`. Parameterized custom processes use `Compilation.process_parameter_operands`
 to receive process-owned static operands without depending on dense binding references. Custom
 processes otherwise follow the same model-definition, validation, canonicalization,

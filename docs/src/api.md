@@ -37,7 +37,7 @@ not the materialized parameter values. The branches meet when `AgateBGC` is asse
        resolved parameter values    CompileContext
                      |                 |
                      v                 v
-       runtime parameter values     FluxSpec tuple
+       runtime parameter values     RateSpec tuple
                      |                 |
                      |                 v
                      |          static tendency IR
@@ -92,7 +92,7 @@ names with `bindings=(...)`. Omitted slots bind by the same name; a `Symbol` exp
 or shares one parameter, while a one-level qualifier map handles repeated slots such as
 source-specific remineralization. Formulations and factors are extended through Julia methods. Custom process topologies can
 extend Agate through the narrow
-`Processes.process_facts` and `Compilation.process_fluxes` hooks, keeping custom topology in the
+`Processes.process_facts` and `Compilation.process_rates` hooks, keeping custom topology in the
 same validation, canonicalization, and construction pipeline as built-in processes.
 
 #### Formulations
@@ -228,15 +228,18 @@ Agate.Construction.realize_trait_parameters
 
 Custom process implementations attach setup-validated semantic facts with
 `Processes.process_facts` and lower a `CanonicalProcess` with
-`Compilation.process_fluxes` using the shared `CompileContext`. Parameterized custom processes
+`Compilation.process_rates` using the shared `CompileContext`. Parameterized custom processes
 obtain process-owned operands through `Compilation.process_parameter_operands`. Custom factors
 declare ordered inputs with `Processes.factor_inputs`, optional child factors and parameter slots,
 and evaluate that semantic operand order through `Processes.factor_value`;
 `Processes.factor_applicable` may restrict which processes accept the factor. Extension hooks are
-called through their fully-qualified module names. `FluxSpec(target, rate, weight, participants)`
-adds optional named participant identities to diagnostics. Fluxes with the same rate object and
-participants within a process share a gross rate. Extend `specific_rate_roles` and
-`process_specific_rate` for custom analytic rates implemented through `RateOp`.
+called through their fully-qualified module names. Return a tuple of
+`RateSpec(rate, participants, routes)` records, one per realized biological rate. `participants`
+is a named tuple of realized tracer identities (or `(;)` for no named roles), and `routes`
+is an ordered tuple of `target => weight` pairs. Repeated targets and independent rate
+records retain separate contributions.
+Extend `specific_rate_roles` and `process_specific_rate` for custom analytic rates implemented
+through `RateOp`.
 
 ```@docs
 Agate.Processes.CanonicalProcess
@@ -252,7 +255,8 @@ Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
 Agate.Processes.factor_value
 Agate.Compilation.CompileContext
-Agate.Compilation.process_fluxes
+Agate.Compilation.process_rates
+Agate.Compilation.RateSpec
 Agate.Compilation.process_parameter_operands
 Agate.Processes.specific_rate_roles
 Agate.Processes.process_specific_rate

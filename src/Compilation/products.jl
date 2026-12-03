@@ -37,19 +37,18 @@ function _product_weight(fraction; suffix::Tuple=())
     return Weight{1}(operands)
 end
 
-function _product_fluxes_for_element(
+function _product_routes_for_element(
     named::CanonicalProcess,
     product_targets::NamedTuple,
     context::CompileContext,
-    rate::RateOp,
     element::Symbol;
     suffix::Tuple=(),
 )
-    fluxes = Any[]
+    routes = Pair[]
     for (product, targets) in pairs(product_targets)
         fraction = _product_fraction_operand(context, named, product)
         target = _scalar_component_target(context.layout, getproperty(targets, element))
-        push!(fluxes, FluxSpec(target, rate, _product_weight(fraction; suffix)))
+        push!(routes, target => _product_weight(fraction; suffix))
     end
-    return Tuple(fluxes)
+    return Tuple(routes)
 end

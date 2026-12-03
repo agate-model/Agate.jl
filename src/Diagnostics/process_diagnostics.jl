@@ -1,45 +1,13 @@
 # All name resolution and selection occurs on the host. The selected evaluator
 # contains only concrete callables, using the same operands as the tendencies.
 
-function _process_fluxes(bgc)
-    hasproperty(bgc, :metadata) && hasproperty(bgc.metadata, :process_fluxes) || throw(
+function _process_rates(bgc)
+    hasproperty(bgc, :metadata) && hasproperty(bgc.metadata, :process_rates) || throw(
         ArgumentError(
             "Process diagnostics require a constructed Agate model with host metadata."
         ),
     )
-    return bgc.metadata.process_fluxes
-end
-
-# A rate can contribute to several tracers, including multiple contributions to
-# the same tracer. Group these terms before exposing the gross rate exactly once.
-function _diagnostic_groups(bgc; selected_process=nothing)
-    groups = NamedTuple[]
-    for entry in _process_fluxes(bgc)
-        _process_matches(entry, selected_process) || continue
-        local_groups = NamedTuple[]
-        for flux in entry.fluxes
-            i = findfirst(local_groups) do group
-                return group.participants == flux.participants && group.rate === flux.rate
-            end
-            if isnothing(i)
-                push!(
-                    local_groups,
-                    (;
-                        process=entry.name,
-                        entry.process_type,
-                        participants=flux.participants,
-                        rate=flux.rate,
-                        factor_definitions=entry.factor_definitions,
-                        fluxes=Any[flux],
-                    ),
-                )
-            else
-                push!(local_groups[i].fluxes, flux)
-            end
-        end
-        append!(groups, local_groups)
-    end
-    return groups
+    return bgc.metadata.process_rates
 end
 
 _specific_roles(rate) = ()

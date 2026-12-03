@@ -15,11 +15,11 @@ function _mortality_rate(
     return RateOp(formulation(named), operands; factors=rate_factors)
 end
 
-function process_fluxes(
+function process_rates(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Mortality}
     layout = context.layout
-    fluxes = Any[]
+    rates = RateSpec[]
 
     for reference in named.semantic_facts.plankton_states
         slots = getproperty(named.binding_refs.process, reference.plankton)
@@ -30,29 +30,28 @@ function process_fluxes(
                 tracer = state_tracer(layout, state_ref, participant.component_index)
                 rate = _mortality_rate(named, slots.rate, context, participant, tracer)
                 participants = (; plankton=participant.tracer, inventory=tracer)
-                push!(fluxes, FluxSpec(tracer, rate, Weight{-1}(), participants))
-                isnothing(named.semantic_facts.product_targets) && continue
-                start = length(fluxes) + 1
-                for (element, source) in pairs(materials)
-                    source.state === state_ref.state || continue
-                    ratio = _material_ratio_operand(
-                        context, participant.component, element, participant.position
-                    )
-                    append!(
-                        fluxes,
-                        _product_fluxes_for_element(
-                            named,
-                            named.semantic_facts.product_targets,
-                            context,
-                            rate,
-                            element;
-                            suffix=ratio,
-                        ),
-                    )
+                routes = Pair[tracer => Weight{-1}()]
+                if !isnothing(named.semantic_facts.product_targets)
+                    for (element, source) in pairs(materials)
+                        source.state === state_ref.state || continue
+                        ratio = _material_ratio_operand(
+                            context, participant.component, element, participant.position
+                        )
+                        append!(
+                            routes,
+                            _product_routes_for_element(
+                                named,
+                                named.semantic_facts.product_targets,
+                                context,
+                                element;
+                                suffix=ratio,
+                            ),
+                        )
+                    end
                 end
-                identify_fluxes!(fluxes, start, participants)
+                push!(rates, RateSpec(rate, participants, Tuple(routes)))
             end
         end
     end
-    return Tuple(fluxes)
+    return Tuple(rates)
 end
