@@ -54,22 +54,16 @@ for the complete simulation and plotting workflow.
 
 ## SciML
 
-Use [`biogeochemical_diagnostics`](@ref) to prepare rates for sampling or integration:
+The [SciML box model example](@ref sciml_box_model_example) shows how to prepare
+rates with [`biogeochemical_diagnostics`](@ref) and integrate them with
+`ode_problem(...; diagnostics=rates)`. The cumulative diagnostics start at zero,
+follow the tracer state in `keys(rates)` order, and participate in solver error
+control. This supports differentiable integral objectives. The default
+`diagnostics=()` retains the prognostic-only ODE.
 
-```julia
-rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P)
-prob = ode_problem(bgc, u0, tspan; auxiliary, diagnostics=rates)
-sol = solve(prob, Tsit5(); saveat=[first(tspan), last(tspan)])
-integrals = Array(sol)[(length(u0) + 1):end, :]
-mean_rates = (integrals[:, end] - integrals[:, 1]) ./ (last(tspan) - first(tspan))
-```
-
-Diagnostic integrals are appended to the tracer state, initialized to zero, and ordered
-by `keys(rates)`. They participate in solver error control and support differentiable
-integral objectives. The default `diagnostics=()` retains the prognostic-only ODE.
-
-For instantaneous sampling, pass `(u, t, integrator) -> rates(bgc, u; auxiliary, t)`
-to SciML's `SavingCallback` (DiffEqCallbacks.jl) with `SavedValues` and a sampling schedule.
-With active parameters, use `parameterized(bgc, integrator.p; active_parameters)` instead
-of `bgc` in the callback. See the [API reference](@ref Agate.Diagnostics.biogeochemical_diagnostics)
-for evaluator arguments and output names.
+For instantaneous rates, use `(u, t, integrator) -> rates(bgc, u; auxiliary, t)`
+with SciML's `SavingCallback` (DiffEqCallbacks.jl), `SavedValues` and a sampling
+schedule. With active parameters, evaluate using
+`parameterized(bgc, integrator.p; active_parameters)` to read the current parameters.
+See the [API reference](@ref Agate.Diagnostics.biogeochemical_diagnostics) for
+arguments and output names.

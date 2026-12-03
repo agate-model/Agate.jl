@@ -4,6 +4,8 @@
 
     Agate.jl is designed to interface with [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/). We thus recommend familiarizing yourself with their user interface.
 
+For a standalone ODE simulation, see [Running a box model with SciML](@ref sciml_box_model_example).
+
 ### Loading dependencies
 
 ```@example quickstart
