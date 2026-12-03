@@ -41,7 +41,7 @@ summed production or loss and total biomass.
 
 ## OceanBioME and Oceananigans
 
-Use [`biogeochemical_fields`](@ref) to select live diagnostic fields:
+Use [`biogeochemical_fields`](@ref Agate.Diagnostics.biogeochemical_fields) to select live diagnostic fields:
 
 ```julia
 outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
@@ -55,7 +55,7 @@ for the complete simulation and plotting workflow.
 ## SciML
 
 The [SciML box model example](@ref sciml_box_model_example) shows how to prepare
-rates with [`biogeochemical_diagnostics`](@ref) and integrate them with
+rates with [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics) and integrate them with
 `ode_problem(...; diagnostics=rates)`. The cumulative diagnostics start at zero,
 follow the tracer state in `keys(rates)` order, and participate in solver error
 control. This supports differentiable integral objectives. The default
