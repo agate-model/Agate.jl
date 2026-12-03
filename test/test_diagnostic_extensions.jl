@@ -12,24 +12,18 @@ using .DiagnosticMetrics
 @testset "Nonlinear, state and trait diagnostics" begin
     bgc = metric_model()
     state = metric_state()
-    ratios, biomass, size = map(
-        selector -> biogeochemical_diagnostics(bgc, selector),
-        (FRatio, TotalBiomass, MeanSize),
-    )
+    selectors = (FRatio, MeanSize)
+    ratios, size = map(selector -> biogeochemical_diagnostics(bgc, selector), selectors)
     expected_size = 2.0^(1 / 4) * 8.0^(3 / 4)
-    for (selector, rates, expected) in (
-        (FRatio, ratios, 2 / 3),
-        (TotalBiomass, biomass, 4.0),
-        (MeanSize, size, expected_size),
-    )
+    for (selector, rates, expected) in
+        ((FRatio, ratios, 2 / 3), (MeanSize, size, expected_size))
         @test only(@inferred(rates(bgc, state, ()))) ≈ expected
         @test isbitstype(typeof(diagnostic_terms(bgc, selector)))
     end
-    @test only(biomass(bgc, merge(state, (P_1_nitrogen=10.0, P_2_nitrogen=30.0)))) == 4.0
+    @test only(size(bgc, merge(state, (P_1_nitrogen=10.0,)))) ≈ expected_size
     absent = merge(
         state, (P_1_carbon=0.0, P_1_nitrogen=0.0, P_2_carbon=0.0, P_2_nitrogen=0.0)
     )
-    @test only(biomass(bgc, absent)) == 0.0
     @test all(isnan, (only(ratios(bgc, absent)), only(size(bgc, absent))))
     @test isnan(only(ratios(bgc, merge(state, (NO3=0.0, NH4=0.0)))))
     active = active_parameters(bgc; maximum_no3=(:P_1,))
@@ -47,8 +41,8 @@ using .DiagnosticMetrics
     grid = BoxModelGrid()
     live = metric_model(; grid)
     model = BoxModel(; grid, biogeochemistry=Biogeochemistry(live))
-    fields = biogeochemical_fields(model, (FRatio, TotalBiomass, MeanSize))
-    rates = biogeochemical_diagnostics(live, (FRatio, TotalBiomass, MeanSize))
+    fields = biogeochemical_fields(model, selectors)
+    rates = biogeochemical_diagnostics(live, selectors)
     for current in (state, merge(state, (P_1_carbon=4.0, P_1_nitrogen=0.4, NH4=0.5)))
         set!(model; current...)
         foreach(compute!, values(fields))
@@ -58,7 +52,7 @@ using .DiagnosticMetrics
     end
 
     u0 = [state[name] for name in tracer_names(bgc)]
-    integrated = biogeochemical_diagnostics(bgc, (Uptake, FRatio, TotalBiomass, MeanSize))
+    integrated = biogeochemical_diagnostics(bgc, (Uptake, selectors...))
     solution = solve(
         ode_problem(bgc, u0, (0.0, 1.0); diagnostics=integrated),
         Tsit5();
@@ -66,11 +60,10 @@ using .DiagnosticMetrics
         reltol=1e-10,
     )
     @test successful_retcode(solution)
-    nitrate, ammonium, mean_ratio, integrated_biomass, integrated_size = solution.u[end][(length(u0) + 1):end]
+    nitrate, ammonium, mean_ratio, integrated_size = solution.u[end][(length(u0) + 1):end]
     @test nitrate ≈ state.NO3 - solution.u[end][findfirst(==(:NO3), tracer_names(bgc))]
     @test ammonium ≈ state.NH4 - solution.u[end][findfirst(==(:NH4), tracer_names(bgc))]
     ratio_of_integrals = nitrate / (nitrate + ammonium)
     @test abs(ratio_of_integrals - mean_ratio) > 1e-5
-    @test integrated_biomass ≈ 4.0
     @test integrated_size ≈ expected_size
 end

@@ -177,7 +177,7 @@ function _factor_terms!(
         factor_path = (path..., name)
         if definition isa selector
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
-            push!(terms, (FluxTerm(DiagnosticFactor(op), Weight{1}()),))
+            push!(terms, (DiagnosticFactor(op),))
         end
         if definition isa NutrientLimitation
             # Combined nutrient limitation takes a TupleOp of compiled responses.

@@ -40,7 +40,7 @@ end
     diagnostic_terms(bgc, selector; tracer=nothing, specific=false, normalize_by=nothing)
 
 Return a nonempty named tuple of output labels to nonempty tuples of scalar terms.
-Each output sums its terms and is named `Selector_label`, plus any normalization suffix.
+The evaluator sums each label's terms and adds a selector prefix and any normalization suffix.
 
 Extend this setup-time hook for a downstream selector type. Reuse, concatenate and
 relabel the opaque term tuples returned by existing selections. Custom methods

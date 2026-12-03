@@ -239,6 +239,7 @@ called through their fully-qualified module names. Return a tuple of
 is a named tuple of realized tracer identities (or `(;)` for no named roles), and `routes`
 is an ordered tuple of `target => weight` pairs. Repeated targets and independent rate
 records retain separate contributions.
+
 Extend `specific_rate_roles` and `process_specific_rate` for custom analytic rates implemented
 through `RateOp`.
 

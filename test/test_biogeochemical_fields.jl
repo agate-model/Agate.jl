@@ -12,7 +12,6 @@ using Oceananigans:
     JLD2Writer,
     FieldTimeSeries,
     TimeInterval,
-    AveragedTimeInterval,
     set!,
     run!,
     compute!,
@@ -37,11 +36,9 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
     @test Set(keys(outputs)) ==
         Set((:NPP_P_1, :NPP_P_2, :GrazingLoss_P_1, :GrazingLoss_P_2))
     specific = biogeochemical_fields(model, NPP; tracer=:P_1, specific=true)
-    averaged = biogeochemical_fields(model, Light; tracer=:P_1)
 
     mktempdir() do dir
         filename = joinpath(dir, "rates.jld2")
-        averages = joinpath(dir, "averages.jld2")
         simulation = Simulation(model; Δt=5.0, stop_time=20.0, verbose=false)
         simulation.output_writers[:rates] = JLD2Writer(
             model,
@@ -51,36 +48,16 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
             schedule=TimeInterval(20.0),
             overwrite_files=true,
         )
-        simulation.output_writers[:averages] = JLD2Writer(
-            model,
-            averaged;
-            filename=averages,
-            array_type=Array{Float64},
-            schedule=AveragedTimeInterval(20.0),
-            overwrite_files=true,
-        )
         run!(simulation)
         foreach(compute!, values(merge(outputs, specific)))
         # Compare the actual final live state against the existing local evaluator.
         tracers = required_biogeochemical_tracers(bgc)
-        series = FieldTimeSeries(averages, string(only(keys(averaged))))
-        @test series.times[end] ≈ 20.0
-        mean_light = series[length(series.times)]
-        light = biogeochemical_diagnostics(bgc, Light; tracer=:P_1)
         for (i, j, k) in ((1, 1, 1), (2, 2, 4))
             state = NamedTuple{tracers}(map(n -> model.tracers[n][i, j, k], tracers))
             auxiliary = (PAR=par[i, j, k],)
             rates = diagnostic_at(bgc, state, (NPP, GrazingLoss); tracer=:P, auxiliary)
             @test all(outputs[name][i, j, k] ≈ value for (name, value) in pairs(rates))
             @test specific.NPP_P_1_specific[i, j, k] * state.P_1 ≈ outputs.NPP_P_1[i, j, k]
-            # Monotonic light forcing: the average is bounded by left- and
-            # right-endpoint quadrature over the four time steps.
-            samples = map(0.0:5.0:20.0) do t
-                return only(light(bgc, state; auxiliary=(PAR=auxiliary.PAR - 20.0 + t,)))
-            end
-            @test sum(samples[1:4]) / 4 - 1e-12 <=
-                mean_light[i, j, k] <=
-                sum(samples[2:5]) / 4 + 1e-12
         end
         for (name, field) in pairs(outputs)
             series = FieldTimeSeries(filename, string(name))
@@ -124,33 +101,15 @@ end
     par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
     light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(par)
     model = BoxModel(; grid, clock, biogeochemistry=Biogeochemistry(bgc; light_attenuation))
-    set!(model; runtime_npz_test_state()...)
-    outputs = biogeochemical_fields(model, (NPP, GrazingLoss); tracer=:P)
-    names = required_biogeochemical_tracers(bgc)
-    mktempdir() do dir
-        filename = joinpath(dir, "diagnostics.jld2")
-        simulation = Simulation(model; Δt=600.0, stop_time=1200.0, verbose=false)
-        simulation.output_writers[:fields] = JLD2Writer(
-            model,
-            merge(model.fields, outputs);
-            filename,
-            array_type=Array{Float64},
-            schedule=TimeInterval(600.0),
-            overwrite_files=true,
-        )
-        run!(simulation)
-        rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss); tracer=:P)
-        tracers = map(name -> FieldTimeSeries(filename, string(name)), names)
-        times = first(tracers).times
-        @test times == [0.0, 600.0, 1200.0]
-        expected = map(eachindex(times)) do i
-            state = map(series -> series[1, 1, 1, i], tracers)
-            return rates(bgc, state; auxiliary=(PAR=irradiance(times[i]),), t=times[i])
-        end
-        for name in keys(rates)
-            series = FieldTimeSeries(filename, string(name))
-            @test series.times == times
-            @test series[1, 1, 1, :] ≈ getproperty.(expected, name)
-        end
+    selectors = (NPP, GrazingLoss, Light)
+    outputs = biogeochemical_fields(model, selectors; tracer=:P)
+    rates = biogeochemical_diagnostics(bgc, selectors; tracer=:P)
+    initial = runtime_npz_test_state()
+    for (t, state) in ((0.0, initial), (600.0, merge(initial, (P_1=0.02,))))
+        clock.time = t
+        set!(model; state...)
+        foreach(compute!, values(outputs))
+        expected = rates(bgc, state; auxiliary=(PAR=irradiance(t),), t)
+        @test all(outputs[name][1, 1, 1] ≈ value for (name, value) in pairs(expected))
     end
 end

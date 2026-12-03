@@ -65,16 +65,10 @@ the selector and diagnostic key, with a normalization suffix where applicable.
 Compute the fields on demand or pass them to an Oceananigans output writer.
 For NPD coupling the fields describe the Agate component's rates.
 """
-function biogeochemical_fields(
-    model,
-    selector;
-    tracer=nothing,
-    specific::Bool=false,
-    normalize_by::Union{Nothing,Symbol}=nothing,
-)
+function biogeochemical_fields(model, selector; kwargs...)
     bgc, exchanges, dependencies = _diagnostic_binding(model.biogeochemistry)
     inputs = _live_inputs(model, bgc, exchanges, dependencies)
-    rates = biogeochemical_diagnostics(bgc, selector; tracer, specific, normalize_by)
+    rates = biogeochemical_diagnostics(bgc, selector; kwargs...)
     fields = map(rates.selection.terms) do terms
         op = KernelFunctionOperation{Center,Center,Center}(
             _diagnostic_cell, model.grid, terms, bgc.parameters, inputs...

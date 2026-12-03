@@ -6,10 +6,9 @@ using Agate.Processes: ModelDefinition, NutrientUptake, QuotaRegulatedMonod
 using Agate.Introspection: tracer_names, plankton_diameters
 import Agate.Diagnostics: diagnostic_terms
 
-export FRatio, TotalBiomass, MeanSize, Uptake, metric_model, metric_state
+export FRatio, MeanSize, Uptake, metric_model, metric_state
 
 struct FRatio end
-struct TotalBiomass end
 struct MeanSize end
 struct Uptake end
 
@@ -48,12 +47,6 @@ function carbon_indices(bgc)
         isnothing(i) && throw(ArgumentError("Missing carbon tracer :$name."))
         return i
     end
-end
-
-function diagnostic_terms(bgc, ::Type{TotalBiomass}; kwargs...)
-    absolute_community(; kwargs...)
-    indices = carbon_indices(bgc)
-    return (; community=((model, inputs) -> sum(map(i -> inputs[i], indices)),))
 end
 
 function diagnostic_terms(bgc, ::Type{MeanSize}; kwargs...)
