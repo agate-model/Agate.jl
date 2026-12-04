@@ -21,32 +21,57 @@ shows how to record and plot tracer concentrations, production and losses during
 | `Light`, `Temperature`, `NutrientLimitation` | Compiled environmental factors of growth             |
 | `NutrientResponse`, `QuotaResponse`          | Individual nutrient-response factors of growth       |
 
-Standard rates are grouped by reference biomass tracer. Grazing and mortality losses
-are positive magnitudes. With implicit respiration, light-driven growth provides an
-NPP proxy before product routing. Models with explicit photosynthesis or respiration
-can declare signed production mappings using `ModelFamilies.production_processes(family)`
-or `construct(definition; production_mapping=...)`. For these models, an NPP mapping
-identifies net production explicitly. `Photosynthesis` and `Respiration` require their own
-mappings. Mappings are validated at construction. Rates use native inventory units per
-second (nitrogen rather than carbon for Onyx). Factor selectors describe growth and
-are dimensionless; raw process contributions include the factors of their process.
-`GrowthRelease` includes organic and inorganic products of growth.
+### Select rates and tracers
 
-Select individual process names or types (e.g. `Growth`, `Grazing`, `Mortality`,
-`NutrientUptake`) for signed tracer contributions. The `tracer` keyword selects a tracer,
-size class, component, PFT, or tuple or vector of names; `:P` selects all phytoplankton
-and `:P_1` selects one size class in Onyx. Exact tracer names take precedence, and
-ambiguous group names with different memberships require explicit realized tracers.
-A tuple of diagnostic selectors returns separate named quantities. `Tendency` includes
-zero contributions from selected tracers with no routes, in runtime tracer order.
+For an Onyx model `bgc`, select production and grazing losses for all phytoplankton:
 
-Set `specific=true` for rates per unit of the output tracer (s⁻¹), or use
-`normalize_by=:P_1_carbon` to select a different denominator in a variable-quota model.
-These normalization options are mutually exclusive. Analytical normalization includes
-zero-biomass limits where defined; unsupported or
-ambiguous normalizations raise an error, and implemented singular limits return `NaN`.
-Sum compatible absolute rates across classes; calculate community-specific rates from
-summed production or loss and total biomass.
+```julia
+using Agate.Diagnostics
+
+rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss); tracer=:P)
+```
+
+This prepares separate outputs such as `NPP_P_1` and `GrazingLoss_P_1` for each
+size class. Use `tracer=:P_1` for one class, or select components, PFTs or collections
+of names. Exact tracer names take precedence; use explicit tracer names for ambiguous groups.
+
+`GrazingLoss` and `MortalityLoss` report positive losses. To obtain the signed
+contribution of grazing to a tracer, select the process itself:
+
+```julia
+biogeochemical_diagnostics(bgc, Grazing; tracer=:P_1)
+```
+
+Process names and types select signed contributions including their factors.
+Factor selectors instead return dimensionless growth factors. `Tendency` returns
+the net biological contribution in tracer order, including zero for tracers without routes.
+
+### Specific rates
+
+To obtain production per unit biomass (s⁻¹):
+
+```julia
+biogeochemical_diagnostics(bgc, NPP; tracer=:P_1, specific=true)
+```
+
+In a variable-quota model, use `normalize_by=:P_1_carbon` instead to choose an
+explicit denominator. Normalization is analytical, including zero-biomass limits
+where defined. Unsupported or ambiguous choices raise an error; implemented
+singular limits return `NaN`.
+
+Sum absolute rates across compatible classes. For a community-specific rate,
+divide summed production or loss by total biomass.
+
+### Production conventions
+
+Rates use native inventory units per second (nitrogen for Onyx). With implicit
+respiration, light-driven growth before product routing provides an NPP proxy.
+`GrowthRelease` includes both organic and inorganic growth products.
+
+Models with explicit photosynthesis or respiration define NPP through a signed
+production mapping; `Photosynthesis` and `Respiration` each require their own mapping.
+Providers use `ModelFamilies.production_processes(family)`, or authors supply
+`construct(definition; production_mapping=...)`. Construction validates these mappings.
 
 ## OceanBioME and Oceananigans
 
