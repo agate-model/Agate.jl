@@ -38,9 +38,11 @@ end
 
 """
     diagnostic_terms(bgc, selector; tracer=nothing, specific=false, normalize_by=nothing)
+    diagnostic_terms(provider, bgc, selector; tracer=nothing, specific=false, normalize_by=nothing)
 
 Return a nonempty named tuple of output labels to nonempty tuples of scalar terms.
 The evaluator sums each label's terms and adds a selector prefix and any normalization suffix.
+Return `nothing` when a quantity is unavailable; diagnostic preparation reports an error.
 
 Extend this setup-time hook for a downstream selector type. Reuse, concatenate and
 relabel the opaque term tuples returned by existing selections. Custom methods
@@ -74,6 +76,27 @@ Sum only compatible inventory units. For individual interactions, select terms f
 [`realized_rates`](@ref Agate.Introspection.realized_rates), choosing the intended
 inventory explicitly in quota models.
 
+Model families can specialize the three-argument method on their own family type
+to define an existing selector. Direct definitions select a provider with
+`construct(definition; diagnostic_provider=provider)`. For example, a family with
+a separate respiratory process can select its gross reference-inventory loss:
+
+```julia
+using Agate.Diagnostics: Respiration, process_terms
+
+function diagnostic_terms(::MyFamily, bgc, ::Type{Respiration}; kwargs...)
+    return process_terms(bgc, :respiration;
+                         participant=:inventory, quantity=:gross,
+                         reference=:plankton, kwargs...)
+end
+```
+
+Use [`process_terms`](@ref) for analytical normalization and grouped process rates.
+Built-in definitions use this same hook and helper. Providers with explicit
+`Photosynthesis` or `Respiration` also define `NPP`; otherwise the default NPP proxy
+uses light-driven growth. The `nothing` provider supplies the built-in defaults.
+Definitions are checked when preparing diagnostics.
+
 Advanced numerical terms follow `term(bgc, positional_inputs)`, with access to current
 `bgc.parameters`; spatial kernels supply no host metadata. Such terms must support
 their intended CPU, GPU and AD paths. Inputs contain the required tracer values
@@ -82,9 +105,26 @@ followed by auxiliary values, each in the model's required order.
 function diagnostic_terms(
     bgc, selector; tracer=nothing, specific=false, normalize_by=nothing
 )
-    return _select_diagnostics(
-        _diagnostic_runtime(bgc), selector, tracer, specific, normalize_by
+    bgc = _diagnostic_runtime(bgc)
+    return diagnostic_terms(
+        bgc.metadata.diagnostic_provider, bgc, selector; tracer, specific, normalize_by
     )
+end
+
+function diagnostic_terms(provider, bgc, selector; kwargs...)
+    return diagnostic_terms(nothing, bgc, selector; kwargs...)
+end
+
+function diagnostic_terms(
+    ::Nothing, bgc, selector; tracer=nothing, specific=false, normalize_by=nothing
+)
+    _validate_normalization(bgc, specific, normalize_by)
+    if selector in (Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse)
+        return _factor_evaluator(
+            bgc, selector, tracer, specific || !isnothing(normalize_by)
+        )
+    end
+    return _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
 end
 
 """
@@ -144,15 +184,15 @@ function biogeochemical_diagnostics(
             "Diagnostics require a constructed Agate runtime with host metadata."
         ),
     )
-    specific &&
-        !isnothing(normalize_by) &&
-        throw(ArgumentError("Choose either specific=true or normalize_by."))
+    _validate_normalization(bgc, specific, normalize_by)
     selectors = selector isa Tuple ? selector : (selector,)
     isempty(selectors) && throw(ArgumentError("Select at least one diagnostic."))
     suffix = isnothing(normalize_by) ? (specific ? "_specific" : "") : "_per_$normalize_by"
     names, terms = Symbol[], Any[]
     for quantity in selectors
         d = diagnostic_terms(bgc, quantity; tracer, specific, normalize_by)
+        isnothing(d) &&
+            throw(ArgumentError("Define $quantity with diagnostic_terms for this model."))
         d isa NamedTuple && !isempty(d) ||
             throw(ArgumentError("diagnostic_terms must return a nonempty NamedTuple."))
         for (label, rate_terms) in pairs(d)

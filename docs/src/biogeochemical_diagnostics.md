@@ -68,9 +68,9 @@ Rates use native inventory units per second (nitrogen for Onyx). With implicit
 respiration, light-driven growth before product routing provides an NPP proxy.
 `GrowthRelease` includes both organic and inorganic growth products.
 
-Models with explicit photosynthesis or respiration define NPP through a signed
-production mapping. `Photosynthesis` and `Respiration` each require their own mapping.
-See [`production_processes`](@ref Agate.ModelFamilies.production_processes) for an example.
+Models with explicit photosynthesis or respiration define these quantities and NPP
+through [`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms), the same hook
+used by built-in and custom quantities.
 
 ## OceanBioME and Oceananigans
 
@@ -107,5 +107,7 @@ rates = biogeochemical_diagnostics(bgc, TotalNPP; tracer=:P)
 ```
 
 This prepares one output, `TotalNPP_total`, for use with SciML or live fields.
+[`process_terms`](@ref Agate.Diagnostics.process_terms) selects gross rates or routed
+contributions with the same analytical normalization used by built-in quantities.
 For pairwise grazing and other interaction-based quantities, [`realized_rates`](@ref Agate.Introspection.realized_rates)
 provides participants, gross rates and signed tracer routes.

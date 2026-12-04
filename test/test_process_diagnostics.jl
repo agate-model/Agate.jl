@@ -10,6 +10,8 @@ using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode, remake
 using DiffEqCallbacks: SavedValues, SavingCallback
+import Oceananigans
+import Enzyme
 
 @testset "Process diagnostics" begin
     bgc = runtime_npz_model()
@@ -195,9 +197,9 @@ end
         diagnostic_at(updated, state, GrazingGain; auxiliary).GrazingGain_Z_1
 end
 
-# The same scientific mapping can combine independent fixation and respiratory
-# loss processes, rather than identifying photosynthesis with net biomass growth.
+# A provider defines scientific quantities through the public extension hook.
 struct DiagnosticProductionFamily <: Agate.ModelFamilies.AbstractModelFamily end
+Agate.Construction.family_id(::DiagnosticProductionFamily) = :DiagnosticProduction
 function Agate.ModelFamilies.default_components(::DiagnosticProductionFamily)
     return runtime_npz_definition().components
 end
@@ -213,43 +215,126 @@ end
 function Agate.Parameters.parameter_definitions(::DiagnosticProductionFamily)
     return merge(runtime_npz_definition().parameters, (respiration_rate=Parameter(1e-6),))
 end
-function Agate.ModelFamilies.production_processes(::DiagnosticProductionFamily)
-    return (
-        NPP=(growth_P=1, respiration=-1),
-        Photosynthesis=(growth_P=1,),
-        Respiration=(respiration=1,),
+function Agate.Diagnostics.diagnostic_terms(
+    ::DiagnosticProductionFamily, bgc, ::Type{Photosynthesis}; kwargs...
+)
+    return process_terms(bgc, :growth_P; participant=:plankton, quantity=:gross, kwargs...)
+end
+function Agate.Diagnostics.diagnostic_terms(
+    ::DiagnosticProductionFamily, bgc, ::Type{Respiration}; kwargs...
+)
+    return process_terms(
+        bgc,
+        :respiration;
+        participant=:inventory,
+        quantity=:gross,
+        reference=:plankton,
+        kwargs...,
     )
+end
+function Agate.Diagnostics.diagnostic_terms(
+    provider::DiagnosticProductionFamily, bgc, ::Type{NPP}; kwargs...
+)
+    production = diagnostic_terms(provider, bgc, Photosynthesis; kwargs...)
+    respiration = diagnostic_terms(provider, bgc, Respiration; kwargs...)
+    return map(production, respiration) do gains, losses
+        return (gains..., map(loss -> (model, inputs) -> -loss(model, inputs), losses)...)
+    end
+end
+
+struct IncompleteProduction{Quantity} end
+function Agate.Diagnostics.diagnostic_terms(
+    ::IncompleteProduction{Q}, bgc, ::Type{Q}; kwargs...
+) where {Q}
+    return diagnostic_terms(DiagnosticProductionFamily(), bgc, Q; kwargs...)
 end
 
 @testset "Explicit production and respiration" begin
-    bgc = construct(
-        DiagnosticProductionFamily();
-        plankton_pfts=(P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],)),
-    )
+    family = DiagnosticProductionFamily()
+    plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
+    bgc, recipe = Agate.Construction.construct_plus_recipe(family; plankton_pfts)
     state = runtime_npz_test_state()
     auxiliary = (PAR=100.0,)
-    rates = diagnostic_at(
-        bgc, state, (Photosynthesis, Respiration, NPP); tracer=:P_1, auxiliary
-    )
-    @test rates.Respiration_P_1 ≈ state.P_1 * 1e-6
-    @test rates.NPP_P_1 ≈ rates.Photosynthesis_P_1 - state.P_1 * 1e-6
-    family = DiagnosticProductionFamily()
     definition = ModelDefinition(family)
-    plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
-    mapping = Agate.ModelFamilies.production_processes(family)
-    direct = construct(definition; plankton_pfts, production_mapping=mapping)
-    @test diagnostic_at(direct, state, NPP; tracer=:P_1, auxiliary).NPP_P_1 ≈ rates.NPP_P_1
-    for invalid in (
-        (NPP=(missing=1,),),
-        (NPP=(growth_P=2,),),
-        (NPP=(remineralization=1,),),
-        (Unknown=(growth_P=1,),),
-        (NPP=(;),),
+    selectors = (Photosynthesis, Respiration, NPP)
+    direct = construct(definition; plankton_pfts, diagnostic_provider=family)
+    traits = Agate.Construction.active_traits(
+        definition;
+        plankton_pfts,
+        diagnostic_provider=family,
+        trait_selection=(specificity=(:Z_1,),),
     )
-        @test_throws ArgumentError construct(
-            definition; plankton_pfts, production_mapping=invalid
-        )
+    expected = only(diagnostic_at(runtime_npz_model(), state, NPP; tracer=:P_1, auxiliary))
+    expected_rates = (expected / state.P_1, 1e-6, expected / state.P_1 - 1e-6)
+    for model in (bgc, direct, traits.bgc, construct(family, recipe))
+        rates = diagnostic_at(model, state, selectors; tracer=:P_1, auxiliary)
+        @test all(isapprox.(values(rates), state.P_1 .* expected_rates))
     end
+    for options in ((;), (specific=true,), (normalize_by=:P_1,))
+        prepared = biogeochemical_diagnostics(bgc, selectors; tracer=:P_1, options...)
+        for biomass in (state.P_1, 0.0)
+            current = merge(state, (P_1=biomass,))
+            factor = isempty(options) ? biomass : 1.0
+            actual = values(@inferred(prepared(bgc, current, (auxiliary.PAR,))))
+            @test all(isapprox.(actual, factor .* expected_rates))
+        end
+    end
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
+    active = active_parameters(bgc; respiration_rate=(:P_1,))
+    objective(x) =
+        only(rates(parameterized(bgc, [x]; active_parameters=active), state; auxiliary))
+    @test objective(2e-6) ≈ expected - state.P_1 * 2e-6
+    @test ForwardDiff.derivative(objective, 1e-6) ≈ -state.P_1
+    gradient = [0.0]
+    Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+        Enzyme.Const(p -> objective(only(p))),
+        Enzyme.Active,
+        Enzyme.Duplicated([1e-6], gradient),
+    )
+    @test only(gradient) ≈ -state.P_1
+
+    for quantity in (Photosynthesis, Respiration)
+        incomplete = construct(
+            definition; plankton_pfts, diagnostic_provider=IncompleteProduction{quantity}()
+        )
+        @test_throws "Define NPP explicitly" biogeochemical_diagnostics(incomplete, NPP)
+    end
+    for (process, options) in (
+        (:missing, (;)),
+        (:growth_P, (quantity=:unknown,)),
+        (:growth_P, (quantity=:gross,)),
+        (:growth_P, (participant=:missing,)),
+        (:growth_P, (reference=:missing,)),
+        (:respiration, (reference=:missing,)),
+    )
+        @test_throws ArgumentError process_terms(bgc, process; options...)
+    end
+
+    prepared = biogeochemical_diagnostics(bgc, selectors; tracer=:P_1)
+    solution = solve(
+        ode_problem(bgc, runtime_npz_u0(), (0.0, day); auxiliary, diagnostics=prepared),
+        Tsit5();
+        abstol=1e-12,
+        reltol=1e-10,
+    )
+    @test successful_retcode(solution)
+    fixation, respiration, npp = solution.u[end][(length(runtime_npz_u0()) + 1):end]
+    @test npp ≈ fixation - respiration
+
+    light_attenuation = OceanBioME.PrescribedPhotosyntheticallyActiveRadiation(
+        Oceananigans.Fields.ConstantField(auxiliary.PAR)
+    )
+    box = OceanBioME.BoxModel(;
+        biogeochemistry=OceanBioME.Biogeochemistry(bgc; light_attenuation)
+    )
+    Oceananigans.set!(box; state...)
+    fields = biogeochemical_fields(box, selectors; tracer=:P_1)
+    foreach(Oceananigans.compute!, values(fields))
+    @test all(
+        fields[name][1, 1, 1] ≈ value for
+        (name, value) in pairs(prepared(bgc, state; auxiliary))
+    )
 end
 
 @testset "Self-grazing gain and loss" begin
@@ -355,6 +440,11 @@ struct InvalidDiagnostic{Case} end
 function diagnostic_terms(bgc, ::Type{InvalidDiagnostic{Case}}; kwargs...) where {Case}
     return ((), (;), (total=(),), (total=1.0,))[Case]
 end
+function diagnostic_terms(
+    ::InvalidDiagnostic{Case}, bgc, ::Type{NPP}; kwargs...
+) where {Case}
+    return diagnostic_terms(bgc, InvalidDiagnostic{Case}; kwargs...)
+end
 end
 
 @testset "Downstream diagnostic extension" begin
@@ -371,9 +461,23 @@ end
     for options in ((specific=true,), (normalize_by=:P_1,))
         @test_throws ArgumentError biogeochemical_diagnostics(bgc, selector; options...)
     end
+    @test_throws "realized tracer" biogeochemical_diagnostics(
+        bgc, selector; normalize_by=:missing
+    )
+    explicit = construct(
+        DiagnosticProductionFamily();
+        plankton_pfts=(P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],)),
+    )
+    @test only(diagnostic_at(explicit, state, selector; auxiliary)) ≈
+        sum(values(diagnostic_at(explicit, state, NPP; auxiliary)))
     for case in 1:4
         @test_throws ArgumentError biogeochemical_diagnostics(
             bgc, DownstreamDiagnostics.InvalidDiagnostic{case}
         )
+        invalid = construct(
+            runtime_npz_definition();
+            diagnostic_provider=DownstreamDiagnostics.InvalidDiagnostic{case}(),
+        )
+        @test_throws ArgumentError biogeochemical_diagnostics(invalid, NPP)
     end
 end

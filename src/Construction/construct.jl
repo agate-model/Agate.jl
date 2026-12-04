@@ -6,8 +6,7 @@ import Oceananigans
 
 using Oceananigans.Architectures: architecture, child_architecture, CPU, GPU
 
-using ..ModelFamilies:
-    AbstractModelFamily, default_components, plankton_roles, production_processes
+using ..ModelFamilies: AbstractModelFamily, default_components, plankton_roles
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
 
@@ -19,33 +18,6 @@ using ..Processes:
     parameter_plan_metadata
 
 using ..Compilation: CompileContext, compile_model_tendencies, model_process_rates
-
-# Validate scientific declarations once, while realized process metadata is available.
-function _validate_production_processes(mappings, processes)
-    mappings isa NamedTuple ||
-        throw(ArgumentError("Production mappings must be a NamedTuple."))
-    isempty(mappings) && return mappings
-    by_name = Dict(entry.name => entry for entry in processes)
-    for (selector, mapping) in pairs(mappings)
-        selector in (:NPP, :Photosynthesis, :Respiration) ||
-            throw(ArgumentError("Unknown production selector :$selector."))
-        mapping isa NamedTuple && !isempty(mapping) || throw(
-            ArgumentError("Production mapping :$selector must be a nonempty NamedTuple."),
-        )
-        for (name, sign) in pairs(mapping)
-            haskey(by_name, name) || throw(ArgumentError("Unknown mapped process :$name."))
-            sign isa Integer && !(sign isa Bool) && sign in (-1, 1) ||
-                throw(ArgumentError("Production coefficients must be +1 or -1."))
-            all(spec -> hasproperty(spec.participants, :plankton), by_name[name].rates) ||
-                throw(
-                    ArgumentError(
-                        "Mapped process :$name must identify a :plankton participant."
-                    ),
-                )
-        end
-    end
-    return mappings
-end
 
 """Move `x` to the requested Oceananigans architecture."""
 function on_architecture(arch, x)
@@ -187,7 +159,7 @@ function _construct_process_definition(
     plankton_pfts=nothing,
     parameter_overrides::NamedTuple=(;),
     model_settings::NamedTuple=(;),
-    production_mapping=nothing,
+    diagnostic_provider=nothing,
     sinking_tracers=nothing,
     open_bottom::Bool=true,
     grid=nothing,
@@ -243,12 +215,6 @@ function _construct_process_definition(
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
     compile_context = CompileContext(canonical, layout, parameter_plan)
     process_rates = model_process_rates(compile_context)
-    mapping = if isnothing(production_mapping)
-        production_processes(derivation_owner)
-    else
-        production_mapping
-    end
-    mappings = _validate_production_processes(mapping, process_rates)
     equations = compile_model_tendencies(process_rates; target_order=tracer_names)
     metadata = merge(
         model_metadata(
@@ -256,7 +222,7 @@ function _construct_process_definition(
             parameter_axes=parameter_plan_metadata(canonical, parameter_plan),
             parameter_constraints=constraints,
         ),
-        (; model_settings, process_rates, production_processes=mappings),
+        (; model_settings, process_rates, diagnostic_provider),
     )
     sinking_velocities = if isnothing(sinking_tracers)
         nothing
@@ -316,6 +282,7 @@ function _construct_family_model(
         scalar_type,
         build_manifest,
         derivation_owner=family,
+        diagnostic_provider=family,
         manifest_family=family,
     )
 end
@@ -363,6 +330,7 @@ supported construction seam for external family packages after their own user-fa
 constructor syntax has been translated into the nested `plankton_pfts` mapping, process
 parameter overrides, and family-level setting overrides. Runtime grid, architecture, and scalar
 precision remain execution choices.
+The family also supplies model-specific methods of `Agate.Diagnostics.diagnostic_terms`.
 """
 function construct(family::AbstractModelFamily; kwargs...)
     bgc, _, _ = _construct_family_model(family; kwargs...)
@@ -376,9 +344,8 @@ Construct a model directly from authored components, named processes, and parame
 definitions. `plankton_pfts` optionally replaces each logical plankton component's intrinsic
 size structure with the same named PFT realization vocabulary used by model families.
 Process participation determines interaction axes and required auxiliary drivers, and runtime
-tracer equations are compiled during setup. `production_mapping` optionally supplies
-explicit production and respiration mappings in the format documented by
-`ModelFamilies.production_processes`.
+tracer equations are compiled during setup. `diagnostic_provider` optionally supplies
+an object whose type defines model-specific `Agate.Diagnostics.diagnostic_terms` methods.
 
 `parameter_overrides` supplies concrete parameter values over the defaults declared in
 `definition.parameters`. A real numeric scalar (excluding `Bool`) fills the resolved storage
@@ -390,7 +357,7 @@ function construct(
     definition::ModelDefinition;
     plankton_pfts=nothing,
     parameter_overrides::NamedTuple=(;),
-    production_mapping=nothing,
+    diagnostic_provider=nothing,
     sinking_tracers=nothing,
     open_bottom::Bool=true,
     grid=nothing,
@@ -401,7 +368,7 @@ function construct(
         definition;
         plankton_pfts,
         parameter_overrides,
-        production_mapping,
+        diagnostic_provider,
         sinking_tracers,
         open_bottom,
         grid,

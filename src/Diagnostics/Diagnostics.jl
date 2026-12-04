@@ -24,7 +24,7 @@ using ..Introspection: _process_rates, _process_matches
 
 export box_model_budget
 export box_model_mass_balance
-export biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms
+export biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms, process_terms
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
 export HeterotrophicProduction, GrowthRelease, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse

@@ -1,70 +1,192 @@
 # Standard scientific selectors are setup-time labels, not prognostic processes.
-abstract type ScientificDiagnostic end
-struct NPP <: ScientificDiagnostic end
-struct Photosynthesis <: ScientificDiagnostic end
-struct Respiration <: ScientificDiagnostic end
-struct GrazingGain <: ScientificDiagnostic end
-struct GrazingLoss <: ScientificDiagnostic end
-struct MortalityLoss <: ScientificDiagnostic end
-struct HeterotrophicProduction <: ScientificDiagnostic end
-struct GrowthRelease <: ScientificDiagnostic end
-struct Biosynthesis <: ScientificDiagnostic end
-struct Tendency <: ScientificDiagnostic end
+struct NPP end
+struct Photosynthesis end
+struct Respiration end
+struct GrazingGain end
+struct GrazingLoss end
+struct MortalityLoss end
+struct HeterotrophicProduction end
+struct GrowthRelease end
+struct Biosynthesis end
+struct Tendency end
 
 # Use the sign encoded by the compiler, not the sign of an evaluated rate.
 _positive(weight) = weight isa Weight{1}
 _reverse(weight::Weight{Sign}) where {Sign} = Weight{-Sign}(weight.operands)
 
-function _standard_terms(entry, spec, selector, mappings)
-    p, kind = spec.participants, entry.process_type
-    # A provider can explicitly declare the gross reference-state processes used
-    # for NPP, fixation and respiration. No implicit conversion to carbon.
-    if selector in (NPP, Photosynthesis, Respiration)
-        name = nameof(selector)
-        if hasproperty(mappings, name)
-            mapping = getproperty(mappings, name)
-            hasproperty(mapping, entry.name) || return nothing
-            hasproperty(p, :inventory) && p.inventory !== p.plankton && return nothing
-            sign = getproperty(mapping, entry.name)
-            role = hasproperty(p, :inventory) ? :inventory : :plankton
-            return (p.plankton, role, (Weight{Int(sign)}(),))
+"""
+    process_terms(bgc, process; participant=nothing, quantity=:net, reference=nothing,
+                  filter=(kind, factors) -> true, tracer=nothing,
+                  specific=false, normalize_by=nothing)
+
+Prepare process contributions for a `diagnostic_terms` definition. Select processes
+by name or type. Outputs are named tuples of tracer labels to scalar term tuples,
+using native inventory units per second and current model parameters.
+
+`:net` returns signed tracer routes. With a `participant` role, `:gross` returns its
+unrouted rate, `:gain` its positive routes, and `:release` the gross rate minus those
+gains. `reference` keeps inventory records matching that participant; for example,
+`participant=:inventory, reference=:resource` selects reference prey inventories.
+The optional `filter` receives the process type and its authored factor definitions.
+
+`tracer` selects output tracers or groups. `specific=true` analytically normalizes
+by the named participant, or by each output tracer for ungrouped net routes.
+`normalize_by` selects another realized denominator and is mutually exclusive with
+`specific`. Unsupported or ambiguous analytical normalizations raise an error.
+
+An unmatched process type returns an empty named tuple for composition. Unknown
+process names and missing participant roles raise errors. The completed diagnostic
+is validated by [`biogeochemical_diagnostics`](@ref).
+"""
+function process_terms(
+    bgc,
+    process;
+    participant::Union{Nothing,Symbol}=nothing,
+    quantity::Symbol=:net,
+    reference::Union{Nothing,Symbol}=nothing,
+    filter=(kind, factors) -> true,
+    tracer=nothing,
+    specific=false,
+    normalize_by=nothing,
+)
+    bgc = _diagnostic_runtime(bgc)
+    _validate_normalization(bgc, specific, normalize_by)
+    quantity in (:net, :gross, :gain, :release) ||
+        throw(ArgumentError("Unknown rate quantity :$quantity."))
+    isnothing(participant) &&
+        quantity !== :net &&
+        throw(ArgumentError("Select a participant for :$quantity rates."))
+    selected = _resolve_tracers(bgc, tracer)
+    entries = _process_rates(bgc)
+    process isa Symbol &&
+        !any(entry -> _process_matches(entry, process), entries) &&
+        throw(ArgumentError("Unknown process :$process."))
+    fluxes = Pair[]
+    for entry in entries
+        _process_matches(entry, process) &&
+        filter(entry.process_type, entry.factor_definitions) || continue
+        for spec in entry.rates
+            p = spec.participants
+            if !isnothing(reference)
+                hasproperty(p, reference) || throw(
+                    ArgumentError("Process :$(entry.name) has no :$reference participant."),
+                )
+                hasproperty(p, :inventory) && p.inventory !== p[reference] && continue
+            end
+            routes = if isnothing(participant)
+                spec.routes
+            else
+                hasproperty(p, participant) || throw(
+                    ArgumentError(
+                        "Process :$(entry.name) has no :$participant participant."
+                    ),
+                )
+                target = p[participant]
+                _matches(target, selected) || continue
+                weights = if quantity === :gross
+                    (Weight{1}(),)
+                else
+                    routed = Tuple(
+                        weight for (to, weight) in spec.routes if
+                        to === target && (quantity === :net || _positive(weight))
+                    )
+                    if quantity === :release
+                        (Weight{1}(), map(_reverse, routed)...)
+                    else
+                        routed
+                    end
+                end
+                (target => weight for weight in weights)
+            end
+            for (target, weight) in routes
+                _matches(target, selected) || continue
+                rate = spec.rate
+                if specific || !isnothing(normalize_by)
+                    denominator = isnothing(normalize_by) ? target : normalize_by
+                    rate = if !isnothing(participant) && denominator === target
+                        _specific_rate(rate, participant, entry.name)
+                    else
+                        _specific_rate(rate, p, denominator, entry.name)
+                    end
+                end
+                push!(fluxes, target => FluxTerm(rate, weight))
+            end
         end
-        # For the current implicit-respiration growth formulations, light-driven
-        # growth before product routing is the native-unit NPP proxy.
-        selector === NPP &&
-        kind <: Growth &&
-        any(f -> f isa Light, values(entry.factor_definitions)) || return nothing
-        return (p.plankton, :plankton, (Weight{1}(),))
-    elseif selector === GrazingLoss && kind <: Grazing && p.inventory === p.resource
-        return (p.inventory, :inventory, (Weight{1}(),))
-    elseif selector === MortalityLoss && kind <: Mortality && p.inventory === p.plankton
-        return (p.inventory, :inventory, (Weight{1}(),))
-    elseif (selector === GrazingGain && kind <: Grazing) ||
-        (
-            selector === HeterotrophicProduction &&
-            kind <: Consumption &&
-            !(kind <: Grazing)
-        ) ||
-        (selector === Biosynthesis && kind <: Consumption)
-        weights = Tuple(
-            weight for
-            (target, weight) in spec.routes if target === p.consumer && _positive(weight)
-        )
-        isempty(weights) && return nothing
-        return (p.consumer, :consumer, weights)
-    elseif selector in (GrowthRelease, Biosynthesis) && kind <: Growth
-        retained = Tuple(
-            weight for
-            (target, weight) in spec.routes if target === p.plankton && _positive(weight)
-        )
-        weights = if selector === GrowthRelease
-            (Weight{1}(), map(_reverse, retained)...)
-        else
-            retained
-        end
-        return (p.plankton, :plankton, weights)
     end
-    return nothing
+    return group_fluxes(Tuple(fluxes))
+end
+
+# Built-ins use the same term selection and extension hook as model providers.
+function diagnostic_terms(::Nothing, bgc, ::Type{NPP}; kwargs...)
+    if !isnothing(diagnostic_terms(bgc, Photosynthesis; kwargs...)) ||
+        !isnothing(diagnostic_terms(bgc, Respiration; kwargs...))
+        throw(
+            ArgumentError(
+                "Define NPP explicitly for models with photosynthesis or respiration diagnostics.",
+            ),
+        )
+    end
+    return process_terms(
+        bgc,
+        Growth;
+        participant=:plankton,
+        quantity=:gross,
+        filter=(kind, factors) -> any(f -> f isa Light, values(factors)),
+        kwargs...,
+    )
+end
+
+diagnostic_terms(::Nothing, bgc, ::Type{Photosynthesis}; kwargs...) = nothing
+diagnostic_terms(::Nothing, bgc, ::Type{Respiration}; kwargs...) = nothing
+
+function diagnostic_terms(::Nothing, bgc, ::Type{GrazingLoss}; kwargs...)
+    return process_terms(
+        bgc,
+        Grazing;
+        participant=:inventory,
+        quantity=:gross,
+        reference=:resource,
+        kwargs...,
+    )
+end
+function diagnostic_terms(::Nothing, bgc, ::Type{MortalityLoss}; kwargs...)
+    return process_terms(
+        bgc,
+        Mortality;
+        participant=:inventory,
+        quantity=:gross,
+        reference=:plankton,
+        kwargs...,
+    )
+end
+function diagnostic_terms(::Nothing, bgc, ::Type{GrazingGain}; kwargs...)
+    return process_terms(bgc, Grazing; participant=:consumer, quantity=:gain, kwargs...)
+end
+function diagnostic_terms(::Nothing, bgc, ::Type{HeterotrophicProduction}; kwargs...)
+    return process_terms(
+        bgc,
+        Consumption;
+        participant=:consumer,
+        quantity=:gain,
+        filter=(kind, factors) -> !(kind <: Grazing),
+        kwargs...,
+    )
+end
+function diagnostic_terms(::Nothing, bgc, ::Type{GrowthRelease}; kwargs...)
+    return process_terms(bgc, Growth; participant=:plankton, quantity=:release, kwargs...)
+end
+function diagnostic_terms(::Nothing, bgc, ::Type{Biosynthesis}; kwargs...)
+    growth = process_terms(bgc, Growth; participant=:plankton, quantity=:gain, kwargs...)
+    consumption = process_terms(
+        bgc, Consumption; participant=:consumer, quantity=:gain, kwargs...
+    )
+    labels = union(keys(growth), keys(consumption))
+    return (;
+        (
+            label => (get(growth, label, ())..., get(consumption, label, ())...) for
+            label in labels
+        )...
+    )
 end
 
 function _specific_rate(rate, role, process)
@@ -85,82 +207,26 @@ function _specific_rate(rate, participants, denominator, process)
     return SpecificRate(only(roles), rate)
 end
 
-# Both scientific rates and raw process contributions lower to ordinary fluxes.
-function _routed_terms(fluxes, selector)
-    isempty(fluxes) &&
-        throw(ArgumentError("No $selector diagnostics match the selected tracers."))
-    return group_fluxes(Tuple(fluxes))
-end
-
-function _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
-    selected = _resolve_tracers(bgc, tracer)
-    mappings = bgc.metadata.production_processes
-    if selector in (Photosynthesis, Respiration) && !hasproperty(mappings, nameof(selector))
-        throw(
-            ArgumentError(
-                "Declare a $selector production mapping before selecting this diagnostic."
-            ),
-        )
-    end
-    if selector === NPP &&
-        !hasproperty(mappings, :NPP) &&
-        (hasproperty(mappings, :Photosynthesis) || hasproperty(mappings, :Respiration))
-        throw(
-            ArgumentError(
-                "Declare an NPP mapping for explicit photosynthesis or respiration."
-            ),
-        )
-    end
-    fluxes = Pair[]
-    for entry in _process_rates(bgc), spec in entry.rates
-        row = _standard_terms(entry, spec, selector, mappings)
-        isnothing(row) && continue
-        target, role, weights = row
-        _matches(target, selected) || continue
-        rate = spec.rate
-        if !isnothing(normalize_by) && normalize_by !== target
-            rate = _specific_rate(rate, spec.participants, normalize_by, entry.name)
-        elseif specific || !isnothing(normalize_by)
-            rate = _specific_rate(rate, role, entry.name)
-        end
-        append!(fluxes, (target => FluxTerm(rate, weight) for weight in weights))
-    end
-    return _routed_terms(fluxes, selector)
-end
-
 struct ZeroDiagnostic end
 @inline (::ZeroDiagnostic)(bgc, args) = zero(first(args))
 
 function _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
-    selected = _resolve_tracers(bgc, tracer)
     process = selector === Tendency ? nothing : selector
-    entries = _process_rates(bgc)
-    process isa Symbol &&
-        !any(entry -> _process_matches(entry, process), entries) &&
-        throw(ArgumentError("Unknown process :$process."))
-    fluxes = Pair[]
-    for entry in entries
-        _process_matches(entry, process) || continue
-        for spec in entry.rates, (target, weight) in spec.routes
-            _matches(target, selected) || continue
-            rate = spec.rate
-            if specific || !isnothing(normalize_by)
-                denominator = isnothing(normalize_by) ? target : normalize_by
-                rate = _specific_rate(rate, spec.participants, denominator, entry.name)
-            end
-            push!(fluxes, target => FluxTerm(rate, weight))
-        end
-    end
+    grouped = process_terms(bgc, process; tracer, specific, normalize_by)
     if selector === Tendency
+        selected = _resolve_tracers(bgc, tracer)
         targets = filter(
             name -> _matches(name, selected), required_biogeochemical_tracers(bgc)
         )
         isempty(targets) &&
             throw(ArgumentError("No Tendency diagnostics match the selected tracers."))
-        grouped = group_fluxes(Tuple(fluxes); target_order=targets)
-        return map(terms -> isempty(terms) ? (ZeroDiagnostic(),) : terms, grouped)
+        return NamedTuple{targets}(
+            Tuple(get(grouped, name, (ZeroDiagnostic(),)) for name in targets)
+        )
     end
-    return _routed_terms(fluxes, selector)
+    isempty(grouped) &&
+        throw(ArgumentError("No $selector diagnostics match the selected tracers."))
+    return grouped
 end
 
 # Factor diagnostics evaluate the same compiled FactorOps, including individual
@@ -221,20 +287,12 @@ function _factor_evaluator(bgc, selector, tracer, specific)
     return NamedTuple{Tuple(labels)}(Tuple(terms))
 end
 
-function _select_diagnostics(bgc, selector, tracer, specific, normalize_by)
+function _validate_normalization(bgc, specific, normalize_by)
     specific &&
         !isnothing(normalize_by) &&
         throw(ArgumentError("Choose either specific=true or normalize_by."))
     if !isnothing(normalize_by) && !(normalize_by in required_biogeochemical_tracers(bgc))
         throw(ArgumentError("normalize_by must name a realized tracer."))
     end
-    if selector isa Type && selector <: ScientificDiagnostic && selector !== Tendency
-        return _standard_evaluator(bgc, selector, tracer, specific, normalize_by)
-    elseif selector in
-        (Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse)
-        return _factor_evaluator(
-            bgc, selector, tracer, specific || !isnothing(normalize_by)
-        )
-    end
-    return _raw_evaluator(bgc, selector, tracer, specific, normalize_by)
+    return nothing
 end

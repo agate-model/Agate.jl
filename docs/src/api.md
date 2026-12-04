@@ -179,6 +179,7 @@ See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usag
 Agate.Diagnostics.biogeochemical_diagnostics
 Agate.Diagnostics.biogeochemical_fields
 Agate.Diagnostics.diagnostic_terms
+Agate.Diagnostics.process_terms
 ```
 
 ### Construction-trait sensitivity
@@ -290,7 +291,6 @@ Agate.ModelFamilies.AbstractModelFamily
 Agate.Parameters.parameter_definitions
 Agate.ModelFamilies.default_components
 Agate.ModelFamilies.default_processes
-Agate.ModelFamilies.production_processes
 ```
 
 ## OceanBioME NPD integration
