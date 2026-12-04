@@ -47,6 +47,33 @@ relabel the opaque term tuples returned by existing selections. Custom methods
 implement or reject the `tracer`, `specific` and `normalize_by` options explicitly.
 The resulting outputs share the local, SciML and field evaluation paths.
 
+For example, define total production across selected phytoplankton classes:
+
+```julia
+using Onyx
+using Agate.Diagnostics: NPP, biogeochemical_diagnostics
+import Agate.Diagnostics: diagnostic_terms
+
+struct TotalNPP end
+
+function diagnostic_terms(
+    bgc, ::Type{TotalNPP}; tracer=nothing, specific=false, normalize_by=nothing
+)
+    !specific && isnothing(normalize_by) ||
+        throw(ArgumentError("TotalNPP sums absolute production rates."))
+    outputs = diagnostic_terms(bgc, NPP; tracer)
+    return (; total=Tuple(Iterators.flatten(values(outputs))))
+end
+
+bgc = Onyx.construct()
+rates = biogeochemical_diagnostics(bgc, TotalNPP; tracer=:P)
+```
+
+`keys(rates)` is `(:TotalNPP_total,)`.
+Sum only compatible inventory units. For individual interactions, select terms from
+[`realized_rates`](@ref Agate.Introspection.realized_rates), choosing the intended
+inventory explicitly in quota models.
+
 Advanced numerical terms follow `term(bgc, positional_inputs)`, with access to current
 `bgc.parameters`; spatial kernels supply no host metadata. Such terms must support
 their intended CPU, GPU and AD paths. Inputs contain the required tracer values
@@ -70,12 +97,33 @@ of selectors requests separate named quantities, with the same names as
 Call `rates(bgc, state; auxiliary, t)` with the original model (or its current
 parameterization), complete tracer state and forcing. An `NPDPlankton` adapter
 uses its underlying runtime's full tracer and auxiliary layout, including virtual
-exchange pools. Prepare a new evaluator after reconstructing a model.
-Use `diagnostics=rates` in
-`ode_problem` to integrate these rates as cumulative diagnostic variables.
+exchange pools and auxiliary dependencies. Live fields resolve these inputs
+automatically. Prepare a new evaluator after reconstructing a model.
+Use `diagnostics=rates` in [`ode_problem`](@ref Agate.Runtime.ode_problem)
+to integrate these rates as cumulative diagnostic variables.
 
-`tracer` selects realized tracers or groups by symbol, tuple or vector. Raw processes
-return signed tracer contributions; `Tendency` includes every selected tracer in
+To sample instantaneous rates during a prognostic-only SciML solve, use
+`SavingCallback` from DiffEqCallbacks.jl, for example:
+
+```julia
+using DiffEqCallbacks: SavedValues, SavingCallback
+
+initial_rates = rates(bgc, u0; auxiliary, t=first(tspan))
+saved = SavedValues(typeof(first(tspan)), typeof(initial_rates))
+sample(u, t, integrator) = rates(bgc, u; auxiliary, t)
+callback = SavingCallback(sample, saved; saveat=times)
+```
+
+Pass `callback` to `solve`. Here `u0`, `tspan` and `auxiliary` are the initial
+tracer state, time span and forcing, and `times` contains the desired sampling times.
+When using active parameters, replace `bgc` in the sampling function with
+`Agate.Runtime.parameterized(bgc, integrator.p; active_parameters)` so that the
+callback reads the current parameter values. For a diagnostic-augmented ODE,
+pass only the tracer part of `u` to the evaluator.
+
+`tracer` selects realized tracers or groups by symbol, tuple or vector. Exact
+tracer names take precedence; select explicit tracer names for ambiguous groups.
+Raw processes return signed tracer contributions; `Tendency` includes every selected tracer in
 runtime order, including zeros. Standard rates are grouped by reference biomass.
 `specific=true` selects analytical rates per unit of the output tracer;
 `normalize_by` instead specifies a realized denominator tracer; the options are

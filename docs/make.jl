@@ -45,7 +45,7 @@ examples = [
     "Allometric parameters" => "allometric_relationships",
     "Exporting a model definition" => "export_model_recipe",
     "Running a box model with SciML" => "sciml_box_model",
-    "Process diagnostics" => "process_diagnostics",
+    "Recording diagnostics with OceanBioME" => "process_diagnostics",
     "FrankenLOBSTER with OceanBioME" => "frankenlobster",
 ]
 

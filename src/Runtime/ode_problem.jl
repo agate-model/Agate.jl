@@ -1,14 +1,23 @@
 using SciMLBase: ODEProblem
 
-"""Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
+"""
+    ode_problem(bgc, u0, tspan; p=nothing, active_parameters=nothing,
+                auxiliary=(;), coordinates=(0, 0, 0), diagnostics=())
 
-Active parameter vectors must use one-based indexing, including when remaking the problem.
-Select `diagnostics` (default `()`) using diagnostic types or a prepared evaluator
-from `Agate.Diagnostics.biogeochemical_diagnostics`. When enabled, cumulative
-integrals of the selected rates are appended to the tracer state, in diagnostic key
-order, starting at zero. `u0` contains the original tracer values only when calling
-`ode_problem`. For `remake(prob; u0=...)`, provide the full augmented state (including
-cumulative diagnostics), or reconstruct the problem to reset the integrals.
+Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
+`u0` contains the initial concentrations in runtime tracer order. `auxiliary`
+provides constant or time-dependent forcing. Active parameter vectors must use
+one-based indexing, including when remaking the problem.
+
+Pass diagnostic selectors or a prepared [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
+evaluator as `diagnostics`. Cumulative integrals of the selected rates are appended
+in diagnostic key order, start at zero and participate in solver error control.
+This supports differentiable integral objectives. The default `diagnostics=()`
+retains the prognostic-only ODE. Use the underlying Agate runtime for NPD coupling.
+For `remake(prob; u0=...)`, provide the full augmented state; construct a new
+problem to reset the integrals.
+
+See [Running a box model with SciML](@ref sciml_box_model_example) for a complete example.
 """
 function ode_problem(
     bgc,

@@ -1,4 +1,4 @@
-# # [Biogeochemical diagnostics](@id process_diagnostics_example)
+# # [Recording diagnostics with OceanBioME](@id process_diagnostics_example)
 
 # We use Onyx and an OceanBioME box model to examine the development of a
 # plankton community and the rates that drive it.
@@ -13,7 +13,7 @@ using Oceananigans.Fields: ConstantField
 using Oceananigans.Units: day, minutes
 using CairoMakie
 
-# ## Simulate the ecosystem
+# ## Set up the model
 
 grid = BoxModelGrid()
 bgc = Onyx.construct(; grid)
@@ -21,6 +21,12 @@ light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(10
 model = BoxModel(; grid, biogeochemistry=Biogeochemistry(bgc; light_attenuation))
 initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
 set!(model; initial_conditions...)
+
+# ## Record diagnostic rates
+
+# Select production and losses for each phytoplankton class. These computed
+# fields are evaluated from the current model state when the output writer runs.
+# Record them alongside the tracer concentrations every six hours.
 
 outputs = biogeochemical_fields(model, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
 filename = "process_diagnostics.jld2"
@@ -35,7 +41,7 @@ simulation.output_writers[:fields] = JLD2Writer(
 run!(simulation)
 nothing #hide
 
-# ## Diagnose production and losses
+# ## Plot the results
 
 # Read the tracer concentrations and diagnostic rates written during integration.
 tracers = tracer_names(bgc)

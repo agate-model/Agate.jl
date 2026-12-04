@@ -7,9 +7,13 @@ struct CompileContext{
     plan::Plan
 end
 
-"""Lower one canonical process to a tuple of `RateSpec` records.
+"""
+    process_rates(named::CanonicalProcess, context::CompileContext)
 
-Custom process implementations may extend this hook through `CanonicalProcess{Process}` for a concrete process type.
+Lower one canonical process to a tuple of [`RateSpec`](@ref Agate.Compilation.RateSpec)
+records, one per realized biological rate. Custom processes may extend this hook
+through `CanonicalProcess{Process}` for their concrete process type. Use
+`process_parameter_operands` to obtain process-owned parameter operands.
 """
 function process_rates(named::CanonicalProcess, context::CompileContext)
     return throw(
@@ -19,7 +23,16 @@ function process_rates(named::CanonicalProcess, context::CompileContext)
     )
 end
 
-"""One realized biological rate, its participant identities and ordered `target => weight` routes."""
+"""
+    RateSpec(rate, participants, routes)
+
+One realized biological rate and its tracer contributions. `participants` is a
+named tuple of realized tracer identities (or `(;)` if there are no named roles).
+`routes` is an ordered tuple of `target => weight` pairs, with concrete tracer
+symbols and compiled signed weights. For example, a grazing event groups its
+prey withdrawal, consumer assimilation and product release in one record.
+Repeated targets and independent rate records retain separate contributions.
+"""
 struct RateSpec{Rate,Participants<:NamedTuple,Routes<:Tuple}
     rate::Rate
     participants::Participants

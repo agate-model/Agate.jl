@@ -163,6 +163,14 @@ Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
 ```
 
+### Box model simulations
+
+See [Running a box model with SciML](@ref sciml_box_model_example) for a complete workflow.
+
+```@docs
+Agate.Runtime.ode_problem
+```
+
 ### Biogeochemical diagnostics
 
 See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usage, scientific definitions and output conventions.
@@ -227,21 +235,13 @@ Agate.Construction.realize_trait_parameters
 
 ### Custom process and factor extension
 
-Custom process implementations attach setup-validated semantic facts with
-`Processes.process_facts` and lower a `CanonicalProcess` with
-`Compilation.process_rates` using the shared `CompileContext`. Parameterized custom processes
-obtain process-owned operands through `Compilation.process_parameter_operands`. Custom factors
-declare ordered inputs with `Processes.factor_inputs`, optional child factors and parameter slots,
-and evaluate that semantic operand order through `Processes.factor_value`;
-`Processes.factor_applicable` may restrict which processes accept the factor. Extension hooks are
-called through their fully-qualified module names. Return a tuple of
-`RateSpec(rate, participants, routes)` records, one per realized biological rate. `participants`
-is a named tuple of realized tracer identities (or `(;)` for no named roles), and `routes`
-is an ordered tuple of `target => weight` pairs. Repeated targets and independent rate
-records retain separate contributions.
-
-Extend `specific_rate_roles` and `process_specific_rate` for custom analytic rates implemented
-through `RateOp`.
+Extend [`process_facts`](@ref Agate.Processes.process_facts) and
+[`process_rates`](@ref Agate.Compilation.process_rates) to define a custom process.
+Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
+Parameterized processes use `process_parameter_operands` to resolve their operands.
+Custom factors declare their inputs and evaluate them with `factor_value`.
+The following docstrings describe the extension contracts, including analytical
+specific rates for custom formulations.
 
 ```@docs
 Agate.Processes.CanonicalProcess

@@ -71,29 +71,10 @@ those named structures.
 
 ## Biogeochemical diagnostic evaluation
 
-Each realized rate retains its participant identities and ordered routes to affected tracers.
-The compiler projects these records into static flux terms grouped by tracer. Diagnostic
-selection uses the same records and term grouping directly;
-the same selected rate expressions drive SciML callbacks and optional cumulative
-ODE states, as well as OceanBioME/Oceananigans live computed fields. Each framework
-controls evaluation and output scheduling.
-
-Model providers with separately represented fixation and respiration can specialize
-`Agate.ModelFamilies.production_processes(family)` to identify the gross reference-biomass
-rates used in NPP, photosynthesis and respiration. For example:
-
-```julia
-(
-    NPP=(fixation=1, respiration=-1),
-    Photosynthesis=(fixation=1,),
-    Respiration=(respiration=1,),
-)
-```
-
-Each named process must identify a `:plankton` participant and use its reference biomass
-units. The provider establishes the scientific correspondence and Agate combines the
-compiled terms using the declared signs. See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide)
-for interpretation and usage.
+Diagnostics select and combine the compiled biological rates used in the prognostic
+model. SciML and Oceananigans control integration, sampling and output. Contributors
+can define new quantities by extending [`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms).
+See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for examples.
 
 ## Custom process extension boundary
 
