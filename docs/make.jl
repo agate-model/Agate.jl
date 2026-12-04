@@ -44,6 +44,8 @@ examples = [
     "Comparing phytoplankton light strategies" => "named_pfts",
     "Allometric parameters" => "allometric_relationships",
     "Exporting a model definition" => "export_model_recipe",
+    "Running a box model with SciML" => "sciml_box_model",
+    "Recording diagnostics with OceanBioME" => "process_diagnostics",
     "FrankenLOBSTER with OceanBioME" => "frankenlobster",
 ]
 
@@ -124,6 +126,7 @@ makedocs(;
         "Models" => model_pages,
         "Defining new models" => defining_models_pages,
         "Library" => "library.md",
+        "Biogeochemical diagnostics" => "biogeochemical_diagnostics.md",
         "Differentiable modelling" => differentiable_modelling_pages,
         "Contributor guide" => contributor_pages,
         "API reference" => "api.md",

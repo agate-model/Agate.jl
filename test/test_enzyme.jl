@@ -1,4 +1,5 @@
 using Agate
+using Agate.Diagnostics: biogeochemical_diagnostics, NPP
 using Enzyme
 using Test
 using ADTypes: AutoEnzyme
@@ -8,6 +9,36 @@ using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
+
+using .DiagnosticMetrics
+
+@testset "Enzyme downstream diagnostic gradients" begin
+    bgc = metric_model()
+    names = Agate.Introspection.tracer_names(bgc)
+    state = metric_state()
+    u = [state[name] for name in names]
+    index = findfirst(==(:P_1_carbon), names)
+    function reverse_gradient(objective, inputs)
+        gradient = zero(inputs)
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Reverse),
+            Enzyme.Const(objective),
+            Enzyme.Active,
+            Enzyme.Duplicated(copy(inputs), gradient),
+        )
+        return gradient
+    end
+    size_rates = biogeochemical_diagnostics(bgc, MeanSize)
+    size_objective = values -> only(size_rates(bgc, values, ()))
+    @test reverse_gradient(size_objective, u)[index] ≈ sqrt(32.0) * 3(log(2) - log(8)) / 16
+    rates = biogeochemical_diagnostics(bgc, FRatio)
+    active = Agate.Runtime.active_parameters(bgc; maximum_no3=(:P_1,))
+    objective =
+        p -> only(
+            rates(Agate.Runtime.parameterized(bgc, p; active_parameters=active), u, ())
+        )
+    @test only(reverse_gradient(objective, [0.2])) ≈ 5 / 18
+end
 
 @testset "Enzyme parameterized tendency gradients" begin
     mu0 = 0.7 / day
@@ -81,54 +112,65 @@ end
     )
     p0 = copy(active.values)
     tspan = (0.0, 3day)
-    problem = Agate.Runtime.ode_problem(
-        bgc,
-        runtime_npz_u0(),
-        tspan;
-        p=p0,
-        active_parameters=active,
-        auxiliary=(; PAR=100.0),
-    )
+    u0 = runtime_npz_u0()
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
     p1_index = findfirst(==(:P_1), Agate.Introspection.tracer_names(bgc))
     sensealg = SciMLSensitivity.GaussAdjoint(; autojacvec=SciMLSensitivity.EnzymeVJP())
 
-    function endpoint(p; sensealg=nothing)
-        prob = remake(problem; p)
-        kwargs = (;
-            abstol=1e-10,
-            reltol=1e-10,
-            saveat=tspan[end],
-            save_start=false,
-            save_end=true,
-            save_everystep=false,
+    # Reuse the existing sensitivity harness for both ordinary and integrated
+    # diagnostic objectives, with the same active parameters and tolerances.
+    for (diagnostics, output_index) in (((), p1_index), (rates, length(u0) + 1))
+        problem = Agate.Runtime.ode_problem(
+            bgc,
+            u0,
+            tspan;
+            p=p0,
+            active_parameters=active,
+            auxiliary=(; PAR=100.0),
+            diagnostics,
         )
-        if isnothing(sensealg)
-            sol = solve(prob, Tsit5(); kwargs...)
-            @assert successful_retcode(sol) "ODE solve failed: $(sol.retcode)"
-            @assert last(sol.t) == tspan[end] "ODE did not reach the requested endpoint"
-        else
-            sol = solve(prob, Tsit5(); kwargs..., sensealg)
+        @test length(problem.u0) == length(u0) + length(diagnostics)
+        @test problem.u0[1:length(u0)] == u0
+        @test all(iszero, problem.u0[(length(u0) + 1):end])
+
+        function endpoint(p; sensealg=nothing)
+            prob = remake(problem; p)
+            kwargs = (;
+                abstol=1e-10,
+                reltol=1e-10,
+                saveat=tspan[end],
+                save_start=false,
+                save_end=true,
+                save_everystep=false,
+            )
+            if isnothing(sensealg)
+                sol = solve(prob, Tsit5(); kwargs...)
+                @assert successful_retcode(sol) "ODE solve failed: $(sol.retcode)"
+                @assert last(sol.t) == tspan[end] "ODE did not reach the requested endpoint"
+            else
+                sol = solve(prob, Tsit5(); kwargs..., sensealg)
+            end
+            return Array(sol)[output_index, end]
         end
-        return Array(sol)[p1_index, end]
-    end
 
-    gradient = DifferentiationInterface.gradient(
-        p -> endpoint(p; sensealg),
-        AutoEnzyme(;
-            mode=Enzyme.set_runtime_activity(Enzyme.Reverse),
-            function_annotation=Enzyme.Const,
-        ),
-        copy(p0),
-    )
-    fd = map(eachindex(p0)) do i
-        delta = max(abs(p0[i]), 1e-5) * 1e-3
-        p_plus, p_minus = copy(p0), copy(p0)
-        p_plus[i] += delta
-        p_minus[i] -= delta
-        return (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
-    end
+        gradient = DifferentiationInterface.gradient(
+            p -> endpoint(p; sensealg),
+            AutoEnzyme(;
+                mode=Enzyme.set_runtime_activity(Enzyme.Reverse),
+                function_annotation=Enzyme.Const,
+            ),
+            copy(p0),
+        )
+        fd = map(eachindex(p0)) do i
+            delta = max(abs(p0[i]), 1e-5) * 1e-3
+            p_plus, p_minus = copy(p0), copy(p0)
+            p_plus[i] += delta
+            p_minus[i] -= delta
+            return (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
+        end
 
-    @test length(gradient) == length(p0) && all(isfinite, gradient)
-    @test !iszero(first(fd))
-    @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
+        @test length(gradient) == length(p0) && all(isfinite, gradient)
+        @test !iszero(first(fd))
+        @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
+    end
 end

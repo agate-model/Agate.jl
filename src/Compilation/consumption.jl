@@ -70,17 +70,16 @@ function _consumption_rate(
     return RateOp(formulation, operands; factors=rate_factors)
 end
 
-function _append_unassimilated_products!(
-    fluxes, named, context, rate, assimilation, element; ratio=()
+function _append_unassimilated_routes!(
+    routes, named, context, assimilation, element; ratio=()
 )
     isnothing(named.semantic_facts.product_targets) && return nothing
     append!(
-        fluxes,
-        _product_fluxes_for_element(
+        routes,
+        _product_routes_for_element(
             named,
             named.semantic_facts.product_targets,
             context,
-            rate,
             element;
             suffix=(ComplementOp((assimilation,)), ratio...),
         ),
@@ -88,8 +87,8 @@ function _append_unassimilated_products!(
     return nothing
 end
 
-function _living_consumption_fluxes!(
-    fluxes,
+function _living_consumption_rates!(
+    rates,
     named::CanonicalProcess,
     context::CompileContext,
     consumer,
@@ -122,7 +121,7 @@ function _living_consumption_fluxes!(
             axis_positions,
             shared_operands,
         )
-        push!(fluxes, FluxSpec(resource_tracer, rate, Weight{-1}()))
+        routes = Pair[resource_tracer => Weight{-1}()]
 
         for (element, source) in pairs(source_materials)
             source.state === state_ref.state || continue
@@ -136,21 +135,22 @@ function _living_consumption_fluxes!(
                 consumer_tracer = state_tracer(
                     layout, consumer_inventory, consumer.component_index
                 )
-                push!(
-                    fluxes,
-                    FluxSpec(consumer_tracer, rate, Weight{1}((assimilation, ratio...))),
-                )
+                push!(routes, consumer_tracer => Weight{1}((assimilation, ratio...)))
             end
-            _append_unassimilated_products!(
-                fluxes, named, context, rate, assimilation, element; ratio
+            _append_unassimilated_routes!(
+                routes, named, context, assimilation, element; ratio
             )
         end
+        participants = (;
+            consumer=consumer.tracer, resource=resource.tracer, inventory=resource_tracer
+        )
+        push!(rates, RateSpec(rate, participants, Tuple(routes)))
     end
     return nothing
 end
 
-function _heterotrophic_consumption_fluxes!(
-    fluxes,
+function _heterotrophic_consumption_rates!(
+    rates,
     named::CanonicalProcess,
     context::CompileContext,
     consumer,
@@ -178,14 +178,16 @@ function _heterotrophic_consumption_fluxes!(
         consumer_element_states, named.semantic_facts.reference_element
     )
     consumer_tracer = state_tracer(layout, consumer_inventory, consumer.component_index)
-    push!(
-        fluxes,
-        FluxSpec(resource.tracer, rate, Weight{-1}()),
-        FluxSpec(consumer_tracer, rate, Weight{1}((assimilation,))),
+    routes = Pair[
+        resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
+    ]
+    _append_unassimilated_routes!(
+        routes, named, context, assimilation, named.semantic_facts.reference_element
     )
-    _append_unassimilated_products!(
-        fluxes, named, context, rate, assimilation, named.semantic_facts.reference_element
+    participants = (;
+        consumer=consumer.tracer, resource=resource.tracer, inventory=resource.tracer
     )
+    push!(rates, RateSpec(rate, participants, Tuple(routes)))
     return nothing
 end
 
@@ -242,11 +244,11 @@ function _shared_consumption_operands(
     return (total_substrate_availability,)
 end
 
-_consumption_flux_appender(::PreferentialGrazing) = _living_consumption_fluxes!
-_consumption_flux_appender(::LinearGrazing) = _living_consumption_fluxes!
-_consumption_flux_appender(::HeterotrophicConsumption) = _heterotrophic_consumption_fluxes!
+_consumption_rate_appender(::PreferentialGrazing) = _living_consumption_rates!
+_consumption_rate_appender(::LinearGrazing) = _living_consumption_rates!
+_consumption_rate_appender(::HeterotrophicConsumption) = _heterotrophic_consumption_rates!
 
-function process_fluxes(
+function process_rates(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Consumption}
     layout = context.layout
@@ -254,8 +256,8 @@ function process_fluxes(
     consumers = _realize_participants(named.semantic_facts.consumer_states, layout)
     resources = _realize_participants(named.semantic_facts.resources, layout)
     slots = named.binding_refs.process
-    append_fluxes! = _consumption_flux_appender(formulation)
-    fluxes = Any[]
+    append_rates! = _consumption_rate_appender(formulation)
+    rates = RateSpec[]
 
     for consumer in consumers
         shared_operands = _shared_consumption_operands(
@@ -263,8 +265,8 @@ function process_fluxes(
         )
         for resource in resources
             axis_positions = (consumer=consumer.position, resource=resource.position)
-            append_fluxes!(
-                fluxes,
+            append_rates!(
+                rates,
                 named,
                 context,
                 consumer,
@@ -276,5 +278,5 @@ function process_fluxes(
         end
     end
 
-    return Tuple(fluxes)
+    return Tuple(rates)
 end

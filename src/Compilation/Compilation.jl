@@ -17,6 +17,7 @@ using ..Processes:
     Smith,
     Geider,
     QuotaResponse,
+    NutrientLimitation,
     Consumption,
     Mortality,
     Remineralization,

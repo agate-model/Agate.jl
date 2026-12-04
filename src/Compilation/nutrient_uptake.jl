@@ -1,4 +1,4 @@
-function process_fluxes(
+function process_rates(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:NutrientUptake}
     process = named.process
@@ -8,7 +8,7 @@ function process_fluxes(
     reference_tracers = state_tracers(layout, semantic_facts.reference)
     resource = _scalar_component_target(layout, semantic_facts.resource)
     slots = named.binding_refs.process
-    fluxes = Any[]
+    rates = RateSpec[]
 
     for participant in participants
         axis_positions = (plankton=participant.position,)
@@ -23,11 +23,13 @@ function process_fluxes(
             parameter_operand(slots.hill, context, axis_positions),
         )
         rate = RateOp(formulation(process), operands)
-        push!(
-            fluxes,
-            FluxSpec(resource, rate, Weight{-1}()),
-            FluxSpec(participant.tracer, rate, Weight{1}()),
+        roles = (;
+            plankton=reference_tracers[participant.component_index],
+            resource,
+            inventory=participant.tracer,
         )
+        routes = (resource => Weight{-1}(), participant.tracer => Weight{1}())
+        push!(rates, RateSpec(rate, roles, routes))
     end
-    return Tuple(fluxes)
+    return Tuple(rates)
 end

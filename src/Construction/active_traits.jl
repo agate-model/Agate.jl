@@ -201,6 +201,7 @@ function active_traits(
     trait_selection::NamedTuple,
     plankton_pfts=nothing,
     parameter_overrides::NamedTuple=(;),
+    diagnostic_provider=nothing,
     sinking_tracers=nothing,
     open_bottom::Bool=true,
     grid=nothing,
@@ -212,6 +213,7 @@ function active_traits(
         definition;
         plankton_pfts,
         parameter_overrides,
+        diagnostic_provider,
         sinking_tracers,
         open_bottom,
         grid,

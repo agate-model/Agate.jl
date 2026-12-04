@@ -112,7 +112,7 @@ function _validate_factor_for_process(
 )
     factor_applicable(process, factor) || throw(
         ArgumentError(
-            "process :$id factor path $path $(typeof(factor)) is not applicable to $(typeof(process))",
+            "process :$id factor path $path $(nameof(typeof(factor))) is not applicable to $(nameof(typeof(process)))",
         ),
     )
     subfactors = _resolve_factor_subfactors(factor)

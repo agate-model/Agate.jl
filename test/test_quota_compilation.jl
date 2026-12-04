@@ -1,6 +1,7 @@
 using ForwardDiff
 
 using Agate.Construction: construct
+using Agate.Diagnostics: NutrientLimitation, QuotaResponse
 using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
 
 @testset "State-aware quota compilation" begin
@@ -50,26 +51,67 @@ using Agate.Library.Nutrients: monod_limitation, quota_uptake_regulation
             0
     end
 
-    function expected_growth(nitrogen, phosphorus)
-        light = Agate.Processes.factor_value(Agate.Processes.Smith(), 100.0, 0.5, 0.05)
-        droop = Agate.Processes.NormalizedDroop()
+    light = Agate.Processes.factor_value(Agate.Processes.Smith(), 100.0, 0.5, 0.05)
+    droop = Agate.Processes.NormalizedDroop()
+    for (nitrogen, phosphorus) in ((0.075, 0.019), (0.19, 0.008))
+        input = quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=phosphorus)
         quotas = (
             Agate.Processes.factor_value(droop, nitrogen, 1.0, 0.05, 0.2),
             Agate.Processes.factor_value(droop, phosphorus, 1.0, 0.005, 0.02),
         )
-        return 0.5 * light * Agate.Processes.factor_value(Agate.Processes.Liebig(), quotas)
-    end
-    for (nitrogen, phosphorus) in ((0.075, 0.019), (0.19, 0.008))
-        actual = model_tendencies(
-            bgc, quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=phosphorus)
-        ).P_1_carbon
-        @test isapprox(actual, expected_growth(nitrogen, phosphorus))
+        limitation = Agate.Processes.factor_value(Agate.Processes.Liebig(), quotas)
+        @test model_tendencies(bgc, input).P_1_carbon ≈ 0.5 * light * limitation
+        factors = diagnostic_at(
+            bgc,
+            input[5:(end - 1)],
+            (NutrientLimitation, QuotaResponse);
+            tracer=:P_1_carbon,
+            auxiliary=(PAR=input[end],),
+        )
+        @test factors.NutrientLimitation_growth_P_1_carbon_nutrients ≈ limitation
+        @test factors.QuotaResponse_growth_P_1_carbon_nutrients_nitrogen ≈ quotas[1]
+        @test factors.QuotaResponse_growth_P_1_carbon_nutrients_phosphorus ≈ quotas[2]
     end
 
     zero_biomass = model_tendencies(
         bgc, quota_runtime_args(; P_1_carbon=0.0, P_1_nitrogen=0.1, P_1_phosphorus=0.01)
     )
     @test all(isfinite, values(zero_biomass)) && all(iszero, values(zero_biomass))
+    @test only(
+        diagnostic_at(
+            bgc,
+            args[5:(end - 1)],
+            :nitrogen_uptake;
+            tracer=:P_1_nitrogen,
+            auxiliary=(PAR=args[end],),
+        ),
+    ) ≈ tendency.P_1_nitrogen
+    # Nitrogen uptake per carbon, including the absent-biomass convention.
+    selection = (tracer=:P_1_nitrogen, normalize_by=:P_1_carbon, auxiliary=(PAR=args[end],))
+    for (carbon, expected) in ((2.0, (0.1 / 1.2) * (1 - (1 / 3)^2)), (0.0, 0.0))
+        input = quota_runtime_args(; P_1_carbon=carbon, P_1_nitrogen=0.2)
+        uptake = diagnostic_at(
+            bgc, input[5:(end - 1)], Agate.Processes.NutrientUptake; selection...
+        )
+        @test only(uptake) ≈ expected
+        @test model_tendencies(bgc, input).P_1_nitrogen ≈ expected * carbon
+    end
+    @test_throws ArgumentError diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_1_nitrogen,
+        specific=true,
+        auxiliary=(PAR=args[end],),
+    )
+    @test_throws ArgumentError diagnostic_at(
+        bgc,
+        args[5:(end - 1)],
+        :nitrogen_uptake;
+        tracer=:P_2_nitrogen,
+        normalize_by=:P_1_carbon,
+        auxiliary=(PAR=args[end],),
+    )
     carbon_growth(nitrogen) = bgc(
         Val(:P_1_carbon),
         quota_runtime_args(; P_1_nitrogen=nitrogen, P_1_phosphorus=0.018)...,

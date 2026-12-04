@@ -1,15 +1,21 @@
 # Standalone test used by Buildkite. Also included by test/runtests.jl when
 # AGATE_TEST_CUDA=1 to keep the full-suite opt-in available.
 using Agate
+using Agate.Diagnostics: biogeochemical_fields, biogeochemical_diagnostics, NPP, GrazingLoss
 using CUDA
 using Test
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
-using Oceananigans: RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!
+using Oceananigans:
+    RectilinearGrid, NonhydrostaticModel, Clock, Center, set!, time_step!, compute!
 using Oceananigans.Architectures: GPU, array_type
 using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
 using Oceananigans.Fields: FunctionField, ZeroField, interior
 using Oceananigans.Grids: Periodic, Bounded
+
+isdefined(@__MODULE__, :DiagnosticMetrics) ||
+    include(joinpath(@__DIR__, "..", "diagnostic_extension_helpers.jl"))
+using .DiagnosticMetrics
 
 @inline gpu_smoke_PAR(x, y, z, t) = 100.0f0 * exp(0.2f0 * z)
 
@@ -26,6 +32,15 @@ using Oceananigans.Grids: Periodic, Bounded
             y=(0.0f0, 2.0f0),
             z=(-4.0f0, 0.0f0),
         )
+
+        metrics = metric_model(; grid)
+        metric_box = NonhydrostaticModel(grid; biogeochemistry=Biogeochemistry(metrics))
+        set!(metric_box; metric_state(Float32)...)
+        for (selector, expected) in ((FRatio, 2.0f0 / 3), (MeanSize, sqrt(32.0f0)))
+            field = only(biogeochemical_fields(metric_box, selector))
+            compute!(field)
+            @test all(isapprox.(Array(interior(field)), expected; rtol=1.0f-5))
+        end
 
         # A small directly authored model exercises generic GPU compilation and NPD coupling.
         components = (
@@ -124,6 +139,7 @@ using Oceananigans.Grids: Periodic, Bounded
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
         )
+        @test !isempty(keys(biogeochemical_diagnostics(direct, Agate.Diagnostics.Tendency)))
         @test direct.parameters.maximum_growth_rate isa array_type(GPU())
         @test direct.parameters.palatability_matrix isa array_type(GPU())
         @test direct.parameters.assimilation_matrix isa array_type(GPU())
@@ -138,7 +154,21 @@ using Oceananigans.Grids: Periodic, Bounded
         light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
         bgc = Biogeochemistry(direct; light_attenuation)
         model = NonhydrostaticModel(grid; clock, biogeochemistry=bgc)
-        set!(model; NO₃=7.0f0, P_1=0.01f0, P_2=0.01f0, Z_1=0.05f0)
+        state = (NO₃=7.0f0, P_1=0.01f0, P_2=0.01f0, Z_1=0.05f0)
+        set!(model; state...)
+        reference = Agate.Construction.construct(definition; scalar_type=Float32)
+        for (selector, specific) in ((NPP, false), (GrazingLoss, true))
+            rates = biogeochemical_diagnostics(reference, selector; tracer=:P_1, specific)
+            field = only(biogeochemical_fields(model, selector; tracer=:P_1, specific))
+            compute!(field)
+            expected = map(-3.5f0:1.0f0:-0.5f0) do z
+                auxiliary = (PAR=gpu_smoke_PAR(0.0f0, 0.0f0, z, 0.0f0),)
+                return only(rates(reference, state; auxiliary))
+            end
+            @test all(
+                isapprox.(Array(interior(field)), reshape(expected, 1, 1, 4); rtol=1.0f-5)
+            )
+        end
         time_step!(model, 60.0f0)
         @test model.clock.iteration == 1
         @test all(isfinite, Array(interior(model.tracers.P_1)))
@@ -200,6 +230,9 @@ using Oceananigans.Grids: Periodic, Bounded
         npd_model = NonhydrostaticModel(grid; clock=npd_clock, biogeochemistry=npd_bgc)
         initial = (NO₃=2.0f0, NH₄=0.2f0, DOM=0.1f0, sPOM=0.1f0, bPOM=0.1f0, P_1=0.02f0)
         set!(npd_model; initial..., T=20.0f0)
+        production = only(biogeochemical_fields(npd_model, NPP; tracer=:P_1))
+        compute!(production)
+        production20 = Array(interior(production))
         time_step!(npd_model, 60.0f0)
         @test npd_model.clock.iteration == 1
         for tracer in (:P_1, :NO₃, :NH₄, :DOM, :sPOM, :bPOM, :T)
@@ -208,6 +241,8 @@ using Oceananigans.Grids: Periodic, Bounded
 
         P20 = Array(interior(npd_model.tracers.P_1))
         set!(npd_model; initial..., T=30.0f0)
+        compute!(production)
+        @test Array(interior(production)) ≈ 2.0f0 .* production20
         time_step!(npd_model, 60.0f0)
         P30 = Array(interior(npd_model.tracers.P_1))
         @test all(P30 .> P20)

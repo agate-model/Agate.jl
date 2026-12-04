@@ -7,11 +7,15 @@ struct CompileContext{
     plan::Plan
 end
 
-"""Lower one canonical process to generic fluxes.
-
-Custom process implementations may extend this hook through `CanonicalProcess{Process}` for a concrete process type.
 """
-function process_fluxes(named::CanonicalProcess, context::CompileContext)
+    process_rates(named::CanonicalProcess, context::CompileContext)
+
+Lower one canonical process to a tuple of [`RateSpec`](@ref Agate.Compilation.RateSpec)
+records, one per realized biological rate. Custom processes may extend this hook
+through `CanonicalProcess{Process}` for their concrete process type. Use
+`process_parameter_operands` to obtain process-owned parameter operands.
+"""
+function process_rates(named::CanonicalProcess, context::CompileContext)
     return throw(
         ArgumentError(
             "no compiler lowering is defined for process type $(typeof(named.process))"
@@ -19,14 +23,21 @@ function process_fluxes(named::CanonicalProcess, context::CompileContext)
     )
 end
 
-"""Setup-time description of one flux into one concrete tracer."""
-struct FluxSpec{Rate,FluxWeight}
-    target::Symbol
-    rate::Rate
-    weight::FluxWeight
-end
+"""
+    RateSpec(rate, participants, routes)
 
-@inline flux_target(flux::FluxSpec) = flux.target
+One realized biological rate and its tracer contributions. `participants` is a
+named tuple of realized tracer identities (or `(;)` if there are no named roles).
+`routes` is an ordered tuple of `target => weight` pairs, with concrete tracer
+symbols and compiled signed weights. For example, a grazing event groups its
+prey withdrawal, consumer assimilation and product release in one record.
+Repeated targets and independent rate records retain separate contributions.
+"""
+struct RateSpec{Rate,Participants<:NamedTuple,Routes<:Tuple}
+    rate::Rate
+    participants::Participants
+    routes::Routes
+end
 
 @inline _axis_position(entity::Symbol, component::Symbol, component_index::Int) =
     (; entity, component, component_index)
@@ -127,13 +138,13 @@ end
 function _target_order(fluxes::Tuple)
     targets = Symbol[]
     for flux in fluxes
-        target = flux_target(flux)
+        target = first(flux)
         target in targets || push!(targets, target)
     end
     return Tuple(targets)
 end
 
-"""Group a flat flux tuple by concrete target tracer."""
+"""Group targeted runtime flux terms (`target => FluxTerm`) by concrete tracer."""
 function group_fluxes(fluxes::Tuple; target_order=nothing)
     targets = isnothing(target_order) ? _target_order(fluxes) : Tuple(target_order)
     if !isnothing(target_order)
@@ -147,31 +158,40 @@ function group_fluxes(fluxes::Tuple; target_order=nothing)
     end
     grouped = ntuple(length(targets)) do i
         target = targets[i]
-        return Tuple(flux for flux in fluxes if flux_target(flux) === target)
+        return Tuple(last(flux) for flux in fluxes if first(flux) === target)
     end
     return NamedTuple{targets}(grouped)
 end
 
-"""Lower one target's grouped setup-time flux tuple to a concrete runtime equation."""
-function compile_tendency(fluxes::Tuple)
-    isempty(fluxes) && return StaticZeroEquation()
-    terms = map(flux -> FluxTerm(flux.rate, flux.weight), fluxes)
-    return StaticFluxEquation(terms)
+"""Wrap one tracer's compiled terms in a concrete runtime equation."""
+function compile_tendency(terms::Tuple)
+    return isempty(terms) ? StaticZeroEquation() : StaticFluxEquation(terms)
 end
 
 """Compile each grouped target flux tuple into a concrete tracer equation."""
 compile_tendencies(grouped::NamedTuple) = map(compile_tendency, grouped)
 
-"""Derive all generic process fluxes for a canonical model."""
-function model_fluxes(context::CompileContext)
-    fluxes = Any[]
-    for named in values(context.definition.processes)
-        append!(fluxes, process_fluxes(named, context))
+"""Retain the declared process name and type alongside its realized rates on the host."""
+function model_process_rates(context::CompileContext)
+    return NamedTuple[
+        (;
+            name=process_id(named),
+            process_type=typeof(named.process),
+            factor_definitions=factors(named),
+            rates=process_rates(named, context),
+        ) for named in values(context.definition.processes)
+    ]
+end
+
+function model_fluxes(processes::AbstractVector)
+    fluxes = Pair[]
+    for process in processes, spec in process.rates, (target, weight) in spec.routes
+        push!(fluxes, target => FluxTerm(spec.rate, weight))
     end
     return Tuple(fluxes)
 end
 
-"""Compile a canonical model into one static equation per requested concrete tracer."""
-function compile_model_tendencies(context::CompileContext; target_order::Tuple)
-    return compile_tendencies(group_fluxes(model_fluxes(context); target_order))
+"""Compile realized process rates into one static equation per requested concrete tracer."""
+function compile_model_tendencies(processes::AbstractVector; target_order::Tuple)
+    return compile_tendencies(group_fluxes(model_fluxes(processes); target_order))
 end

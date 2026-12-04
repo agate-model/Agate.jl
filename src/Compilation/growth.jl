@@ -10,52 +10,46 @@ function _growth_rate(
     return RateOp(formulation(named.process), operands; factors=rate_factors)
 end
 
-function _growth_resource_fluxes(
-    named::CanonicalProcess, context::CompileContext, rate::RateOp, participant
+function _growth_resource_routes(
+    named::CanonicalProcess, context::CompileContext, participant
 )
     process = named.process
     layout = context.layout
-    fluxes = Any[FluxSpec(
-        _scalar_component_target(layout, process.reference_resource), rate, Weight{-1}()
-    ),]
+    routes = Pair[_scalar_component_target(layout, process.reference_resource) => Weight{
+        -1
+    }()]
     for (element, resource) in pairs(process.additional_resources)
         operands = _material_ratio_operand(
             context, participant.component, element, participant.position
         )
         isempty(operands) && continue
-        push!(
-            fluxes,
-            FluxSpec(
-                _scalar_component_target(layout, resource), rate, Weight{-1}(operands)
-            ),
-        )
+        push!(routes, _scalar_component_target(layout, resource) => Weight{-1}(operands))
     end
-    return Tuple(fluxes)
+    return Tuple(routes)
 end
 
-"""Derive biomass-gain and resource-loss fluxes for factorized growth."""
-function process_fluxes(
+"""Derive factorized growth rates and their biomass-gain and resource-loss routes."""
+function process_rates(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Growth}
     layout = context.layout
     participants = _realize_participants(named.semantic_facts.plankton_states, layout)
     scale_ref = named.binding_refs.process.maximum_rate
-    fluxes = Any[]
+    rates = RateSpec[]
 
     for participant in participants
+        routes = Pair[]
         rate = _growth_rate(named, context, participant, scale_ref)
         product_targets = named.semantic_facts.product_targets
         if isnothing(product_targets)
-            push!(fluxes, FluxSpec(participant.tracer, rate, Weight{1}()))
+            push!(routes, participant.tracer => Weight{1}())
         else
             axis_positions = (plankton=participant.position,)
             product_fraction = parameter_operand(
                 named.binding_refs.process.product_fraction, context, axis_positions
             )
             retained_fraction = ComplementOp((product_fraction,))
-            push!(
-                fluxes, FluxSpec(participant.tracer, rate, Weight{1}((retained_fraction,)))
-            )
+            push!(routes, participant.tracer => Weight{1}((retained_fraction,)))
             for element in keys(first(values(product_targets)))
                 ratio = _material_ratio_operand(
                     context, participant.component, element, participant.position
@@ -64,19 +58,19 @@ function process_fluxes(
                     isempty(ratio) &&
                     continue
                 append!(
-                    fluxes,
-                    _product_fluxes_for_element(
+                    routes,
+                    _product_routes_for_element(
                         named,
                         product_targets,
                         context,
-                        rate,
                         element;
                         suffix=(product_fraction, ratio...),
                     ),
                 )
             end
         end
-        append!(fluxes, _growth_resource_fluxes(named, context, rate, participant))
+        append!(routes, _growth_resource_routes(named, context, participant))
+        push!(rates, RateSpec(rate, (; plankton=participant.tracer), Tuple(routes)))
     end
-    return Tuple(fluxes)
+    return Tuple(rates)
 end

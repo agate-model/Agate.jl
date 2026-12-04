@@ -13,7 +13,13 @@ A process-defined model moves through five stages:
     Agate validates scientific references and structural compatibility, canonicalizes process identity and factor order, canonicalizes intrinsic or family plankton realization once before layout construction, realizes each PFT into one or more SizeClasses separately from concrete prognostic tracers, discovers process drivers, and resolves process-local participant axes.
 
  3. **Flux compilation** (`Compilation/`).
-    A setup-time compile context carries the canonical definition, realized layout, and parameter plan through lowering. Parameter operands resolve realized entity identity directly against storage labels during setup, so only final static indices enter runtime terms. Participant states and one-tracer-per-entity components are realized through one shared tracer + entity-position traversal, which is reused by one-axis and two-axis process lowering. Growth authoring uses `reference_resource` and element-keyed `additional_resources` to specify material transfer explicitly. Growth may have zero or more multiplicative factors; with none, its rate is simply the maximum-rate scale times biomass. Additional stoichiometric draws are valid only for Elements that the Growth plankton does not already carry as explicit prognostic States. `NutrientLimitation` may therefore mix external `NutrientResponse` and internal `QuotaResponse` subfactors while material transfer remains process-owned. Growth also owns its maximum-rate binding; Smith and Geider light factors consume that resolved process scale rather than declaring a second parameter slot, while light formulations that do not depend on the growth scale use only their own inputs and parameters. Each named process produces generic target + rate + weight flux specifications, which are grouped by target tracer and lowered into static compiled equations with no target symbols or process metadata in runtime terms.
+    The compiler represents each biological rate and its tracer contributions as a
+    `RateSpec`. For example, a grazing rate removes prey biomass, adds assimilated
+    biomass to the consumer and routes the remainder to other pools. Contributions
+    are grouped by tracer to build the prognostic equations. Tracer and parameter
+    references are resolved to static indices during setup. The rate-and-route
+    records remain available on the host for diagnostics and introspection;
+    device kernels use only the compiled numerical terms.
 
  4. **Construction and replay** (`Construction/`).
     Direct `ModelDefinition` construction resolves defaults and overrides from the model
@@ -48,7 +54,7 @@ The central data flow is:
        resolved parameter values    CompileContext
                      |                 |
                      v                 v
-       runtime parameter values     FluxSpec tuple
+       runtime parameter values     RateSpec tuple
                      |                 |
                      |                 v
                      |          static tendency IR
@@ -63,11 +69,18 @@ Canonicalization establishes scientific meaning. Model realization establishes n
 Parameter planning establishes labelled storage. Runtime indices and array positions implement
 those named structures.
 
+## Biogeochemical diagnostic evaluation
+
+Diagnostics select and combine the compiled biological rates used in the prognostic
+model. SciML and Oceananigans control integration, sampling and output. Contributors
+can define new quantities by extending [`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms).
+See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for examples.
+
 ## Custom process extension boundary
 
 Custom process implementations that need new flux topology can extend
 `Processes.process_facts` to attach setup-validated semantic facts to an `AbstractProcess` and
-`Compilation.process_fluxes` to lower the resulting `CanonicalProcess` using the shared
+`Compilation.process_rates` to lower the resulting `CanonicalProcess` using the shared
 `CompileContext`. Parameterized custom processes use `Compilation.process_parameter_operands`
 to receive process-owned static operands without depending on dense binding references. Custom
 processes otherwise follow the same model-definition, validation, canonicalization,

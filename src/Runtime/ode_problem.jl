@@ -1,8 +1,23 @@
 using SciMLBase: ODEProblem
 
-"""Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
+"""
+    ode_problem(bgc, u0, tspan; p=nothing, active_parameters=nothing,
+                auxiliary=(;), coordinates=(0, 0, 0), diagnostics=())
 
-Active parameter vectors must use one-based indexing, including when remaking the problem.
+Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
+`u0` contains the initial concentrations in runtime tracer order. `auxiliary`
+provides constant or time-dependent forcing. Active parameter vectors must use
+one-based indexing, including when remaking the problem.
+
+Pass diagnostic selectors or a prepared [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
+evaluator as `diagnostics`. Cumulative integrals of the selected rates are appended
+in diagnostic key order, start at zero and participate in solver error control.
+This supports differentiable integral objectives. The default `diagnostics=()`
+retains the prognostic-only ODE. Use the underlying Agate runtime for NPD coupling.
+For `remake(prob; u0=...)`, provide the full augmented state; construct a new
+problem to reset the integrals.
+
+See [Running a box model with SciML](@ref sciml_box_model_example) for a complete example.
 """
 function ode_problem(
     bgc,
@@ -12,6 +27,7 @@ function ode_problem(
     active_parameters=nothing,
     auxiliary=(;),
     coordinates=(0, 0, 0),
+    diagnostics=(),
 )
     validate_active_parameters(bgc, p, active_parameters)
     active_map = active_parameters === nothing ? (;) : active_parameters.static_map
@@ -26,6 +42,8 @@ function ode_problem(
     )
 
     tracer_tags = map(Val, tracer_names)
+    selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
+    initial_state = diagnostic_initial_state(u0, selected_diagnostics)
 
     if isempty(active_map)
         parameterized_bgc = ParameterizedBGC(bgc, bgc.parameters)
@@ -33,7 +51,14 @@ function ode_problem(
         rhs! = function (du, u, parameters_vector, t)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
+                du,
+                parameterized_bgc,
+                tracer_tags,
+                coordinates,
+                u,
+                aux_values,
+                t,
+                selected_diagnostics,
             )
             return nothing
         end
@@ -43,13 +68,57 @@ function ode_problem(
             parameterized_bgc = ParameterizedBGC(bgc, parameters)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
-                du, parameterized_bgc, tracer_tags, coordinates, u, aux_values, t
+                du,
+                parameterized_bgc,
+                tracer_tags,
+                coordinates,
+                u,
+                aux_values,
+                t,
+                selected_diagnostics,
             )
             return nothing
         end
     end
 
-    return p === nothing ? ODEProblem(rhs!, u0, tspan) : ODEProblem(rhs!, u0, tspan, p)
+    return if p === nothing
+        ODEProblem(rhs!, initial_state, tspan)
+    else
+        ODEProblem(rhs!, initial_state, tspan, p)
+    end
+end
+
+# The disabled path specializes on the empty tuple. No diagnostic state or rate
+# evaluation is allocated or executed in that case.
+prepare_ode_diagnostics(bgc, ::Tuple{}) = ()
+function prepare_ode_diagnostics(bgc, diagnostics)
+    return throw(ArgumentError("Invalid diagnostic selection."))
+end
+diagnostic_initial_state(u0, ::Tuple{}) = u0
+diagnostic_initial_state(u0, diagnostics) = vcat(u0, zeros(eltype(u0), length(diagnostics)))
+
+@inline function ode_tendencies!(
+    du, bgc, tracer_tags, coordinates, u, aux_values, t, ::Tuple{}
+)
+    return ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)
+end
+
+@inline function ode_tendencies!(
+    du, bgc, tracer_tags, coordinates, u, aux_values, t, diagnostics
+)
+    expected = length(tracer_tags) + length(diagnostics)
+    length(u) == length(du) == expected ||
+        throw(DimensionMismatch("Expected $expected augmented ODE state values."))
+    state = ntuple(i -> u[i], Val(length(tracer_tags)))
+    ode_tendencies!(du, bgc, tracer_tags, coordinates, state, aux_values, t)
+    rates = values(diagnostics(bgc, state, aux_values))
+    return ode_diagnostic_tendencies!(du, rates, length(tracer_tags) + 1)
+end
+
+@inline ode_diagnostic_tendencies!(du, ::Tuple{}, n) = nothing
+@inline function ode_diagnostic_tendencies!(du, rates::Tuple, n)
+    du[n] = first(rates)
+    return ode_diagnostic_tendencies!(du, Base.tail(rates), n + 1)
 end
 
 @inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)

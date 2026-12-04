@@ -95,6 +95,9 @@ function _factor_op(
     )
 end
 
+# Combined nutrient limitation has no direct input or process-owned operands.
+compiled_subfactors(op::FactorOp, ::NutrientLimitation) = first(op.operands).operands
+
 function _factor_ops(
     context::CompileContext, named::CanonicalProcess, axis_positions::NamedTuple
 )

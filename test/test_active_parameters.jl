@@ -11,6 +11,8 @@ using Oceananigans.Biogeochemistry:
     required_biogeochemical_tracers
 using Oceananigans.Units: day
 using Oceananigans.Fields: ConstantField
+using Oceananigans: set!, compute!
+using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
 
 @testset "parameterized BGC" begin
     mu0 = 0.7 / day
@@ -73,7 +75,15 @@ end
 
     box_model = BoxModel(; grid, biogeochemistry=bgc_model)
 
-    @test !isnothing(box_model)
+    state, auxiliary = runtime_npz_test_state(), (PAR=100.0,)
+    set!(box_model; state...)
+    field = only(biogeochemical_fields(box_model, NPP; tracer=:P_1))
+    rates = biogeochemical_diagnostics(base_bgc, NPP; tracer=:P_1)
+    for mu in (mu0, 2mu0)
+        p[1] = mu
+        compute!(field)
+        @test field[1, 1, 1] ≈ only(rates(bgc_p, state; auxiliary))
+    end
 end
 
 @testset "ODE problem active parameters" begin

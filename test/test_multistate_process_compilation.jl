@@ -1,3 +1,4 @@
+using Agate.Diagnostics: GrowthRelease, Biosynthesis
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -143,11 +144,19 @@ using Agate.Processes:
         model = Agate.Construction.construct(
             ModelDefinition(; components, processes=(growth=growth(products),), parameters)
         )
-        test_tendencies(
-            model,
-            (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0),
-            (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04),
+        state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
+        expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
+        test_tendencies(model, state, expected)
+        diagnostic = diagnostic_at(model, state, :growth)
+        @test all(
+            diagnostic[Symbol("growth_", name)] ≈ value for (name, value) in pairs(expected)
         )
+        for (selector, value) in ((GrowthRelease, 0.2), (Biosynthesis, 0.8))
+            @test only(diagnostic_at(model, state, selector; tracer=:P)) ≈ value
+        end
+        @test only(
+            diagnostic_at(model, merge(state, (P=0.0,)), Growth; tracer=:P, specific=true)
+        ) ≈ 0.4
 
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
             @test_throws ArgumentError Agate.Construction.construct(
@@ -383,6 +392,13 @@ using Agate.Processes:
             ),
         )
         model = Agate.Construction.construct(definition)
+        records = Agate.Introspection.realized_rates(model, Consumption)
+        @test Set(record.participants.inventory for record in records) ==
+            Set((:P_carbon, :P_nitrogen, :P_chlorophyll))
+        @test count(
+            record -> record.participants.inventory === record.participants.resource,
+            records,
+        ) == 1
         state = (
             P_carbon=10.0,
             P_nitrogen=2.0,

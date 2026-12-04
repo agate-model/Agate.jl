@@ -12,17 +12,6 @@ using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Test
 
-# A model-family fixture defined entirely through Agate's public extension interface.
-struct TestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
-Agate.Construction.family_id(::TestNPZFamily) = :TestNPZ
-function Agate.ModelFamilies.default_components(::TestNPZFamily)
-    return runtime_npz_definition().components
-end
-Agate.ModelFamilies.default_processes(::TestNPZFamily) = runtime_npz_definition().processes
-function Agate.Parameters.parameter_definitions(::TestNPZFamily)
-    return runtime_npz_definition().parameters
-end
-
 struct AlternativeTestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::AlternativeTestNPZFamily) = :TestNPZ
 function Agate.ModelFamilies.default_components(::AlternativeTestNPZFamily)

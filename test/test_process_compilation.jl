@@ -2,6 +2,7 @@ using Agate.Compilation: CompileContext, input_operand, process_parameter_operan
 using Agate.Processes: ModelDefinition
 using Agate.Parameters: Parameter
 using Agate.Components: component_tracers
+using Agate.Diagnostics: Tendency
 
 struct ExtensionTransfer <: Agate.Processes.AbstractProcess
     source::Symbol
@@ -26,8 +27,14 @@ function Agate.Processes.process_facts(process::ExtensionTransfer, ::Symbol, ::N
     return (; source=process.source, destination=process.destination)
 end
 Agate.Processes.process_rate(::ExtensionTransferRate, source, rate) = source * rate
+Agate.Processes.specific_rate_roles(::ExtensionTransferRate) = (:source,)
+function Agate.Processes.process_specific_rate(
+    ::ExtensionTransferRate, ::Val{:source}, source, rate
+)
+    return rate
+end
 
-function Agate.Compilation.process_fluxes(
+function Agate.Compilation.process_rates(
     named::Agate.Processes.CanonicalProcess{P}, context::CompileContext
 ) where {P<:ExtensionTransfer}
     source = only(component_tracers(context.layout, named.semantic_facts.source))
@@ -40,10 +47,17 @@ function Agate.Compilation.process_fluxes(
     rate = Agate.Compilation.RateOp(
         ExtensionTransferRate(), (input_operand(context.layout, source), parameters.rate)
     )
-    return (
-        Agate.Compilation.FluxSpec(source, rate, Agate.Compilation.Weight{-1}()),
-        Agate.Compilation.FluxSpec(destination, rate, Agate.Compilation.Weight{1}()),
+    routes = (
+        source => Agate.Compilation.Weight{-1}(),
+        destination => Agate.Compilation.Weight{1}(),
     )
+    spec = Agate.Compilation.RateSpec(rate, (; source, destination), routes)
+    # Identical independent events must both contribute to the tracer equations.
+    return if Agate.Processes.process_id(named) === :duplicate_transfer
+        (spec, spec)
+    else
+        (spec,)
+    end
 end
 
 @testset "Custom process extension" begin
@@ -57,6 +71,19 @@ end
     bgc = Agate.Construction.construct(definition)
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
+    events = Agate.Introspection.realized_rates(bgc, ExtensionTransfer)
+    @test only(events).rate(bgc, (2.0, 1.0)) == 1.0
+    duplicate = Agate.Construction.construct(
+        ModelDefinition(; components, processes=(duplicate_transfer=transfer,), parameters)
+    )
+    @test length(Agate.Introspection.realized_rates(duplicate, ExtensionTransfer)) == 2
+    @test diagnostic_at(duplicate, (source=2.0, sink=1.0), Tendency) ==
+        (Tendency_source=-2.0, Tendency_sink=2.0)
+    @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
+        (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
+    @test diagnostic_at(
+        bgc, (source=0.0, sink=1.0), :transfer; tracer=:source, specific=true
+    ) == (transfer_source_specific=-0.5,)
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(transfer_rate=0.0,)
     )

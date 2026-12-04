@@ -37,7 +37,7 @@ not the materialized parameter values. The branches meet when `AgateBGC` is asse
        resolved parameter values    CompileContext
                      |                 |
                      v                 v
-       runtime parameter values     FluxSpec tuple
+       runtime parameter values     RateSpec tuple
                      |                 |
                      |                 v
                      |          static tendency IR
@@ -92,7 +92,7 @@ names with `bindings=(...)`. Omitted slots bind by the same name; a `Symbol` exp
 or shares one parameter, while a one-level qualifier map handles repeated slots such as
 source-specific remineralization. Formulations and factors are extended through Julia methods. Custom process topologies can
 extend Agate through the narrow
-`Processes.process_facts` and `Compilation.process_fluxes` hooks, keeping custom topology in the
+`Processes.process_facts` and `Compilation.process_rates` hooks, keeping custom topology in the
 same validation, canonicalization, and construction pipeline as built-in processes.
 
 #### Formulations
@@ -130,6 +130,7 @@ Agate.Processes.NutrientLimitation
 Agate.Processes.Temperature
 Agate.Processes.NutrientUptake
 Agate.Processes.Consumption
+Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
 Agate.Processes.Remineralization
@@ -160,6 +161,25 @@ Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
+```
+
+### Box model simulations
+
+See [Running a box model with SciML](@ref sciml_box_model_example) for a complete workflow.
+
+```@docs
+Agate.Runtime.ode_problem
+```
+
+### Biogeochemical diagnostics
+
+See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for usage, scientific definitions and output conventions.
+
+```@docs
+Agate.Diagnostics.biogeochemical_diagnostics
+Agate.Diagnostics.biogeochemical_fields
+Agate.Diagnostics.diagnostic_terms
+Agate.Diagnostics.process_terms
 ```
 
 ### Construction-trait sensitivity
@@ -216,14 +236,13 @@ Agate.Construction.realize_trait_parameters
 
 ### Custom process and factor extension
 
-Custom process implementations attach setup-validated semantic facts with
-`Processes.process_facts` and lower a `CanonicalProcess` with
-`Compilation.process_fluxes` using the shared `CompileContext`. Parameterized custom processes
-obtain process-owned operands through `Compilation.process_parameter_operands`. Custom factors
-declare ordered inputs with `Processes.factor_inputs`, optional child factors and parameter slots,
-and evaluate that semantic operand order through `Processes.factor_value`;
-`Processes.factor_applicable` may restrict which processes accept the factor. Extension hooks are
-called through their fully-qualified module names.
+Extend [`process_facts`](@ref Agate.Processes.process_facts) and
+[`process_rates`](@ref Agate.Compilation.process_rates) to define a custom process.
+Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
+Parameterized processes use `process_parameter_operands` to resolve their operands.
+Custom factors declare their inputs and evaluate them with `factor_value`.
+The following docstrings describe the extension contracts, including analytical
+specific rates for custom formulations.
 
 ```@docs
 Agate.Processes.CanonicalProcess
@@ -239,8 +258,11 @@ Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
 Agate.Processes.factor_value
 Agate.Compilation.CompileContext
-Agate.Compilation.process_fluxes
+Agate.Compilation.process_rates
+Agate.Compilation.RateSpec
 Agate.Compilation.process_parameter_operands
+Agate.Processes.specific_rate_roles
+Agate.Processes.process_specific_rate
 ```
 
 ## Named families, recipes, and replay
@@ -309,6 +331,7 @@ Agate.Introspection.plankton_diameters
 Agate.Introspection.nonplankton_tracers
 Agate.Introspection.tracer_groups
 Agate.Introspection.interaction_matrix
+Agate.Introspection.realized_rates
 ```
 
 ### Interaction matrix introspection
