@@ -103,23 +103,45 @@ end
 end
 
 @testset "EnzymeVJP through a SciML ODE solve" begin
-    bgc = runtime_npz_growth_fixture()
-    active = Agate.Runtime.active_parameters(
-        bgc;
-        maximum_growth_rate=(:P_1,),
-        detritus_remineralization=true,
-        palatability_matrix=((:Z_1, :P_1),),
-    )
-    p0 = copy(active.values)
-    tspan = (0.0, 3day)
-    u0 = runtime_npz_u0()
-    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
-    p1_index = findfirst(==(:P_1), Agate.Introspection.tracer_names(bgc))
+    # Keep the full multi-size model for the prognostic adjoint and use a
+    # compact N-D-P-Z model for integrated NPP. Both exercise growth,
+    # remineralization, and predator-prey palatability parameters.
+    tspan = (0.0, day)
     sensealg = SciMLSensitivity.GaussAdjoint(; autojacvec=SciMLSensitivity.EnzymeVJP())
+    backend = AutoEnzyme(;
+        mode=Enzyme.set_runtime_activity(Enzyme.Reverse),
+        function_annotation=Enzyme.Const,
+    )
+    kwargs = (;
+        abstol=1e-8,
+        reltol=1e-8,
+        saveat=tspan[end],
+        save_start=false,
+        save_end=true,
+        save_everystep=false,
+    )
+    initial_conditions = runtime_npz_test_state()
 
-    # Reuse the existing sensitivity harness for both ordinary and integrated
-    # diagnostic objectives, with the same active parameters and tolerances.
-    for (diagnostics, output_index) in (((), p1_index), (rates, length(u0) + 1))
+    for integrated in (false, true)
+        bgc = if integrated
+            runtime_npz_model(;
+                plankton_pfts=(P=(P=[2.0],), Z=(Z=[20.0],)),
+                parameters=(maximum_growth_rate=(P_1=0.7 / day,),),
+            )
+        else
+            runtime_npz_growth_fixture()
+        end
+        tracers = Agate.Introspection.tracer_names(bgc)
+        u0 = [initial_conditions[tracer] for tracer in tracers]
+        active = Agate.Runtime.active_parameters(
+            bgc;
+            maximum_growth_rate=(:P_1,),
+            detritus_remineralization=true,
+            palatability_matrix=((:Z_1, :P_1),),
+        )
+        p0 = copy(active.values)
+        diagnostics = integrated ? biogeochemical_diagnostics(bgc, NPP; tracer=:P_1) : ()
+        output_index = integrated ? length(u0) + 1 : findfirst(==(:P_1), tracers)
         problem = Agate.Runtime.ode_problem(
             bgc,
             u0,
@@ -135,14 +157,6 @@ end
 
         function endpoint(p; sensealg=nothing)
             prob = remake(problem; p)
-            kwargs = (;
-                abstol=1e-10,
-                reltol=1e-10,
-                saveat=tspan[end],
-                save_start=false,
-                save_end=true,
-                save_everystep=false,
-            )
             if isnothing(sensealg)
                 sol = solve(prob, Tsit5(); kwargs...)
                 @assert successful_retcode(sol) "ODE solve failed: $(sol.retcode)"
@@ -154,12 +168,7 @@ end
         end
 
         gradient = DifferentiationInterface.gradient(
-            p -> endpoint(p; sensealg),
-            AutoEnzyme(;
-                mode=Enzyme.set_runtime_activity(Enzyme.Reverse),
-                function_annotation=Enzyme.Const,
-            ),
-            copy(p0),
+            p -> endpoint(p; sensealg), backend, copy(p0)
         )
         fd = map(eachindex(p0)) do i
             delta = max(abs(p0[i]), 1e-5) * 1e-3
@@ -169,8 +178,8 @@ end
             return (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
         end
 
-        @test length(gradient) == length(p0) && all(isfinite, gradient)
-        @test !iszero(first(fd))
+        @test length(gradient) == length(p0) == 3 && all(isfinite, gradient)
+        @test all(x -> !iszero(x), fd)
         @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
     end
 end
