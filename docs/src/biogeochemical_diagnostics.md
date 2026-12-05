@@ -87,12 +87,13 @@ complete simulation and plotting workflow.
 
 ## SciML
 
-To integrate production or loss rates during a solve, pass `diagnostics=rates` to
-[`ode_problem`](@ref Agate.Runtime.ode_problem). The
-[SciML box model example](@ref sciml_box_model_example) shows how to calculate mean
-rates from the cumulative diagnostics.
+The [SciML box model example](@ref sciml_box_model_example) shows how to evaluate
+and plot instantaneous rates at saved solution states. To integrate production or
+loss rates during a solve, pass `diagnostics=rates` to
+[`ode_problem`](@ref Agate.Runtime.ode_problem). Cumulative diagnostics are appended
+to the tracer state in `keys(rates)` order.
 
-To record instantaneous rates instead, use SciML's `SavingCallback` with the
+To sample instantaneous rates during a solve, use SciML's `SavingCallback` with the
 prepared evaluator. See [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
 for a sampling example, including active parameters.
 

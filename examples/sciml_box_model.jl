@@ -1,7 +1,9 @@
 # # [Running a box model with SciML](@id sciml_box_model_example)
 
-# Agate models can also be simulated as standalone ODEs with SciML. Here we
-# run the default Onyx ecosystem in a well-mixed box with constant irradiance.
+# Agate models can be simulated as standalone ODEs using
+# [OrdinaryDiffEq.jl](https://docs.sciml.ai/OrdinaryDiffEq/stable/),
+# part of the [SciML ecosystem](https://sciml.ai/).
+# Here we run the default Onyx ecosystem in a well-mixed box.
 
 using Onyx
 using Agate.Runtime: ode_problem
@@ -15,7 +17,7 @@ using CairoMakie
 
 bgc = Onyx.construct()
 tracers = tracer_names(bgc)
-initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
+initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05) #hide
 
 # Agate arranges the named initial concentrations in the model's tracer order.
 
@@ -56,16 +58,16 @@ end
 axislegend(ax)
 fig
 
-# ## Explore nitrate and irradiance together
+# ## Explore niche space
 
-# SciML's ensemble interface lets us explore the ecosystem response to different
-# prescribed tracer concentrations and auxiliary forcing. Here we run 30
-# independent boxes, varying fixed nitrate and constant irradiance (PAR).
+# SciML's [ensemble interface](https://docs.sciml.ai/SciMLBase/stable/interfaces/Ensembles/)
+# allows us to explore ecosystem responses across a grid of environmental conditions. Here we run a 4 × 4
+# grid search across fixed nitrate and constant irradiance (PAR).
 
 using SciMLBase: EnsembleProblem, EnsembleThreads
 
-N0 = [0.01, 0.1, 0.2, 0.5, 1.0, 5.0]
-PAR0 = [10.0, 25.0, 50.0, 100.0, 200.0]
+N0 = [0.01, 0.1, 0.5, 5.0]
+PAR0 = [10.0, 50.0, 100.0, 200.0]
 
 conditions = collect(Iterators.product(N0, PAR0))
 
@@ -109,24 +111,25 @@ fig
 # ## Biogeochemical diagnostics
 
 # In addition to tracer concentrations, we can quantify the biological
-# processes driving ecosystem dynamics. Here we integrate phytoplankton
-# production and losses during the simulation.
+# processes driving ecosystem dynamics. Here we evaluate phytoplankton
+# production and losses at the saved states of the first box simulation.
 
 using Agate.Diagnostics
 
 rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
-diagnostic_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, diagnostics=rates)
-diagnostic_sol = solve(diagnostic_prob, Tsit5(); saveat=collect(diagnostic_prob.tspan))
-@assert successful_retcode(diagnostic_sol) #hide
+samples = [rates(bgc, u; auxiliary, t) for (u, t) in zip(sol.u, sol.t)]
+@assert all(d -> all(isfinite, values(d)), samples) #hide
 
-# The cumulative diagnostics follow the tracer concentrations in the solution.
-# Subtract the initial integrals from the final integrals and divide by the
-# elapsed time to obtain mean rates. Onyx uses nitrogen inventory units, so the
-# NPP proxy and losses below are expressed in mmol N m^-3 d^-1.
+# Onyx represents nitrogen, so the NPP proxy and losses are expressed in
+# mmol N m^-3 d^-1 after converting the rates from seconds to days.
 
-integrals = Array(diagnostic_sol)[(length(tracers) + 1):end, :]
-mean_rates = (integrals[:, end] - integrals[:, 1]) ./ t_end .* day
-NamedTuple{keys(rates)}(Tuple(mean_rates))
+fig = Figure()
+ax = Axis(fig[1, 1]; xlabel="Time (days)", ylabel="Rate (mmol N m^-3 d^-1)")
+for name in keys(rates)
+    lines!(ax, sol.t ./ day, [d[name] * day for d in samples]; label=string(name))
+end
+axislegend(ax)
+fig
 
 # See the [diagnostics guide](@ref biogeochemical_diagnostics_guide) for available
 # quantities and the [sensitivity example](@ref reverse_mode_ad_onyx_sensitivity_example)
