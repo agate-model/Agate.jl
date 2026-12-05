@@ -26,6 +26,9 @@ function Agate.Parameters.parameter_definitions(::AlternativeTestNPZFamily)
         (detritus_remineralization=Agate.Parameters.Parameter(2e-5),),
     )
 end
+function Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:alternative})
+    return AlternativeTestNPZFamily()
+end
 
 modified(f::Function, x) = (copy=deepcopy(x); f(copy); copy)
 function rehashed(f::Function, x)
@@ -190,6 +193,13 @@ end
         family; plankton_pfts=pfts, grid=BoxModelGrid(Float64)
     )
     @test encode_recipe(float32_recipe) == encode_recipe(float64_recipe)
+    # The same precision-independent recipe identity applies to named formulations.
+    alternative_recipe32 = construct_plus_recipe(
+        family, :alternative; plankton_pfts=pfts, grid
+    )[2]
+    @test encode_recipe(alternative_recipe32) == encode_recipe(
+        capture_model_recipe(family; formulation=:alternative, plankton_pfts=pfts)
+    )
     _, manifest64 = construct_plus_manifest(
         family, float32_recipe; grid=BoxModelGrid(Float64)
     )

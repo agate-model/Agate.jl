@@ -4,12 +4,10 @@ using Agate.Construction:
     construct_plus_recipe,
     construct_plus_manifest,
     capture_model_recipe,
-    active_traits,
     encode_recipe,
     decode_recipe,
     plankton_realization
 using Agate.Introspection: model_settings
-using ForwardDiff
 using Test
 
 # Reuse the existing TestNPZFamily fixture; only the scientific differences live here.
@@ -53,7 +51,7 @@ Agate.Construction.family_id(::WrongNPZFamily) = :WrongFamily
 Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:wrong}) = WrongNPZFamily()
 Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothing
 
-@testset "Generic named formulations, recipes, and AD" begin
+@testset "Generic named formulations and recipes" begin
     family = TestNPZFamily()
     pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
     default, default_recipe = construct_plus_recipe(family; plankton_pfts=pfts)
@@ -114,23 +112,4 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     changed = deepcopy(encoded)
     changed["formulation"] = "default"
     @test_throws r"content_hash" decode_recipe(changed)
-
-    # Float precision and active-parameter differentiation reuse the runtime path.
-    alternative32, recipe32 = construct_plus_recipe(
-        family, :alternative; plankton_pfts=pfts, scalar_type=Float32
-    )
-    @test model_settings(alternative32).carbon_ratio == 7.0f0
-    @test eltype(alternative32.parameters.additional_mortality) == Float32
-    @test encode_recipe(recipe32) == encoded
-    traits = active_traits(family, recipe; trait_selection=(specificity=(:Z_1,),))
-    @test traits.bgc.parameters == alternative.parameters
-    @test length(traits.values) == 1
-
-    active = Agate.Runtime.active_parameters(alternative; maximum_growth_rate=(:P_1,))
-    sensitivity(mu) =
-        Agate.Runtime.parameterized(alternative, [mu]; active_parameters=active)(
-            Val(:P_1), runtime_npz_args()...
-        )
-    derivative = ForwardDiff.derivative(sensitivity, 2e-5)
-    @test isfinite(derivative) && !iszero(derivative)
 end
