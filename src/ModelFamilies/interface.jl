@@ -32,7 +32,7 @@ setting_definitions(::AbstractModelFamily) = (;)
 
 """Select a named scientific formulation of a model family at construction time.
 
-External packages extend `select_formulation(::MyFamily, ::Val{:alternative})` to return
+External packages extend `select_formulation(::MyFamily, ::Val{:toymodel})` to return
 an `AbstractModelFamily` providing the selected components, processes, parameters, and
 settings. Selected providers retain the same `Construction.family_id` as the base family.
 The default formulation uses the given family unchanged.

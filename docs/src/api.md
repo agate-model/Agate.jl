@@ -285,16 +285,16 @@ External packages implement `AbstractModelFamily`, `default_components`, `defaul
 `ModelFamilies.select_formulation` to return a family variant with the **same** `family_id`:
 
 ```julia
-Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:blackledge2026}) =
-    MyFamily{:blackledge2026}()
+Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:toymodel}) =
+    MyFamily{:toymodel}()
 ```
 
 Each variant supplies its own process definitions, parameter defaults and
 `setting_definitions`. Scientific `ModelSetting` values (for example, elemental or diagnostic
 ratios) are separate from process parameters. Constructors translate package-specific keywords
 into `plankton_pfts`, `parameter_overrides`, and `setting_overrides`, and call
-`Construction.construct(family; formulation=:blackledge2026, ...)`. A package may expose this as
-`MyModel.construct(:blackledge2026)`. `construct_plus_recipe` captures the choice;
+`Construction.construct(family; formulation=:toymodel, ...)`. A package may expose this as
+`MyModel.construct(:toymodel)`. `construct_plus_recipe` captures the choice;
 `construct(family, recipe)` and `construct_plus_manifest` replay it; `active_traits` selects
 the same scientific provider for sensitivity analysis. `plankton_realization` supports the
 same `formulation` keyword for named PFT size structures. `recipe_schema` reports the

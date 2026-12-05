@@ -46,6 +46,24 @@ end
         scalar_type=Float32,
     )
     @test C.decode_recipe(C.encode_recipe(recipe)) == recipe
+    alternative, named_recipe = NPD.construct_npd_plankton_plus_recipe(
+        family, :alternative; plankton_pfts=pfts, grid, scalar_type=Float32,
+        setting_overrides=(chlorophyll_ratio=1.5,),
+    )
+    @test named_recipe.family === :TestNPD
+    @test named_recipe.formulation === :alternative
+    @test alternative.settings.carbon_ratio == 7f0
+    @test alternative.settings.chlorophyll_ratio == 1.5f0
+    @test C.encode_recipe(named_recipe)["content_hash"] != C.encode_recipe(recipe)["content_hash"]
+    @test NPD.construct_npd_plankton(
+        family, C.decode_recipe(C.encode_recipe(named_recipe)); grid, scalar_type=Float32
+    ).settings == alternative.settings
+    @test NPD.construct_npd_plankton(
+        family, :alternative; plankton_pfts=pfts, grid, scalar_type=Float32
+    ).settings.carbon_ratio == 7f0
+    @test_throws r"unknown model formulation" NPD.construct_npd_plankton(
+        family; formulation=:unsupported, plankton_pfts=pfts, grid
+    )
     replayed = NPD.construct_npd_plankton(
         family, C.decode_recipe(C.encode_recipe(recipe)); grid, scalar_type=Float32
     )

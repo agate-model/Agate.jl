@@ -37,6 +37,10 @@ plankton = FrankenLOBSTER.construct(;
 bgc = LOBSTER(grid; plankton)
 ```
 
+FrankenLOBSTER also offers `FrankenLOBSTER.construct(:toymodel; grid)`, which
+selects its calibrated scientific formulation, including its own process and
+parameter defaults.
+
 PFT names are canonicalized in name order and each explicit diameter list in
 ascending order. Realized SizeClasses are named `<PFT>_1`, `<PFT>_2`, etc.,
 so positional parameter overrides follow that realized order. **Named** overrides
