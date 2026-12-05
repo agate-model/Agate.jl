@@ -41,7 +41,12 @@ fig
 
 using SciMLBase: EnsembleProblem, EnsembleThreads, remake
 
-N0 = [4.0 + 0.4x + 0.2y for x in 1:4, y in 1:4]
+N0 = [
+    0.00  0.01  0.02   0.05
+    0.10  0.15  0.20   0.25
+    0.30  0.40  0.50   0.75
+    1.00  2.00  5.00  10.00
+]
 idx = tracer_indices(bgc)
 fixed_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, fixed_tracers=(:N,))
 
