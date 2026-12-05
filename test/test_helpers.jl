@@ -410,7 +410,11 @@ function npd_test_definition()
 end
 
 # The external provider contract is exercised without depending on a model package.
-struct TestNPDFamily <: Agate.ModelFamilies.AbstractModelFamily end
+struct TestNPDFamily{Formulation} <: Agate.ModelFamilies.AbstractModelFamily end
+TestNPDFamily() = TestNPDFamily{:default}()
+function Agate.ModelFamilies.select_formulation(::TestNPDFamily, ::Val{:alternative})
+    return TestNPDFamily{:alternative}()
+end
 Agate.Construction.family_id(::TestNPDFamily) = :TestNPD
 Agate.ModelFamilies.default_components(::TestNPDFamily) = npd_test_definition().components
 Agate.ModelFamilies.default_processes(::TestNPDFamily) = npd_test_definition().processes
@@ -420,6 +424,12 @@ function Agate.ModelFamilies.setting_definitions(::TestNPDFamily)
     return (
         chlorophyll_ratio=Agate.ModelFamilies.ModelSetting(1.31; domain=:nonnegative),
         carbon_ratio=Agate.ModelFamilies.ModelSetting(6.56; domain=:positive),
+    )
+end
+function Agate.ModelFamilies.setting_definitions(::TestNPDFamily{:alternative})
+    return (
+        chlorophyll_ratio=Agate.ModelFamilies.ModelSetting(1.31; domain=:nonnegative),
+        carbon_ratio=Agate.ModelFamilies.ModelSetting(7.0; domain=:positive),
     )
 end
 function Agate.Integrations.npd_configuration(::TestNPDFamily, _)

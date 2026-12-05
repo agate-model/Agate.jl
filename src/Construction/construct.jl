@@ -6,7 +6,8 @@ import Oceananigans
 
 using Oceananigans.Architectures: architecture, child_architecture, CPU, GPU
 
-using ..ModelFamilies: AbstractModelFamily, default_components, plankton_roles
+using ..ModelFamilies:
+    AbstractModelFamily, default_components, plankton_roles, select_formulation
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
 
@@ -123,7 +124,10 @@ end
 end
 
 """Translate a family's user-facing plankton roles into canonical logical PFT realization."""
-function plankton_realization(family::AbstractModelFamily, size_structure)
+function plankton_realization(
+    family::AbstractModelFamily, size_structure; formulation::Symbol=:default
+)
+    family = _selected_family(family, formulation)
     size_structure isa NamedTuple ||
         throw(ArgumentError("size_structure must be a NamedTuple"))
     roles = plankton_roles(family)
@@ -257,6 +261,16 @@ function _construct_process_definition(
     return on_architecture(arch, bgc), manifest, prepared
 end
 
+"""Choose a formulation-specific provider without changing the recipe family identity."""
+function _selected_family(family::AbstractModelFamily, formulation::Symbol)
+    selected = select_formulation(family, Val(formulation))
+    selected isa AbstractModelFamily ||
+        throw(ArgumentError("select_formulation must return an AbstractModelFamily"))
+    (selected === family || family_id(selected) == family_id(family)) ||
+        throw(ArgumentError("selected formulation must retain the model family_id"))
+    return selected
+end
+
 function _construct_family_model(
     family::AbstractModelFamily,
     realization::NamedTuple;
@@ -296,15 +310,17 @@ function _construct_recipe(
     build_manifest::Bool=false,
 )
     _check_recipe_family(family, recipe)
+    selected = _selected_family(family, recipe.formulation)
     realization = _family_realization(recipe)
     return _construct_family_model(
-        family, realization; grid, arch, scalar_type, build_manifest
+        selected, realization; grid, arch, scalar_type, build_manifest
     )
 end
 
 function _construct_family_model(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple,
+    formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -316,25 +332,32 @@ function _construct_family_model(
     realization = (;
         plankton_pfts, parameter_overrides, setting_overrides, sinking_tracers, open_bottom
     )
-    return _construct_family_model(family, realization; grid, arch, scalar_type)
+    selected = _selected_family(family, formulation)
+    return _construct_family_model(selected, realization; grid, arch, scalar_type)
 end
 
 """
     construct(family::AbstractModelFamily;
-              plankton_pfts, parameter_overrides=(;), setting_overrides=(;),
+              plankton_pfts, formulation=:default,
+              parameter_overrides=(;), setting_overrides=(;),
               sinking_tracers=nothing, open_bottom=true, grid=nothing,
               arch=nothing, scalar_type=nothing) -> bgc
 
 Construct a model family from its resolved family realization. This is the
 supported construction seam for external family packages after their own user-facing
 constructor syntax has been translated into the nested `plankton_pfts` mapping, process
-parameter overrides, and family-level setting overrides. Runtime grid, architecture, and scalar
-precision remain execution choices.
+parameter overrides, and family-level setting overrides. `formulation` selects a provider
+through `ModelFamilies.select_formulation` before compilation. Runtime grid, architecture,
+and scalar precision remain execution choices.
 The family also supplies model-specific methods of `Agate.Diagnostics.diagnostic_terms`.
 """
 function construct(family::AbstractModelFamily; kwargs...)
     bgc, _, _ = _construct_family_model(family; kwargs...)
     return bgc
+end
+
+function construct(family::AbstractModelFamily, formulation::Symbol; kwargs...)
+    return construct(family; formulation, kwargs...)
 end
 
 """
@@ -394,6 +417,7 @@ end
 function construct_plus_recipe(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple,
+    formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -405,6 +429,7 @@ function construct_plus_recipe(
     recipe = capture_model_recipe(
         family;
         plankton_pfts,
+        formulation,
         parameter_overrides,
         setting_overrides,
         sinking_tracers,
@@ -412,6 +437,10 @@ function construct_plus_recipe(
     )
     bgc = construct(family, recipe; grid, arch, scalar_type)
     return bgc, recipe
+end
+
+function construct_plus_recipe(family::AbstractModelFamily, formulation::Symbol; kwargs...)
+    return construct_plus_recipe(family; formulation, kwargs...)
 end
 
 """Replay a recipe with an explicit family and return its resolved manifest."""

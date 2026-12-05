@@ -3,6 +3,7 @@ export default_processes
 export plankton_roles
 export ModelSetting
 export setting_definitions
+export select_formulation
 
 """A configurable scientific property of a model family.
 
@@ -28,6 +29,20 @@ ModelSetting(default; domain::Symbol=:finite) = ModelSetting(default, domain)
 
 """Return configurable scientific properties defined by a model family."""
 setting_definitions(::AbstractModelFamily) = (;)
+
+"""Select a named scientific formulation of a model family at construction time.
+
+External packages extend `select_formulation(::MyFamily, ::Val{:alternative})` to return
+an `AbstractModelFamily` providing the selected components, processes, parameters, and
+settings. Selected providers retain the same `Construction.family_id` as the base family.
+The default formulation uses the given family unchanged.
+"""
+select_formulation(family::AbstractModelFamily, ::Val{:default}) = family
+function select_formulation(family::AbstractModelFamily, ::Val{Name}) where {Name}
+    return throw(
+        ArgumentError("unknown model formulation $(repr(Name)) for $(typeof(family))")
+    )
+end
 
 """Map user-facing plankton roles to logical components, e.g. `phytoplankton => :P`."""
 function plankton_roles(::AbstractModelFamily)

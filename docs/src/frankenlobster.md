@@ -37,6 +37,10 @@ plankton = FrankenLOBSTER.construct(;
 bgc = LOBSTER(grid; plankton)
 ```
 
+FrankenLOBSTER also offers `FrankenLOBSTER.construct(:toymodel; grid)`, which
+selects its calibrated scientific formulation, including its own process and
+parameter defaults.
+
 PFT names are canonicalized in name order and each explicit diameter list in
 ascending order. Realized SizeClasses are named `<PFT>_1`, `<PFT>_2`, etc.,
 so positional parameter overrides follow that realized order. **Named** overrides
@@ -82,7 +86,7 @@ equations.
 ## Recipes
 
 `construct_plus_recipe` returns the plankton component and a `ModelRecipe`.
-The `agate.model_recipe.v0.3` document captures the family label, size
+The `agate.model_recipe.v0.4` document captures the family and named formulation, size
 structure, parameters, settings and sinking configuration. Export a recipe as JSON and
 reconstruct it with the execution grid of your choice:
 

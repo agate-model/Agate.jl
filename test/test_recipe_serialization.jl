@@ -26,13 +26,18 @@ function Agate.Parameters.parameter_definitions(::AlternativeTestNPZFamily)
         (detritus_remineralization=Agate.Parameters.Parameter(2e-5),),
     )
 end
+function Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:alternative})
+    return AlternativeTestNPZFamily()
+end
 
 modified(f::Function, x) = (copy=deepcopy(x); f(copy); copy)
 function rehashed(f::Function, x)
     return modified(x) do document
         f(document)
         return document["content_hash"] = Agate.Construction._recipe_hash(
-            Symbol(document["family"]), document["realization"]
+            Symbol(document["family"]),
+            document["realization"];
+            formulation=Symbol(document["formulation"]),
         )
     end
 end
@@ -101,9 +106,11 @@ end
     @test decoded == recipe
     @test encoded["schema"] ==
         Agate.Construction.recipe_schema() ==
-        "agate.model_recipe.v0.3"
+        "agate.model_recipe.v0.4"
     @test encoded["family"] == "TestNPZ"
-    @test Set(keys(encoded)) == Set(("schema", "family", "realization", "content_hash"))
+    @test encoded["formulation"] == "default"
+    @test Set(keys(encoded)) ==
+        Set(("schema", "family", "formulation", "realization", "content_hash"))
     @test Set(keys(encoded["realization"])) == Set((
         "plankton_pfts",
         "parameter_overrides",
@@ -117,6 +124,15 @@ end
     @test recipe.parameter_overrides == inputs.parameter_overrides
     @test recipe.sinking_tracers == inputs.sinking_tracers
     @test !recipe.open_bottom
+
+    # Existing v0.3 recipes remain readable as the default formulation.
+    previous = deepcopy(encoded)
+    previous["schema"] = "agate.model_recipe.v0.3"
+    delete!(previous, "formulation")
+    previous["content_hash"] = Agate.Construction._recipe_hash(
+        recipe.family, previous["realization"]; schema=previous["schema"]
+    )
+    @test decode_recipe(previous) == recipe
 
     reconstructed, manifest = construct_plus_manifest(family, decoded; grid)
     @test reconstructed.parameters == original.parameters
@@ -177,6 +193,13 @@ end
         family; plankton_pfts=pfts, grid=BoxModelGrid(Float64)
     )
     @test encode_recipe(float32_recipe) == encode_recipe(float64_recipe)
+    # The same precision-independent recipe identity applies to named formulations.
+    alternative_recipe32 = construct_plus_recipe(
+        family, :alternative; plankton_pfts=pfts, grid
+    )[2]
+    @test encode_recipe(alternative_recipe32) == encode_recipe(
+        capture_model_recipe(family; formulation=:alternative, plankton_pfts=pfts)
+    )
     _, manifest64 = construct_plus_manifest(
         family, float32_recipe; grid=BoxModelGrid(Float64)
     )

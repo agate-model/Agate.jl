@@ -9,17 +9,23 @@ end
 
 """Canonical construction inputs for an explicitly selected model family.
 
-`ModelRecipe` records the family label and canonical construction configuration.
+`ModelRecipe` records family/formulation labels and canonical construction configuration.
 The selected provider and Julia environment determine the implementation on replay.
 Named mapping order is canonicalized for recipe equality and content hashing.
 """
 struct ModelRecipe{PlanktonPFTs,ParameterOverrides,SettingOverrides,SinkingTracers}
     family::Symbol
+    formulation::Symbol
     plankton_pfts::PlanktonPFTs
     parameter_overrides::ParameterOverrides
     setting_overrides::SettingOverrides
     sinking_tracers::SinkingTracers
     open_bottom::Bool
+end
+
+# Preserve construction of recipes using the original six-argument default-formulation API.
+function ModelRecipe(family::Symbol, pfts, parameters, settings, sinking, bottom::Bool)
+    return ModelRecipe(family, :default, pfts, parameters, settings, sinking, bottom)
 end
 
 """Resolved deterministic scientific state produced by model construction.
@@ -52,9 +58,12 @@ struct ModelManifest{
     scalar_type::Type{ScalarType}
 end
 
-_recipe_identity(family::Symbol, realization) = (; family, realization)
 function _recipe_identity(recipe::ModelRecipe)
-    return _recipe_identity(recipe.family, _encode_realization(recipe))
+    return (;
+        family=recipe.family,
+        formulation=recipe.formulation,
+        realization=_encode_realization(recipe),
+    )
 end
 
 function _manifest_identity(manifest::ModelManifest)
@@ -98,6 +107,7 @@ end
 function capture_model_recipe(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple,
+    formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -107,9 +117,11 @@ function capture_model_recipe(
     family_id_value isa Symbol || throw(
         ArgumentError("family_id must return a Symbol; got $(typeof(family_id_value)).")
     )
-    plankton_pfts = _canonical_recipe_realization(family, plankton_pfts)
+    selected = _selected_family(family, formulation)
+    plankton_pfts = _canonical_recipe_realization(selected, plankton_pfts)
     return ModelRecipe(
         family_id_value,
+        formulation,
         deepcopy(plankton_pfts),
         deepcopy(parameter_overrides),
         deepcopy(setting_overrides),
