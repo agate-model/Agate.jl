@@ -6,6 +6,7 @@ inspect what a constructed model exposes without digging into generated types.
 module Introspection
 
 export tracer_names
+export tracer_indices
 export auxiliary_field_names
 export parameter_names
 export parameter_domains
@@ -49,6 +50,16 @@ The ordering matches Oceananigans / OceanBioME state-vector conventions.
 """
 @inline tracer_names(bgc)::Vector{Symbol} =
     collect(required_biogeochemical_tracers(_introspection_target(bgc)))
+
+"""    tracer_indices(bgc) -> NamedTuple
+
+Return a mapping from each tracer name to its one-based position in the ODE state vector.
+For example, `tracer_indices(bgc).P_1` selects phytoplankton tracer `P_1`.
+"""
+function tracer_indices(bgc)
+    names = Tuple(required_biogeochemical_tracers(_introspection_target(bgc)))
+    return NamedTuple{names}(ntuple(identity, length(names)))
+end
 
 """    auxiliary_field_names(bgc) -> Vector{Symbol}
 

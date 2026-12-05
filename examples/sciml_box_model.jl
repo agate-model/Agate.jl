@@ -5,7 +5,7 @@
 
 using Onyx
 using Agate.Runtime: ode_problem
-using Agate.Introspection: tracer_names
+using Agate.Introspection: tracer_names, tracer_indices
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
 using Oceananigans.Units: day
@@ -16,12 +16,11 @@ using CairoMakie
 bgc = Onyx.construct()
 tracers = tracer_names(bgc)
 initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
-# Arrange the initial concentrations in the model's tracer order.
-u0 = [initial_conditions[name] for name in tracers]
+# Agate arranges the named initial concentrations in the model's tracer order.
 auxiliary = (PAR=100.0,)
-tspan = (0.0, 30day)
+t_end = 30day
 
-prob = ode_problem(bgc, u0, tspan; auxiliary)
+prob = ode_problem(bgc, initial_conditions, t_end; auxiliary)
 sol = solve(prob, Tsit5(); saveat=day)
 @assert successful_retcode(sol) #hide
 nothing #hide
@@ -34,6 +33,34 @@ end
 axislegend(ax)
 fig
 
+# ## Independent boxes on a 4 × 4 grid
+
+# SciML can run the same model at each grid cell with different initial nitrate.
+# Cells are independent; exchange between cells requires spatial transport.
+
+using SciMLBase: EnsembleProblem, EnsembleThreads, remake
+
+N0 = [4.0 + 0.4x + 0.2y for x in 1:4, y in 1:4]
+idx = tracer_indices(bgc)
+
+ensemble = EnsembleProblem(prob; prob_func=(p, ctx) -> begin
+    u0 = copy(p.u0)
+    u0[idx.N] = N0[ctx.sim_id]
+    remake(p; u0)
+end)
+
+ensemble_sol = solve(
+    ensemble, Tsit5(), EnsembleThreads(); trajectories=length(N0), saveat=t_end
+)
+@assert all(successful_retcode, ensemble_sol.u) #hide
+
+P_final = reshape([s.u[end][idx.P_1] for s in ensemble_sol.u], size(N0))
+fig = Figure()
+ax = Axis(fig[1, 1]; xlabel="Grid x", ylabel="Grid y")
+hm = heatmap!(ax, P_final)
+Colorbar(fig[1, 2], hm; label="Final P_1 (mmol N m^-3)")
+fig
+
 # ## Biogeochemical diagnostics
 
 # Diagnostics are also supported when running models with SciML. Select the rates
@@ -42,8 +69,8 @@ fig
 using Agate.Diagnostics
 
 rates = biogeochemical_diagnostics(bgc, (NPP, GrazingLoss, MortalityLoss); tracer=:P)
-diagnostic_prob = ode_problem(bgc, u0, tspan; auxiliary, diagnostics=rates)
-diagnostic_sol = solve(diagnostic_prob, Tsit5(); saveat=collect(tspan))
+diagnostic_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, diagnostics=rates)
+diagnostic_sol = solve(diagnostic_prob, Tsit5(); saveat=collect(diagnostic_prob.tspan))
 @assert successful_retcode(diagnostic_sol) #hide
 
 # The cumulative diagnostics follow the tracer concentrations in the solution.
@@ -51,8 +78,8 @@ diagnostic_sol = solve(diagnostic_prob, Tsit5(); saveat=collect(tspan))
 # elapsed time to obtain mean rates. Onyx uses nitrogen inventory units, so the
 # NPP proxy and losses below are expressed in mmol N m^-3 d^-1.
 
-integrals = Array(diagnostic_sol)[(length(u0) + 1):end, :]
-mean_rates = (integrals[:, end] - integrals[:, 1]) ./ (last(tspan) - first(tspan)) .* day
+integrals = Array(diagnostic_sol)[(length(tracers) + 1):end, :]
+mean_rates = (integrals[:, end] - integrals[:, 1]) ./ t_end .* day
 NamedTuple{keys(rates)}(Tuple(mean_rates))
 
 # See the [diagnostics guide](@ref biogeochemical_diagnostics_guide) for available

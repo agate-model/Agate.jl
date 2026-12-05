@@ -2,6 +2,7 @@ using Agate
 using Agate.Processes: Growth, Grazing
 using Agate.Introspection:
     tracer_names,
+    tracer_indices,
     parameter_names,
     parameter_domains,
     pfts,
@@ -19,6 +20,7 @@ using Test
         bgc = runtime_npz_model(; grid=dummy_grid(Float32))
 
         @test tracer_names(bgc) == [:N, :D, :P_1, :P_2, :Z_1, :Z_2]
+        @test tracer_indices(bgc) == (N=1, D=2, P_1=3, P_2=4, Z_1=5, Z_2=6)
 
         groups = tracer_groups(bgc)
         @test groups.all == tracer_names(bgc)
@@ -76,6 +78,7 @@ using Test
             plankton_pfts=runtime_npz_named_pfts(), grid=dummy_grid(Float32)
         )
 
+        @test keys(tracer_indices(named_bgc)) == Tuple(tracer_names(named_bgc))
         named_pfts = pfts(named_bgc)
         @test keys(named_pfts) == (:diat, :dino, :mesozoo, :microzoo)
         @test named_pfts.microzoo == [:microzoo_1, :microzoo_2]
@@ -118,6 +121,7 @@ using Test
         groups = tracer_groups(model)
 
         @test tracer_names(model) == [:X, :Y]
+        @test tracer_indices(model) == (X=1, Y=2)
         @test (groups.all, groups.plankton, groups.nonplankton, groups.entities_by_pft) ==
             ([:X, :Y], Symbol[], [:X, :Y], NamedTuple())
         @test pfts(model) == NamedTuple()

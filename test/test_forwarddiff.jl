@@ -63,6 +63,18 @@ end
         return du[p1_index]
     end
 
+    # Mixed Dual/Float64 named initial conditions retain the AD element type.
+    function p_1_tendency_with_initial_n(n)
+        named = merge(runtime_npz_test_state(), (; N=n))
+        prob = Agate.Runtime.ode_problem(
+            base_bgc, named, (0.0, day); auxiliary=(; PAR=100.0)
+        )
+        du = similar(prob.u0)
+        prob.f(du, prob.u0, prob.p, 0.0)
+        return du[p1_index]
+    end
+    @test !iszero(ForwardDiff.derivative(p_1_tendency_with_initial_n, 7.0))
+
     dP_1_dmu = ForwardDiff.derivative(p_1_tendency_with_active_growth_rate, mu0)
     @test isfinite(dP_1_dmu)
 

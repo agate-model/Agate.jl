@@ -1,13 +1,16 @@
 using SciMLBase: ODEProblem
 
 """
-    ode_problem(bgc, u0, tspan; p=nothing, active_parameters=nothing,
+    ode_problem(bgc, initial_conditions, tspan; p=nothing, active_parameters=nothing,
                 auxiliary=(;), coordinates=(0, 0, 0), diagnostics=())
 
 Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
-`u0` contains the initial concentrations in runtime tracer order. `auxiliary`
-provides constant or time-dependent forcing. Active parameter vectors must use
-one-based indexing, including when remaking the problem.
+`initial_conditions` may be a NamedTuple of tracer concentrations in any order,
+or a vector in runtime tracer order. Named inputs must contain exactly the model's
+tracer names. Their numeric values are promoted to a common element type.
+`tspan` may be a final time (starting at zero) or a `(start, stop)` tuple.
+`auxiliary` provides constant or time-dependent forcing. Active parameter
+vectors must use one-based indexing, including when remaking the problem.
 
 Pass diagnostic selectors or a prepared [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
 evaluator as `diagnostics`. Cumulative integrals of the selected rates are appended
@@ -86,6 +89,20 @@ function ode_problem(
     else
         ODEProblem(rhs!, initial_state, tspan, p)
     end
+end
+
+function ode_problem(bgc, initial_conditions::NamedTuple, tspan; kwargs...)
+    tracers = required_biogeochemical_tracers(bgc)
+    names = keys(initial_conditions)
+    missing = filter(name -> !(name in names), tracers)
+    unexpected = filter(name -> !(name in tracers), names)
+    (isempty(missing) && isempty(unexpected)) || throw(
+        ArgumentError(
+            "`initial_conditions` missing tracers $(missing); unexpected tracers $(unexpected).",
+        ),
+    )
+    u0 = collect(promote((initial_conditions[name] for name in tracers)...))
+    return ode_problem(bgc, u0, tspan; kwargs...)
 end
 
 # The disabled path specializes on the empty tuple. No diagnostic state or rate

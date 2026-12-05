@@ -199,7 +199,7 @@ using Agate.Construction: active_traits, realize_trait_parameters
 using Agate.Runtime: ode_problem
 
 # family and recipe specify the fixed scientific configuration;
-# u0, tspan and auxiliary specify the box-model experiment.
+# initial_conditions, tspan and auxiliary specify the box-model experiment.
 traits = active_traits(
     family,
     recipe;
@@ -208,7 +208,7 @@ traits = active_traits(
 tau = copy(traits.values)
 p = realize_trait_parameters(traits, tau)
 prob = ode_problem(
-    traits.bgc, u0, tspan; p, active_parameters=traits.active_parameters, auxiliary
+    traits.bgc, initial_conditions, tspan; p, active_parameters=traits.active_parameters, auxiliary
 )
 ```
 
@@ -322,6 +322,7 @@ Agate.Integrations.npd_configuration
 Agate.Introspection.model_summary
 Agate.Introspection.describe
 Agate.Introspection.tracer_names
+Agate.Introspection.tracer_indices
 Agate.Introspection.auxiliary_field_names
 Agate.Introspection.parameter_names
 Agate.Introspection.parameter_domains

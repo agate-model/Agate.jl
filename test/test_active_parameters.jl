@@ -174,6 +174,45 @@ end
     )
 end
 
+@testset "ODE problem named initial conditions" begin
+    bgc = runtime_npz_growth_fixture()
+    state = runtime_npz_test_state()
+    named = (;
+        Z_2=state.Z_2, P_1=state.P_1, N=state.N, Z_1=state.Z_1, D=state.D, P_2=state.P_2
+    )
+    tspan, auxiliary = (0.0, day), (; PAR=100.0)
+    active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
+    p = copy(active.values)
+
+    from_names = Agate.Runtime.ode_problem(
+        bgc, named, tspan; p, active_parameters=active, auxiliary
+    )
+    from_vector = Agate.Runtime.ode_problem(
+        bgc, runtime_npz_u0(), tspan; p, active_parameters=active, auxiliary
+    )
+    @test from_names.u0 == from_vector.u0
+    @test Agate.Runtime.ode_problem(bgc, named, day; auxiliary).tspan == tspan
+    @test Agate.Runtime.ode_problem(bgc, named, (day, 2day); auxiliary).tspan ==
+        (day, 2day)
+    du_named, du_vector = similar(from_names.u0), similar(from_vector.u0)
+    from_names.f(du_named, from_names.u0, from_names.p, 0.0)
+    from_vector.f(du_vector, from_vector.u0, from_vector.p, 0.0)
+    @test du_named ≈ du_vector
+
+    @test eltype(
+        Agate.Runtime.ode_problem(bgc, runtime_npz_test_state(Float32), tspan; auxiliary).u0
+    ) === Float32
+
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
+    @test Agate.Runtime.ode_problem(bgc, named, tspan; auxiliary, diagnostics=rates).u0 ==
+        [from_vector.u0; 0.0]
+
+    @test_throws ArgumentError Agate.Runtime.ode_problem(bgc, (; N=7.0), tspan)
+    @test_throws ArgumentError Agate.Runtime.ode_problem(
+        bgc, merge(state, (; unexpected=1.0)), tspan
+    )
+end
+
 @testset "active parameter selector validation" begin
     base_bgc = runtime_npz_model()
     for name in
