@@ -11,11 +11,14 @@ function _canonical_json(x)
     return JSON.json(x)
 end
 
-function _recipe_hash(family::Symbol, realization)
+function _recipe_hash(
+    family::Symbol, realization; formulation::Symbol=:default, schema=MODEL_RECIPE_SCHEMA
+)
     identity = Dict{String,Any}(
-        "schema" => MODEL_RECIPE_SCHEMA,
+        "schema" => schema,
         "family" => String(family),
         "realization" => realization,
     )
+    schema == MODEL_RECIPE_SCHEMA && (identity["formulation"] = String(formulation))
     return "sha256:" * bytes2hex(sha256(_canonical_json(identity)))
 end

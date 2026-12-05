@@ -32,7 +32,9 @@ function rehashed(f::Function, x)
     return modified(x) do document
         f(document)
         return document["content_hash"] = Agate.Construction._recipe_hash(
-            Symbol(document["family"]), document["realization"]
+            Symbol(document["family"]),
+            document["realization"];
+            formulation=Symbol(document["formulation"]),
         )
     end
 end
@@ -101,9 +103,12 @@ end
     @test decoded == recipe
     @test encoded["schema"] ==
         Agate.Construction.recipe_schema() ==
-        "agate.model_recipe.v0.3"
+        "agate.model_recipe.v0.4"
     @test encoded["family"] == "TestNPZ"
-    @test Set(keys(encoded)) == Set(("schema", "family", "realization", "content_hash"))
+    @test encoded["formulation"] == "default"
+    @test Set(keys(encoded)) == Set((
+        "schema", "family", "formulation", "realization", "content_hash"
+    ))
     @test Set(keys(encoded["realization"])) == Set((
         "plankton_pfts",
         "parameter_overrides",
@@ -117,6 +122,15 @@ end
     @test recipe.parameter_overrides == inputs.parameter_overrides
     @test recipe.sinking_tracers == inputs.sinking_tracers
     @test !recipe.open_bottom
+
+    # Existing v0.3 recipes remain readable as the default formulation.
+    previous = deepcopy(encoded)
+    previous["schema"] = "agate.model_recipe.v0.3"
+    delete!(previous, "formulation")
+    previous["content_hash"] = Agate.Construction._recipe_hash(
+        recipe.family, previous["realization"]; schema=previous["schema"]
+    )
+    @test decode_recipe(previous) == recipe
 
     reconstructed, manifest = construct_plus_manifest(family, decoded; grid)
     @test reconstructed.parameters == original.parameters

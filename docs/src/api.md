@@ -272,13 +272,38 @@ Agate.Processes.process_specific_rate
 
 ## Named families, recipes, and replay
 
-Named model families support recipe replay around the same definition-driven process compiler. `ModelRecipe` is the `agate.model_recipe.v0.3` family/realization document: it records the family label, canonical plankton/size realization, process parameter overrides, model-setting overrides, sinking choices, and bottom state. Named scientific mappings are canonicalized for recipe equality and content hashing. The selected model provider supplies the canonical component/process definition and setting defaults on replay; the Julia environment identifies the exact implementation. `ModelManifest` records the resolved execution state, including fully resolved model settings.
+Named model families use the same process compiler as direct definitions. A `ModelRecipe`
+(`agate.model_recipe.v0.4`) records the family, **named formulation**, canonical PFT realization,
+parameter and setting overrides, sinking configuration, and bottom state. Formulation identity
+participates in recipe equality and content hashing. Existing `v0.3` recipes import as
+`:default` and can be exported using `v0.4`. The selected provider supplies the scientific
+definitions on replay; the Julia environment identifies their implementation. `ModelManifest`
+records resolved parameters and model settings.
 
-External family packages subtype `AbstractModelFamily`, provide `default_components`, `default_processes`, and `parameter_definitions`, and identify their recipes with `family_id`. Family-level scientific properties that are not inputs to an individual process equation are declared separately with `setting_definitions` and `ModelSetting`; examples include elemental or diagnostic ratios used by an integration layer. User-facing constructors translate family-specific keywords into `plankton_pfts`, process `parameter_overrides`, and optional `setting_overrides`, then call `Construction.construct(family; ...)`. `normalize_pft_size_structure` resolves the named-family `(n=0,)` shorthand before size validation. Recipes are captured with `capture_model_recipe`, the durable schema identifier is available through `recipe_schema`, and replay explicitly selects the provider through `construct(family, recipe)` or `construct_plus_manifest(family, recipe)`. `import_recipe(path)` reads a recipe configuration for replay with the selected family.
+External packages implement `AbstractModelFamily`, `default_components`, `default_processes`,
+`parameter_definitions`, and `family_id`. To provide another formulation, extend
+`ModelFamilies.select_formulation` to return a family variant with the **same** `family_id`:
+
+```julia
+Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:blackledge2026}) =
+    MyFamily{:blackledge2026}()
+```
+
+Each variant supplies its own process definitions, parameter defaults and
+`setting_definitions`. Scientific `ModelSetting` values (for example, elemental or diagnostic
+ratios) are separate from process parameters. Constructors translate package-specific keywords
+into `plankton_pfts`, `parameter_overrides`, and `setting_overrides`, and call
+`Construction.construct(family; formulation=:blackledge2026, ...)`. A package may expose this as
+`MyModel.construct(:blackledge2026)`. `construct_plus_recipe` captures the choice;
+`construct(family, recipe)` and `construct_plus_manifest` replay it; `active_traits` selects
+the same scientific provider for sensitivity analysis. `plankton_realization` supports the
+same `formulation` keyword for named PFT size structures. `recipe_schema` reports the
+serialization version, and `import_recipe(path)` reads stored model configurations.
 
 ```@docs
 Agate.ModelFamilies.ModelSetting
 Agate.ModelFamilies.setting_definitions
+Agate.ModelFamilies.select_formulation
 Agate.Construction.ModelRecipe
 Agate.Construction.ModelManifest
 Agate.Construction.construct_plus_manifest

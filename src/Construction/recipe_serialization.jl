@@ -8,11 +8,14 @@ using ..Library.Allometry:
     allometric_relationship_identifier,
     allometric_relationship_from_identifier
 
-const MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.3"
+const MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.4"
+const PREVIOUS_MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.3"
 
 """Return the durable model-recipe schema identifier supported by this Agate version."""
 recipe_schema() = MODEL_RECIPE_SCHEMA
-const _RECIPE_DOCUMENT_KEYS = ("schema", "family", "realization", "content_hash")
+const _RECIPE_DOCUMENT_KEYS = (
+    "schema", "family", "formulation", "realization", "content_hash"
+)
 const _REALIZATION_KEYS = (
     "plankton_pfts",
     "parameter_overrides",
@@ -401,7 +404,7 @@ end
 
 """Encode model configuration with a deterministic content hash.
 
-The hash identifies the recorded family label and construction inputs.
+The hash identifies the recorded family, formulation, and construction inputs.
 Reproducible execution uses the selected model provider and its resolved Julia environment.
 """
 function encode_recipe(recipe::ModelRecipe)
@@ -409,8 +412,11 @@ function encode_recipe(recipe::ModelRecipe)
     return Dict{String,Any}(
         "schema" => MODEL_RECIPE_SCHEMA,
         "family" => String(recipe.family),
+        "formulation" => String(recipe.formulation),
         "realization" => realization,
-        "content_hash" => _recipe_hash(recipe.family, realization),
+        "content_hash" => _recipe_hash(
+            recipe.family, realization; formulation=recipe.formulation
+        ),
     )
 end
 
@@ -422,19 +428,28 @@ function decode_recipe(document::AbstractDict)
     schema = _string(
         _required(document, "schema", "Recipe document"), "Recipe document.schema"
     )
-    schema == MODEL_RECIPE_SCHEMA || throw(
+    schema in (MODEL_RECIPE_SCHEMA, PREVIOUS_MODEL_RECIPE_SCHEMA) || throw(
         ArgumentError(
-            "Unsupported Agate recipe schema $(repr(schema)); supported schema is " *
-            "$(repr(MODEL_RECIPE_SCHEMA)).",
+            "Unsupported Agate recipe schema $(repr(schema)); supported schemas are " *
+            "$(repr(PREVIOUS_MODEL_RECIPE_SCHEMA)) and $(repr(MODEL_RECIPE_SCHEMA)).",
         ),
     )
-    document = _complete_object(document, _RECIPE_DOCUMENT_KEYS, "Recipe document")
+    keys_required = if schema == MODEL_RECIPE_SCHEMA
+        _RECIPE_DOCUMENT_KEYS
+    else
+        ("schema", "family", "realization", "content_hash")
+    end
+    document = _complete_object(document, keys_required, "Recipe document")
     family_id_value = _symbol(document["family"], "Recipe document.family")
+    formulation = _symbol(
+        get(document, "formulation", "default"), "Recipe document.formulation"
+    )
     realization = _decode_realization(
         document["realization"], "Recipe document.realization"
     )
     recipe = ModelRecipe(
         family_id_value,
+        formulation,
         realization.plankton_pfts,
         realization.parameter_overrides,
         realization.setting_overrides,
@@ -442,7 +457,9 @@ function decode_recipe(document::AbstractDict)
         realization.open_bottom,
     )
     recorded_hash = _string(document["content_hash"], "Recipe document.content_hash")
-    recorded_hash == _recipe_hash(family_id_value, _encode_realization(recipe)) || throw(
+    recorded_hash == _recipe_hash(
+        family_id_value, _encode_realization(recipe); formulation, schema
+    ) || throw(
         ArgumentError(
             "Recipe document.content_hash does not match the canonical recipe content."
         ),
