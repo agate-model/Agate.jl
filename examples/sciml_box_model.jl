@@ -16,7 +16,9 @@ using CairoMakie
 bgc = Onyx.construct()
 tracers = tracer_names(bgc)
 initial_conditions = (N=7.0, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
+
 # Agate arranges the named initial concentrations in the model's tracer order.
+
 auxiliary = (PAR=100.0,)
 t_end = 30day
 
@@ -33,11 +35,32 @@ end
 axislegend(ax)
 fig
 
-# ## Independent boxes with fixed nitrate on a 4 × 4 grid
+# ## Run the model with a fixed tracer
 
-# SciML can run independent boxes with different *fixed* nitrate concentrations.
-# A compensating external flux balances the net biological nitrate tendency;
-# transport between grid cells requires a spatially coupled model.
+# Any tracer can be held at its initial concentration using `fixed_tracers`.
+# Here we prescribe nitrate, with a compensating external flux balancing
+# its net biological tendency.
+
+idx = tracer_indices(bgc)
+fixed_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, fixed_tracers=(:N,))
+fixed_sol = solve(fixed_prob, Tsit5(); saveat=day)
+@assert successful_retcode(fixed_sol) #hide
+@assert all(==(initial_conditions.N), fixed_sol[idx.N, :]) #hide
+nothing #hide
+
+fig = Figure()
+ax = Axis(fig[1, 1]; xlabel="Time (days)", ylabel="Concentration (mmol N m^-3)")
+for (i, name) in enumerate(tracers)
+    lines!(ax, fixed_sol.t ./ day, fixed_sol[i, :]; label=string(name))
+end
+axislegend(ax)
+fig
+
+# ## Explore a grid of fixed nitrate concentrations
+
+# SciML's ensemble interface allows us to explore how the ecosystem responds
+# to different prescribed tracer concentrations. Here we run 16 independent
+# boxes spanning nutrient-depleted to nutrient-replete conditions.
 
 using SciMLBase: EnsembleProblem, EnsembleThreads, remake
 
@@ -47,8 +70,6 @@ N0 = [
     0.30  0.40  0.50   0.75
     1.00  2.00  5.00  10.00
 ]
-idx = tracer_indices(bgc)
-fixed_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, fixed_tracers=(:N,))
 
 ensemble = EnsembleProblem(fixed_prob; prob_func=(p, ctx) -> begin
     u0 = copy(p.u0)
@@ -63,6 +84,7 @@ ensemble_sol = solve(
 @assert all(i -> ensemble_sol.u[i].u[end][idx.N] == N0[i], eachindex(ensemble_sol.u)) #hide
 
 P_final = reshape([s.u[end][idx.P_1] for s in ensemble_sol.u], size(N0))
+
 fig = Figure()
 ax = Axis(fig[1, 1]; xlabel="Grid x", ylabel="Grid y")
 hm = heatmap!(ax, P_final)
@@ -71,8 +93,9 @@ fig
 
 # ## Biogeochemical diagnostics
 
-# Diagnostics are also supported when running models with SciML. Select the rates
-# to integrate during the solve, here production and losses for phytoplankton.
+# In addition to tracer concentrations, we can quantify the biological
+# processes driving ecosystem dynamics. Here we integrate phytoplankton
+# production and losses during the simulation.
 
 using Agate.Diagnostics
 
