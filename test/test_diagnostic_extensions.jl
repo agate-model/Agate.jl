@@ -7,6 +7,7 @@ using Oceananigans: set!, compute!
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
 
+include(joinpath(@__DIR__, "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
 
 @testset "Nonlinear, state and trait diagnostics" begin

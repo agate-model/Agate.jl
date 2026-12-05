@@ -84,6 +84,21 @@ julia -e 'using Pkg; Pkg.activate(); using JuliaFormatter; format("."; verbose=t
 
 The formatting check in CI requires the entire repository to be formatted.
 
+### CPU and AD tests
+
+`Pkg.test()` runs the `test/test_*.jl` files independently in parallel with
+ParallelTestRunner.jl. The number of workers is selected from the available CPUs
+and memory, budgeting 3 GiB per worker for Enzyme-heavy tests.
+Use the automatic default on memory-constrained machines;
+explicit `--jobs=N` overrides the memory-based limit. For example:
+
+```bash
+julia --project=. -e 'using Pkg; Pkg.test()'                          # Automatic parallelism
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=1`)'     # Sequential debugging
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=4`)'     # Four workers
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`test_enzyme`)'  # One test file
+```
+
 ### GPU tests
 
 CUDA execution is opt-in because it requires a compatible GPU/toolkit setup.

@@ -10,6 +10,7 @@ using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
 
+include(joinpath(@__DIR__, "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
 
 @testset "Enzyme downstream diagnostic gradients" begin
