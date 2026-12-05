@@ -56,37 +56,52 @@ end
 axislegend(ax)
 fig
 
-# ## Explore a grid of fixed nitrate concentrations
+# ## Explore nitrate and irradiance together
 
-# SciML's ensemble interface allows us to explore how the ecosystem responds
-# to different prescribed tracer concentrations. Here we run 16 independent
-# boxes spanning nutrient-depleted to nutrient-replete conditions.
+# SciML's ensemble interface lets us explore the ecosystem response to different
+# prescribed tracer concentrations and auxiliary forcing. Here we run 30
+# independent boxes, varying fixed nitrate and constant irradiance (PAR).
 
-using SciMLBase: EnsembleProblem, EnsembleThreads, remake
+using SciMLBase: EnsembleProblem, EnsembleThreads
 
-N0 = [
-    0.00  0.01  0.02   0.05
-    0.10  0.15  0.20   0.25
-    0.30  0.40  0.50   0.75
-    1.00  2.00  5.00  10.00
-]
+N0 = [0.01, 0.1, 0.2, 0.5, 1.0, 5.0]
+PAR0 = [10.0, 25.0, 50.0, 100.0, 200.0]
 
-ensemble = EnsembleProblem(fixed_prob; prob_func=(p, ctx) -> begin
-    u0 = copy(p.u0)
-    u0[idx.N] = N0[ctx.sim_id]
-    remake(p; u0)
-end)
+conditions = collect(Iterators.product(N0, PAR0))
+
+ensemble = EnsembleProblem(
+    fixed_prob;
+    prob_func=(_, ctx) -> begin
+        N, PAR = conditions[ctx.sim_id]
+
+        ode_problem(
+            bgc,
+            merge(initial_conditions, (N=N,)),
+            t_end;
+            auxiliary=(PAR=PAR,),
+            fixed_tracers=(:N,),
+        )
+    end,
+)
 
 ensemble_sol = solve(
-    ensemble, Tsit5(), EnsembleThreads(); trajectories=length(N0), saveat=t_end
+    ensemble, Tsit5(), EnsembleThreads(); trajectories=length(conditions), saveat=t_end
 )
 @assert all(successful_retcode, ensemble_sol.u) #hide
-@assert all(i -> ensemble_sol.u[i].u[end][idx.N] == N0[i], eachindex(ensemble_sol.u)) #hide
+@assert [s.u[end][idx.N] for s in ensemble_sol.u] == vec(first.(conditions)) #hide
 
-P_final = reshape([s.u[end][idx.P_1] for s in ensemble_sol.u], size(N0))
+# Plot final P_1 biomass across the sampled nitrate and PAR combinations.
+
+P_final = reshape([s.u[end][idx.P_1] for s in ensemble_sol.u], size(conditions))
 
 fig = Figure()
-ax = Axis(fig[1, 1]; xlabel="Grid x", ylabel="Grid y")
+ax = Axis(
+    fig[1, 1];
+    xlabel="Fixed nitrate (mmol N m^-3)",
+    ylabel="PAR",
+    xticks=(eachindex(N0), string.(N0)),
+    yticks=(eachindex(PAR0), string.(PAR0)),
+)
 hm = heatmap!(ax, P_final)
 Colorbar(fig[1, 2], hm; label="Final P_1 (mmol N m^-3)")
 fig
