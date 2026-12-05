@@ -33,17 +33,19 @@ end
 axislegend(ax)
 fig
 
-# ## Independent boxes on a 4 × 4 grid
+# ## Independent boxes with fixed nitrate on a 4 × 4 grid
 
-# SciML can run the same model at each grid cell with different initial nitrate.
-# Cells are independent; exchange between cells requires spatial transport.
+# SciML can run independent boxes with different *fixed* nitrate concentrations.
+# A compensating external flux balances the net biological nitrate tendency;
+# transport between grid cells requires a spatially coupled model.
 
 using SciMLBase: EnsembleProblem, EnsembleThreads, remake
 
 N0 = [4.0 + 0.4x + 0.2y for x in 1:4, y in 1:4]
 idx = tracer_indices(bgc)
+fixed_prob = ode_problem(bgc, initial_conditions, t_end; auxiliary, fixed_tracers=(:N,))
 
-ensemble = EnsembleProblem(prob; prob_func=(p, ctx) -> begin
+ensemble = EnsembleProblem(fixed_prob; prob_func=(p, ctx) -> begin
     u0 = copy(p.u0)
     u0[idx.N] = N0[ctx.sim_id]
     remake(p; u0)
@@ -53,6 +55,7 @@ ensemble_sol = solve(
     ensemble, Tsit5(), EnsembleThreads(); trajectories=length(N0), saveat=t_end
 )
 @assert all(successful_retcode, ensemble_sol.u) #hide
+@assert all(i -> ensemble_sol.u[i].u[end][idx.N] == N0[i], eachindex(ensemble_sol.u)) #hide
 
 P_final = reshape([s.u[end][idx.P_1] for s in ensemble_sol.u], size(N0))
 fig = Figure()

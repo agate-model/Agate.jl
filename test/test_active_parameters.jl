@@ -120,6 +120,15 @@ end
 
     @test du_fast[p1_index] != du[p1_index]
 
+    fixed = Agate.Runtime.ode_problem(
+        base_bgc, u0, day;
+        p, active_parameters=active_growth, auxiliary=(PAR=100.0,), fixed_tracers=(:N,)
+    )
+    du_fixed = similar(u0)
+    fixed.f(du_fixed, u0, p, 0.0)
+    @test iszero(du_fixed[n_index])
+    @test du_fixed[p1_index] == du[p1_index]
+
     p_scalar = [mu0, 2base_bgc.parameters.detritus_remineralization]
     active_scalar = Agate.Runtime.active_parameters(
         base_bgc; maximum_growth_rate=(:P_1,), detritus_remineralization=true

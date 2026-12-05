@@ -378,6 +378,39 @@ end
     )
 end
 
+@testset "Fixed nitrate box ODE" begin
+    bgc = runtime_npz_growth_fixture()
+    initial_conditions = runtime_npz_test_state()
+    auxiliary = (PAR=100.0,)
+    idx = Agate.Introspection.tracer_indices(bgc)
+    free = ode_problem(bgc, initial_conditions, day; auxiliary)
+    fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,))
+
+    du, du_fixed = similar(free.u0), similar(fixed.u0)
+    free.f(du, free.u0, free.p, 0.0)
+    fixed.f(du_fixed, fixed.u0, fixed.p, 0.0)
+    @test !iszero(du[idx.N])
+    @test iszero(du_fixed[idx.N])
+    @test du_fixed[idx.P_1] ≈ du[idx.P_1]
+
+    sol = solve(fixed, Tsit5(); saveat=day / 4)
+    @test successful_retcode(sol)
+    @test all(u -> u[idx.N] == initial_conditions.N, sol.u)
+    @test sol.u[end][idx.P_1] != initial_conditions.P_1
+
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
+    with_diagnostics = ode_problem(
+        bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,), diagnostics=rates
+    )
+    du_diagnostic = similar(with_diagnostics.u0)
+    with_diagnostics.f(du_diagnostic, with_diagnostics.u0, with_diagnostics.p, 0.0)
+    @test iszero(du_diagnostic[idx.N])
+    @test du_diagnostic[end] ≈ only(rates(bgc, initial_conditions; auxiliary))
+    @test_throws ArgumentError ode_problem(
+        bgc, initial_conditions, day; auxiliary, fixed_tracers=(:unknown,)
+    )
+end
+
 @testset "Online integrated diagnostic rates" begin
     # A linear mortality model supplies an exact integral, not a second numerical
     # implementation of the same diagnostic expression.
