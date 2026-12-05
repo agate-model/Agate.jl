@@ -2,15 +2,20 @@ using SciMLBase: ODEProblem
 
 """
     ode_problem(bgc, initial_conditions, tspan; p=nothing, active_parameters=nothing,
-                auxiliary=(;), coordinates=(0, 0, 0), diagnostics=())
+                auxiliary=(;), coordinates=(0, 0, 0), diagnostics=(),
+                fixed_tracers=())
 
 Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
 `initial_conditions` may be a NamedTuple of tracer concentrations in any order,
 or a vector in runtime tracer order. Named inputs must contain exactly the model's
 tracer names. Their numeric values are promoted to a common element type.
 `tspan` may be a final time (starting at zero) or a `(start, stop)` tuple.
-`auxiliary` provides constant or time-dependent forcing. Active parameter
-vectors must use one-based indexing, including when remaking the problem.
+`auxiliary` provides constant or time-dependent forcing. Pass tracer symbols as
+`fixed_tracers=(:N,)` to hold their concentrations at their initial values
+while other tracers evolve. Biological process rates and diagnostics are
+unchanged; the zeroed net tendencies imply compensating external fluxes.
+Active parameter vectors must use one-based indexing, including when remaking
+the problem.
 
 Pass diagnostic selectors or a prepared [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
 evaluator as `diagnostics`. Cumulative integrals of the selected rates are appended
@@ -31,6 +36,7 @@ function ode_problem(
     auxiliary=(;),
     coordinates=(0, 0, 0),
     diagnostics=(),
+    fixed_tracers=(),
 )
     validate_active_parameters(bgc, p, active_parameters)
     active_map = active_parameters === nothing ? (;) : active_parameters.static_map
@@ -44,6 +50,15 @@ function ode_problem(
         ),
     )
 
+    fixed_indices = map(fixed_tracers) do name
+        i = findfirst(==(name), tracer_names)
+        isnothing(i) && throw(
+            ArgumentError(
+                "Unknown fixed tracer $(repr(name)); available tracers: $(tracer_names).",
+            ),
+        )
+        return i
+    end
     tracer_tags = map(Val, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
@@ -63,6 +78,7 @@ function ode_problem(
                 t,
                 selected_diagnostics,
             )
+            zero_fixed_tendencies!(du, fixed_indices)
             return nothing
         end
     else
@@ -80,6 +96,7 @@ function ode_problem(
                 t,
                 selected_diagnostics,
             )
+            zero_fixed_tendencies!(du, fixed_indices)
             return nothing
         end
     end
@@ -103,6 +120,13 @@ function ode_problem(bgc, initial_conditions::NamedTuple, tspan; kwargs...)
     )
     u0 = collect(promote((initial_conditions[name] for name in tracers)...))
     return ode_problem(bgc, u0, tspan; kwargs...)
+end
+
+@inline function zero_fixed_tendencies!(du, indices)
+    for i in indices
+        du[i] = zero(du[i])
+    end
+    return nothing
 end
 
 # The disabled path specializes on the empty tuple. No diagnostic state or rate
