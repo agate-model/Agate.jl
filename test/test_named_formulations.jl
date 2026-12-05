@@ -1,32 +1,51 @@
 using Agate
 using Agate.Construction:
-    construct, construct_plus_recipe, construct_plus_manifest, capture_model_recipe,
-    active_traits, encode_recipe, decode_recipe, plankton_realization
+    construct,
+    construct_plus_recipe,
+    construct_plus_manifest,
+    capture_model_recipe,
+    active_traits,
+    encode_recipe,
+    decode_recipe,
+    plankton_realization
 using Agate.Introspection: model_settings
 using ForwardDiff
 using Test
 
 # Reuse the existing TestNPZFamily fixture; only the scientific differences live here.
 struct AlternativeNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
-Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:alternative}) = AlternativeNPZFamily()
+function Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:alternative})
+    return AlternativeNPZFamily()
+end
 Agate.Construction.family_id(::AlternativeNPZFamily) = :TestNPZ
-Agate.ModelFamilies.plankton_roles(::AlternativeNPZFamily) =
-    (phytoplankton=:P, zooplankton=:Z)
-Agate.ModelFamilies.default_components(::AlternativeNPZFamily) =
-    Agate.ModelFamilies.default_components(TestNPZFamily())
-Agate.ModelFamilies.default_processes(::AlternativeNPZFamily) = merge(
-    Agate.ModelFamilies.default_processes(TestNPZFamily()),
-    (mortality=Agate.Processes.Mortality(
-        Agate.Processes.LinearMortality();
-        plankton=:P, bindings=(rate=:additional_mortality,), products=:D,
-    ),),
-)
-Agate.Parameters.parameter_definitions(::AlternativeNPZFamily) = merge(
-    Agate.Parameters.parameter_definitions(TestNPZFamily()),
-    (additional_mortality=Agate.Parameters.Parameter(2e-5),),
-)
-Agate.ModelFamilies.setting_definitions(::AlternativeNPZFamily) =
-    (carbon_ratio=Agate.ModelFamilies.ModelSetting(7.0; domain=:positive),)
+function Agate.ModelFamilies.plankton_roles(::AlternativeNPZFamily)
+    return (phytoplankton=:P, zooplankton=:Z)
+end
+function Agate.ModelFamilies.default_components(::AlternativeNPZFamily)
+    return Agate.ModelFamilies.default_components(TestNPZFamily())
+end
+function Agate.ModelFamilies.default_processes(::AlternativeNPZFamily)
+    return merge(
+        Agate.ModelFamilies.default_processes(TestNPZFamily()),
+        (
+            mortality=Agate.Processes.Mortality(
+                Agate.Processes.LinearMortality();
+                plankton=:P,
+                bindings=(rate=:additional_mortality,),
+                products=:D,
+            ),
+        ),
+    )
+end
+function Agate.Parameters.parameter_definitions(::AlternativeNPZFamily)
+    return merge(
+        Agate.Parameters.parameter_definitions(TestNPZFamily()),
+        (additional_mortality=Agate.Parameters.Parameter(2e-5),),
+    )
+end
+function Agate.ModelFamilies.setting_definitions(::AlternativeNPZFamily)
+    return (carbon_ratio=Agate.ModelFamilies.ModelSetting(7.0; domain=:positive),)
+end
 
 # Invalid providers must be rejected before Agate attempts to compile them.
 struct WrongNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
@@ -45,13 +64,16 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     @test !hasproperty(default.parameters, :additional_mortality)
     @test alternative.parameters.additional_mortality == fill(2e-5, 2)
     @test model_settings(alternative).carbon_ratio == 7.0
-    @test alternative(Val(:P_1), runtime_npz_args()...) < default(Val(:P_1), runtime_npz_args()...)
+    @test alternative(Val(:P_1), runtime_npz_args()...) <
+        default(Val(:P_1), runtime_npz_args()...)
     @test construct(family; formulation=:alternative, plankton_pfts=pfts).parameters ==
         alternative.parameters
 
     # The same override/validation path applies to each named provider.
     configured, configured_recipe = construct_plus_recipe(
-        family, :alternative; plankton_pfts=pfts,
+        family,
+        :alternative;
+        plankton_pfts=pfts,
         parameter_overrides=(additional_mortality=3e-5,),
         setting_overrides=(carbon_ratio=8.0,),
     )
@@ -78,8 +100,11 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     # Named selection survives canonical PFT realization, serialization, and replay.
     size_structure = (phytoplankton=(P=[2.0, 10.0],), zooplankton=(Z=[20.0, 100.0],))
     @test recipe == capture_model_recipe(
-        family; formulation=:alternative,
-        plankton_pfts=plankton_realization(family, size_structure; formulation=:alternative),
+        family;
+        formulation=:alternative,
+        plankton_pfts=plankton_realization(
+            family, size_structure; formulation=:alternative
+        ),
     )
     encoded = encode_recipe(recipe)
     @test encoded["formulation"] == "alternative"
@@ -94,7 +119,7 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     alternative32, recipe32 = construct_plus_recipe(
         family, :alternative; plankton_pfts=pfts, scalar_type=Float32
     )
-    @test model_settings(alternative32).carbon_ratio == 7f0
+    @test model_settings(alternative32).carbon_ratio == 7.0f0
     @test eltype(alternative32.parameters.additional_mortality) == Float32
     @test encode_recipe(recipe32) == encoded
     traits = active_traits(family, recipe; trait_selection=(specificity=(:Z_1,),))
@@ -102,9 +127,10 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     @test length(traits.values) == 1
 
     active = Agate.Runtime.active_parameters(alternative; maximum_growth_rate=(:P_1,))
-    sensitivity(mu) = Agate.Runtime.parameterized(alternative, [mu]; active_parameters=active)(
-        Val(:P_1), runtime_npz_args()...
-    )
+    sensitivity(mu) =
+        Agate.Runtime.parameterized(alternative, [mu]; active_parameters=active)(
+            Val(:P_1), runtime_npz_args()...
+        )
     derivative = ForwardDiff.derivative(sensitivity, 2e-5)
     @test isfinite(derivative) && !iszero(derivative)
 end

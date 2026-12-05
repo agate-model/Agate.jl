@@ -342,8 +342,9 @@ function construct_npd_plankton(
     return _wrap_npd_runtime(selected, runtime)
 end
 
-construct_npd_plankton(family::AbstractModelFamily, formulation::Symbol; kwargs...) =
-    construct_npd_plankton(family; formulation, kwargs...)
+function construct_npd_plankton(family::AbstractModelFamily, formulation::Symbol; kwargs...)
+    return construct_npd_plankton(family; formulation, kwargs...)
+end
 
 """Construct an NPD plankton component and capture the canonical Agate family recipe."""
 function construct_npd_plankton_plus_recipe(
@@ -375,9 +376,11 @@ function construct_npd_plankton_plus_recipe(
     return _wrap_npd_runtime(selected, runtime), recipe
 end
 
-construct_npd_plankton_plus_recipe(
+function construct_npd_plankton_plus_recipe(
     family::AbstractModelFamily, formulation::Symbol; kwargs...
-) = construct_npd_plankton_plus_recipe(family; formulation, kwargs...)
+)
+    return construct_npd_plankton_plus_recipe(family; formulation, kwargs...)
+end
 
 """Replay an Agate recipe as an OceanBioME NPD component using an explicit family."""
 function construct_npd_plankton(

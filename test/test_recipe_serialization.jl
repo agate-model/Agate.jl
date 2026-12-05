@@ -106,9 +106,8 @@ end
         "agate.model_recipe.v0.4"
     @test encoded["family"] == "TestNPZ"
     @test encoded["formulation"] == "default"
-    @test Set(keys(encoded)) == Set((
-        "schema", "family", "formulation", "realization", "content_hash"
-    ))
+    @test Set(keys(encoded)) ==
+        Set(("schema", "family", "formulation", "realization", "content_hash"))
     @test Set(keys(encoded["realization"])) == Set((
         "plankton_pfts",
         "parameter_overrides",

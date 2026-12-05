@@ -24,8 +24,9 @@ struct ModelRecipe{PlanktonPFTs,ParameterOverrides,SettingOverrides,SinkingTrace
 end
 
 # Preserve construction of recipes using the original six-argument default-formulation API.
-ModelRecipe(family::Symbol, pfts, parameters, settings, sinking, bottom::Bool) =
-    ModelRecipe(family, :default, pfts, parameters, settings, sinking, bottom)
+function ModelRecipe(family::Symbol, pfts, parameters, settings, sinking, bottom::Bool)
+    return ModelRecipe(family, :default, pfts, parameters, settings, sinking, bottom)
+end
 
 """Resolved deterministic scientific state produced by model construction.
 

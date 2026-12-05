@@ -264,12 +264,10 @@ end
 """Choose a formulation-specific provider without changing the recipe family identity."""
 function _selected_family(family::AbstractModelFamily, formulation::Symbol)
     selected = select_formulation(family, Val(formulation))
-    selected isa AbstractModelFamily || throw(
-        ArgumentError("select_formulation must return an AbstractModelFamily")
-    )
-    (selected === family || family_id(selected) == family_id(family)) || throw(
-        ArgumentError("selected formulation must retain the model family_id")
-    )
+    selected isa AbstractModelFamily ||
+        throw(ArgumentError("select_formulation must return an AbstractModelFamily"))
+    (selected === family || family_id(selected) == family_id(family)) ||
+        throw(ArgumentError("selected formulation must retain the model family_id"))
     return selected
 end
 
@@ -358,8 +356,9 @@ function construct(family::AbstractModelFamily; kwargs...)
     return bgc
 end
 
-construct(family::AbstractModelFamily, formulation::Symbol; kwargs...) =
-    construct(family; formulation, kwargs...)
+function construct(family::AbstractModelFamily, formulation::Symbol; kwargs...)
+    return construct(family; formulation, kwargs...)
+end
 
 """
     construct(definition::ModelDefinition; kwargs...) -> bgc
@@ -440,8 +439,9 @@ function construct_plus_recipe(
     return bgc, recipe
 end
 
-construct_plus_recipe(family::AbstractModelFamily, formulation::Symbol; kwargs...) =
-    construct_plus_recipe(family; formulation, kwargs...)
+function construct_plus_recipe(family::AbstractModelFamily, formulation::Symbol; kwargs...)
+    return construct_plus_recipe(family; formulation, kwargs...)
+end
 
 """Replay a recipe with an explicit family and return its resolved manifest."""
 function construct_plus_manifest(

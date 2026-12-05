@@ -285,8 +285,9 @@ External packages implement `AbstractModelFamily`, `default_components`, `defaul
 `ModelFamilies.select_formulation` to return a family variant with the **same** `family_id`:
 
 ```julia
-Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:alternative}) =
-    MyFamily{:alternative}()
+function Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:alternative})
+    return MyFamily{:alternative}()
+end
 ```
 
 Each variant supplies its own process definitions, parameter defaults and

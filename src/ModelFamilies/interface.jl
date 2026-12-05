@@ -39,7 +39,9 @@ The default formulation uses the given family unchanged.
 """
 select_formulation(family::AbstractModelFamily, ::Val{:default}) = family
 function select_formulation(family::AbstractModelFamily, ::Val{Name}) where {Name}
-    throw(ArgumentError("unknown model formulation $(repr(Name)) for $(typeof(family))"))
+    return throw(
+        ArgumentError("unknown model formulation $(repr(Name)) for $(typeof(family))")
+    )
 end
 
 """Map user-facing plankton roles to logical components, e.g. `phytoplankton => :P`."""

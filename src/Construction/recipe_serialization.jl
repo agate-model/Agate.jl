@@ -414,9 +414,8 @@ function encode_recipe(recipe::ModelRecipe)
         "family" => String(recipe.family),
         "formulation" => String(recipe.formulation),
         "realization" => realization,
-        "content_hash" => _recipe_hash(
-            recipe.family, realization; formulation=recipe.formulation
-        ),
+        "content_hash" =>
+            _recipe_hash(recipe.family, realization; formulation=recipe.formulation),
     )
 end
 
@@ -457,13 +456,13 @@ function decode_recipe(document::AbstractDict)
         realization.open_bottom,
     )
     recorded_hash = _string(document["content_hash"], "Recipe document.content_hash")
-    recorded_hash == _recipe_hash(
-        family_id_value, _encode_realization(recipe); formulation, schema
-    ) || throw(
-        ArgumentError(
-            "Recipe document.content_hash does not match the canonical recipe content."
-        ),
-    )
+    recorded_hash ==
+    _recipe_hash(family_id_value, _encode_realization(recipe); formulation, schema) ||
+        throw(
+            ArgumentError(
+                "Recipe document.content_hash does not match the canonical recipe content."
+            ),
+        )
     return recipe
 end
 
