@@ -53,9 +53,11 @@ function ode_problem(
     fixed_indices = map(fixed_tracers) do name
         i = findfirst(==(name), tracer_names)
         isnothing(i) && throw(
-            ArgumentError("Unknown fixed tracer $(repr(name)); available tracers: $(tracer_names).")
+            ArgumentError(
+                "Unknown fixed tracer $(repr(name)); available tracers: $(tracer_names).",
+            ),
         )
-        i
+        return i
     end
     tracer_tags = map(Val, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)

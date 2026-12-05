@@ -121,8 +121,13 @@ end
     @test du_fast[p1_index] != du[p1_index]
 
     fixed = Agate.Runtime.ode_problem(
-        base_bgc, u0, day;
-        p, active_parameters=active_growth, auxiliary=(PAR=100.0,), fixed_tracers=(:N,)
+        base_bgc,
+        u0,
+        day;
+        p,
+        active_parameters=active_growth,
+        auxiliary=(PAR=100.0,),
+        fixed_tracers=(:N,),
     )
     du_fixed = similar(u0)
     fixed.f(du_fixed, u0, p, 0.0)
@@ -201,8 +206,7 @@ end
     )
     @test from_names.u0 == from_vector.u0
     @test Agate.Runtime.ode_problem(bgc, named, day; auxiliary).tspan == tspan
-    @test Agate.Runtime.ode_problem(bgc, named, (day, 2day); auxiliary).tspan ==
-        (day, 2day)
+    @test Agate.Runtime.ode_problem(bgc, named, (day, 2day); auxiliary).tspan == (day, 2day)
     du_named, du_vector = similar(from_names.u0), similar(from_vector.u0)
     from_names.f(du_named, from_names.u0, from_names.p, 0.0)
     from_vector.f(du_vector, from_vector.u0, from_vector.p, 0.0)

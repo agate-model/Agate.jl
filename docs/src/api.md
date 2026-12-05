@@ -208,7 +208,12 @@ traits = active_traits(
 tau = copy(traits.values)
 p = realize_trait_parameters(traits, tau)
 prob = ode_problem(
-    traits.bgc, initial_conditions, tspan; p, active_parameters=traits.active_parameters, auxiliary
+    traits.bgc,
+    initial_conditions,
+    tspan;
+    p,
+    active_parameters=traits.active_parameters,
+    auxiliary,
 )
 ```
 
