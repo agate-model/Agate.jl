@@ -117,14 +117,6 @@ function validate_sinking_tracers(sinking_tracers, layout)
     return nothing
 end
 
-"""Normalize named-family `(n=0,)` shorthand to one implicit SizeClass (`nothing`)."""
-@inline function normalize_pft_size_structure(specification)
-    specification isa NamedTuple || return specification
-    keys(specification) == (:n,) || return specification
-    n = specification.n
-    return n isa Integer && !(n isa Bool) && n == 0 ? nothing : specification
-end
-
 """Translate a family's user-facing plankton roles into canonical logical PFT realization."""
 function plankton_realization(
     family::AbstractModelFamily, size_structure; formulation::Symbol=:default
@@ -143,14 +135,7 @@ function plankton_realization(
         pfts = getproperty(size_structure, role)
         pfts isa NamedTuple ||
             throw(ArgumentError("size_structure.$role must be a NamedTuple"))
-        # PFT-level `0` or `:absent` omits a PFT; `(n=0,)` remains an unsized singleton.
-        present = Tuple(
-            pft for (pft, spec) in pairs(pfts) if
-            spec !== :absent && !(spec isa Integer && !(spec isa Bool) && iszero(spec))
-        )
-        return NamedTuple{present}(
-            Tuple(normalize_pft_size_structure(getproperty(pfts, pft)) for pft in present)
-        )
+        return pfts
     end
     authored = NamedTuple{component_names}(component_values)
     return canonicalize_plankton_realization(default_components(family), authored)

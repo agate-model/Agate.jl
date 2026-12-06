@@ -1,6 +1,6 @@
 using ..ModelFamilies: AbstractModelFamily, default_components
 using ..Parameters: DerivedDefault
-using ..Components: ModelLayout, canonicalize_plankton_realization, diameter_metadata
+using ..Components: ModelLayout, canonicalize_plankton_realization
 
 """Return the stable recipe-family identifier for a model family."""
 function family_id(family::AbstractModelFamily)
@@ -197,7 +197,7 @@ function capture_model_manifest(
         pft_entities,
         tracer_order,
         auxiliary_fields,
-        Tuple(diameter_metadata(diameter) for diameter in layout.size_class_diameters),
+        layout.size_class_diameters,
         deepcopy(interaction_matrix_sources),
         deepcopy(sinking_tracers),
         open_bottom,

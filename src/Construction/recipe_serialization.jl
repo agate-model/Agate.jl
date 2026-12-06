@@ -240,8 +240,6 @@ end
 
 _decode_parameter_overrides(x, path) = _decode_named_parameter_values(x, path)
 
-_encode_diameter_specification(::Nothing) = nothing
-
 function _encode_diameter_specification(spec::DiameterListSpecification)
     return Dict{String,Any}(
         "kind" => "list",
@@ -260,8 +258,8 @@ function _encode_diameter_specification(spec::DiameterRangeSpecification)
 end
 
 function _decode_diameter_specification(x, path)
-    x === nothing && return nothing
-    x isa AbstractDict || throw(ArgumentError("$path must be an object or null."))
+    x isa AbstractDict ||
+        throw(ArgumentError("$path must be a diameter specification object."))
     kind = _string(_required(x, "kind", path), "$path.kind")
     if kind == "list"
         _complete_object(x, ("kind", "diameters"), path)

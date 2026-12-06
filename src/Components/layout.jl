@@ -39,11 +39,6 @@ function _pool_names(components::NamedTuple)
     )
 end
 
-@inline _missing_diameter_sentinel(::Type{FT}) where {FT<:AbstractFloat} = FT(NaN)
-@inline _missing_diameter_sentinel(::Type{T}) where {T<:Real} = zero(T)
-@inline diameter_metadata(diameter::Real) =
-    isfinite(diameter) && diameter > zero(diameter) ? diameter : nothing
-
 @inline function _plankton_state_tracer(size_class::Symbol, state::Symbol, nstates::Int)
     return nstates == 1 ? size_class : Symbol(string(size_class), "_", state)
 end
@@ -96,13 +91,19 @@ function state_tracer(
     return tracers[Int(entity_index)]
 end
 
-"""Return SizeClass diameter metadata for one component.
+"""Return realized SizeClass diameters for one plankton component.
 
-Every present PFT contributes at least one SizeClass. Implicit singleton SizeClasses have no diameter
-metadata; returns `nothing` when all classes are implicit.
+Returns an empty tuple for an empty plankton group, or `nothing` for a material pool.
 """
 function component_diameters(layout::ModelLayout, component::Symbol)
     return _component_value(layout, :component_diameters, component)
+end
+
+# A present PFT always has explicit, positive diameters.
+function _canonicalize_pft_size(structure, path)
+    structure === nothing &&
+        throw(ArgumentError("$path requires explicit diameters; use 0 to omit the PFT"))
+    return canonicalize_diameters(structure; path).specification
 end
 
 function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts=nothing)
@@ -112,11 +113,13 @@ function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts
         values = ntuple(length(plankton_names)) do i
             plankton = plankton_names[i]
             structure = size_structure(getproperty(components, plankton))
-            specification = if isnothing(structure)
-                nothing
-            else
-                canonicalize_diameters(structure; path="component :$plankton size_structure").specification
-            end
+            structure isa Integer &&
+                !(structure isa Bool) &&
+                iszero(structure) &&
+                return (;)
+            specification = _canonicalize_pft_size(
+                structure, "component :$plankton size_structure"
+            )
             return NamedTuple{(plankton,)}((specification,))
         end
         return NamedTuple{plankton_names}(values)
@@ -140,18 +143,24 @@ function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts
             ),
         )
 
-        # PFT identity, not authored mapping order, determines canonical realization order.
-        pfts = Tuple(sort!(collect(keys(authored)); by=String))
+        # Zero-count PFTs are absent; authored mapping order does not affect identity.
+        pfts = Tuple(
+            sort!(
+                Symbol[
+                    pft for (pft, spec) in pairs(authored) if
+                    !(spec isa Integer && !(spec isa Bool) && iszero(spec))
+                ];
+                by=String,
+            ),
+        )
         specifications = ntuple(length(pfts)) do j
             pft = pfts[j]
             pft in assigned &&
                 throw(ArgumentError("plankton PFT :$pft is assigned more than once"))
             push!(assigned, pft)
-            structure = getproperty(authored, pft)
-            isnothing(structure) && return nothing
-            return canonicalize_diameters(
-                structure; path="plankton PFT :$pft size_structure"
-            ).specification
+            return _canonicalize_pft_size(
+                getproperty(authored, pft), "plankton PFT :$pft size_structure"
+            )
         end
         return NamedTuple{pfts}(specifications)
     end
@@ -235,8 +244,7 @@ function realize_model_layout(
         state_names = states(getproperty(components, plankton))
         state_tracer_vectors[plankton] = Dict(state => Symbol[] for state in state_names)
         pfts = getproperty(plankton_pfts, plankton)
-        has_diameters = any(specification -> specification !== nothing, values(pfts))
-        diameters_by_component[plankton] = has_diameters ? Union{Nothing,T}[] : nothing
+        diameters_by_component[plankton] = T[]
     end
 
     size_classes = Symbol[]
@@ -252,18 +260,10 @@ function realize_model_layout(
         component = getproperty(components, plankton)
         for (pft, specification) in pairs(getproperty(plankton_pfts, plankton))
             pft_position += 1
-            realized_diameters = if specification === nothing
-                T[_missing_diameter_sentinel(T)]
-            else
-                realize_diameters(T, specification)
-            end
-            nsizeclasses = length(realized_diameters)
-            # Even without diameter metadata, every PFT contributes one implicit SizeClass.
-            realized_size_classes = if specification === nothing
-                (pft,)
-            else
-                ntuple(i -> Symbol(string(pft), "_", i), nsizeclasses)
-            end
+            realized_diameters = realize_diameters(T, specification)
+            realized_size_classes = ntuple(
+                i -> Symbol(string(pft), "_", i), length(realized_diameters)
+            )
             state_names = states(component)
             nstates = length(state_names)
             pft_global_indices = Int[]
@@ -283,11 +283,7 @@ function realize_model_layout(
                 global_size_class_index = length(size_classes)
                 push!(pft_global_indices, global_size_class_index)
                 push!(entities_by_component[plankton], size_class)
-                plankton_diameters = diameters_by_component[plankton]
-                plankton_diameters === nothing || push!(
-                    plankton_diameters,
-                    specification === nothing ? nothing : realized_diameters[pft_local],
-                )
+                push!(diameters_by_component[plankton], realized_diameters[pft_local])
 
                 for (state_position, state) in pairs(state_names)
                     tracer = physical_tracers[state_position]
@@ -308,9 +304,7 @@ function realize_model_layout(
         state_tracers_by_component[plankton] = NamedTuple{state_names}(
             Tuple(Tuple(state_tracer_vectors[plankton][state]) for state in state_names)
         )
-        plankton_diameters = diameters_by_component[plankton]
-        plankton_diameters === nothing ||
-            (diameters_by_component[plankton] = Tuple(plankton_diameters))
+        diameters_by_component[plankton] = Tuple(diameters_by_component[plankton])
     end
 
     component_entities_values = NamedTuple{component_names}(
@@ -389,9 +383,7 @@ function model_metadata(layout::ModelLayout; parameter_axes=(;), parameter_const
         component_tracers=layout.component_tracers,
         diagnostic_groups,
         plankton_tracers,
-        plankton_diameters=Tuple(
-            diameter_metadata(diameter) for diameter in layout.size_class_diameters
-        ),
+        plankton_diameters=layout.size_class_diameters,
         parameter_axes,
         parameter_constraints,
     )

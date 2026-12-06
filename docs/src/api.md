@@ -52,6 +52,26 @@ Canonicalization establishes scientific meaning. Model realization establishes n
 Parameter planning establishes labelled storage. Runtime indices and array positions implement
 those named structures.
 
+### [PFT size specifications](@id pft-size-specifications)
+
+Use the following forms for a PFT in `plankton_pfts` or a model family's `size_structure` mapping.
+Diameters are equivalent spherical diameters (ESD); each realized SizeClass has an explicit,
+positive, finite diameter.
+
+| Specification                                            | Interpretation                                  |
+|:-------------------------------------------------------- |:----------------------------------------------- |
+| `small = 0`                                              | Absent PFT; no SizeClasses or tracers           |
+| `small = [4.0]`                                          | One SizeClass with ESD 4                        |
+| `small = [2.0, 4.0]`                                     | Two explicitly sized classes (sorted ascending) |
+| `small = (n=3, min_esd=1.0, max_esd=10.0, spacing=:log)` | Three classes spanning the diameter bounds      |
+| `small = 1` or `small = nothing`                         | Invalid; specify `[diameter]` for one class     |
+| `small = (n=0, ...)` or `small = (n=1, ...)`             | Invalid; diameter ranges require `n >= 2`       |
+
+To omit a whole plankton group, supply an empty mapping such as `Z = (;)`.
+Individual omitted PFTs (`small = 0`) are removed during canonicalization.
+With a direct `Plankton` definition, `size_structure` may be omitted when
+`plankton_pfts` is explicitly provided at construction.
+
 ### Components
 
 ```@docs
@@ -310,7 +330,6 @@ Agate.Construction.ModelManifest
 Agate.Construction.construct_plus_manifest
 Agate.Construction.capture_model_recipe
 Agate.Construction.recipe_schema
-Agate.Construction.normalize_pft_size_structure
 Agate.Construction.resolve_construction_scalar_type
 Agate.Introspection.model_settings
 Agate.Construction.family_id

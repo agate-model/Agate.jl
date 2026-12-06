@@ -11,8 +11,7 @@ using ..Components:
     states,
     reference_state,
     composition,
-    component_entities,
-    diameter_metadata
+    component_entities
 using ..ModelFamilies: AbstractModelFamily, default_components, default_processes
 using ..Parameters: Parameter, ConstructionParameter, DerivedDefault, parameter_definitions
 using ..Library.Mortality: linear_loss

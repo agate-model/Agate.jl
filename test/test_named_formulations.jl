@@ -117,7 +117,7 @@ end
 
 @testset "Optional named-family PFT normalization" begin
     family = TestNPZFamily()
-    roles = (phytoplankton=(small=[2.0], large=0), zooplankton=(Z=:absent,))
+    roles = (phytoplankton=(small=[2.0], large=0), zooplankton=(Z=0,))
     pfts = plankton_realization(family, roles; formulation=:alternative)
     @test keys(pfts.P) == (:small,)
     @test pfts.P.small.diameters == [2.0]
@@ -127,10 +127,18 @@ end
     ) == (:N, :D, :small_1)
 
     singleton = plankton_realization(
-        family, (phytoplankton=(single=(n=0,),), zooplankton=(;)); formulation=:alternative
+        family, (phytoplankton=(single=[4.0],), zooplankton=(;)); formulation=:alternative
     )
-    @test singleton.P.single === nothing
+    @test keys(singleton.P) == (:single,)
     @test required_biogeochemical_tracers(
         construct(family; formulation=:alternative, plankton_pfts=singleton)
-    ) == (:N, :D, :single)
+    ) == (:N, :D, :single_1)
+    # Named families use the shared PFT validator tested in test_layout_indices.
+    for invalid in (nothing, 1)
+        @test_throws ArgumentError plankton_realization(
+            family,
+            (phytoplankton=(single=invalid,), zooplankton=(;));
+            formulation=:alternative,
+        )
+    end
 end
