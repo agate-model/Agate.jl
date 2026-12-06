@@ -308,8 +308,6 @@ function _encode_plankton_pfts(plankton_pfts::NamedTuple)
                 "Recipe plankton :$plankton PFT realization must be a NamedTuple."
             ),
         )
-        isempty(pfts) &&
-            throw(ArgumentError("Recipe plankton :$plankton must define a PFT."))
         for pft in keys(pfts)
             pft in assigned && throw(
                 ArgumentError(
@@ -336,7 +334,6 @@ function _decode_plankton_pfts(x, path)
         plankton = Symbol(plankton_key)
         pfts_raw isa AbstractDict ||
             throw(ArgumentError("$path.$plankton_key must be an object."))
-        isempty(pfts_raw) && throw(ArgumentError("$path.$plankton_key cannot be empty."))
 
         pft_names = Symbol[]
         specifications = Any[]

@@ -49,7 +49,7 @@ function _resolved_binding_axis_entities(
 end
 
 function _layout_storage_order(layout::ModelLayout)
-    labels = collect(layout.size_classes)
+    labels = Symbol[layout.size_classes...]
     seen = Set(labels)
     for entities in values(layout.component_entities), entity in entities
         entity in seen && continue

@@ -48,6 +48,15 @@ using Agate.Components:
     @test component_entities(mixed, :P) == (:plain, :sized_1)
     @test component_diameters(mixed, :P) == (nothing, 5.0)
 
+    # An omitted group contributes neither entities nor tracers.
+    optional = realize_model_layout(components; plankton_pfts=(Z=(;), P=(small=[2.0],)))
+    @test component_entities(optional, :Z) == ()
+    @test component_entities(optional, :P) == (:small_1,)
+    @test optional.tracer_order == (:small_1,)
+    @test isempty(
+        realize_model_layout(components; plankton_pfts=(Z=(;), P=(;))).tracer_order
+    )
+
     bad_path = "plankton PFT :P size_structure"
     for invalid in (
         Float64[],

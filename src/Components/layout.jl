@@ -98,7 +98,7 @@ end
 
 """Return SizeClass diameter metadata for one component.
 
-Every PFT contributes at least one SizeClass. Implicit singleton SizeClasses have no diameter
+Every present PFT contributes at least one SizeClass. Implicit singleton SizeClasses have no diameter
 metadata; returns `nothing` when all classes are implicit.
 """
 function component_diameters(layout::ModelLayout, component::Symbol)
@@ -138,9 +138,6 @@ function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts
             ArgumentError(
                 "plankton component :$plankton PFT realization must be a NamedTuple"
             ),
-        )
-        isempty(authored) && throw(
-            ArgumentError("plankton component :$plankton must realize at least one PFT")
         )
 
         # PFT identity, not authored mapping order, determines canonical realization order.
@@ -194,7 +191,7 @@ function _check_new_identities!(
     return nothing
 end
 
-"""Realize canonical plankton/PFT inputs into one `ModelLayout` with at least one SizeClass per PFT."""
+"""Realize canonical plankton/PFT inputs; empty logical plankton groups contribute no tracers."""
 function realize_model_layout(
     components::NamedTuple,
     plankton_pfts::NamedTuple;

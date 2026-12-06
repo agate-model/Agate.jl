@@ -11,6 +11,8 @@ using ..ModelFamilies:
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
 
+import ..Processes
+
 using ..Processes:
     ModelDefinition,
     canonicalize_model,
@@ -141,8 +143,13 @@ function plankton_realization(
         pfts = getproperty(size_structure, role)
         pfts isa NamedTuple ||
             throw(ArgumentError("size_structure.$role must be a NamedTuple"))
-        return NamedTuple{keys(pfts)}(
-            Tuple(normalize_pft_size_structure(value) for value in values(pfts))
+        # PFT-level `0` or `:absent` omits a PFT; `(n=0,)` remains an unsized singleton.
+        present = Tuple(
+            pft for (pft, spec) in pairs(pfts) if
+            spec !== :absent && !(spec isa Integer && !(spec isa Bool) && iszero(spec))
+        )
+        return NamedTuple{present}(
+            Tuple(normalize_pft_size_structure(getproperty(pfts, pft)) for pft in present)
         )
     end
     authored = NamedTuple{component_names}(component_values)
@@ -204,11 +211,24 @@ function _construct_process_definition(
         )
     auxiliary_fields = driver_identities(canonical)
     layout = _realize_process_definition(canonical, T; plankton_pfts, auxiliary_fields)
+    parameter_plan = build_parameter_plan(canonical, layout)
+    # A declared factor requires its driver only when its process realizes rates.
+    # Determine this through the same generic lowering hook used for compilation.
+    provisional = model_process_rates(CompileContext(canonical, layout, parameter_plan))
+    active = Tuple(entry.name for entry in provisional if !isempty(entry.rates))
+    active_processes = NamedTuple{active}(
+        Tuple(getproperty(canonical.processes, name) for name in active)
+    )
+    required_drivers = Processes._canonical_driver_identities(active_processes)
+    if required_drivers != auxiliary_fields
+        auxiliary_fields = required_drivers
+        layout = _realize_process_definition(canonical, T; plankton_pfts, auxiliary_fields)
+        parameter_plan = build_parameter_plan(canonical, layout)
+    end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
     validate_sinking_tracers(sinking_tracers, layout)
     tracer_names = layout.tracer_order
-    parameter_plan = build_parameter_plan(canonical, layout)
     prepared = _prepare_parameter_realization(
         canonical, layout, parameter_plan, parameter_overrides; derivation_owner
     )

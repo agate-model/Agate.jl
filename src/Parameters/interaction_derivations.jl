@@ -41,6 +41,7 @@ function _plankton_entity_indices(
 end
 
 function _require_palatability_diameters(layout::ModelLayout, consumers, prey)
+    (isempty(consumers) || isempty(prey)) && return nothing
     seen = Set{Int}()
     for index in (consumers..., prey...)
         index in seen && continue
@@ -99,7 +100,7 @@ function _prepare_consumer_broadcast(::Type{T}, consumers, nresources) where {T<
             ),
         )
         trait = _require_scalar_vector(T, first(values(params)), first(keys(params)))
-        return [trait[i] for i in consumers, _ in 1:nresources]
+        return T[trait[i] for i in consumers, _ in 1:nresources]
     end
 end
 
