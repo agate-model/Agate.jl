@@ -125,6 +125,7 @@ end
         quota_components(),
         (
             P=Agate.Components.Plankton(;
+                size_structure=[1.0],
                 states=(carbon=:carbon, nitrogen=:nitrogen),
                 reference_state=:carbon,
                 composition=(phosphorus=:phosphorus_to_carbon,),
@@ -172,13 +173,13 @@ end
     growth_rate, uptake_rate = 2 / 3, 0.2
     test_tendencies(
         bgc,
-        (DIC=10.0, DIN=10.0, PO4=10.0, P_carbon=2.0, P_nitrogen=0.3),
+        (DIC=10.0, DIN=10.0, PO4=10.0, P_1_carbon=2.0, P_1_nitrogen=0.3),
         (
             DIC=-growth_rate,
             DIN=-uptake_rate,
             PO4=-0.1 * growth_rate,
-            P_carbon=growth_rate,
-            P_nitrogen=uptake_rate,
+            P_1_carbon=growth_rate,
+            P_1_nitrogen=uptake_rate,
         ),
     )
 end

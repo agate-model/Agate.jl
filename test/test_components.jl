@@ -37,11 +37,13 @@ using Agate.Components:
     @test collect(component_diameters(layout, :P)) ≈ Float32[1, 10, 100]
     @test isnothing(component_diameters(layout, :D))
 
-    scalar_plankton_layout = realize_model_layout((
-        B=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
+    singleton_layout = realize_model_layout((
+        B=Plankton(;
+            states=(carbon=:carbon,), reference_state=:carbon, size_structure=[4.0]
+        ),
     ))
-    @test component_tracers(scalar_plankton_layout, :B) == (:B,)
-    @test isnothing(component_diameters(scalar_plankton_layout, :B))
+    @test component_tracers(singleton_layout, :B) == (:B_1,)
+    @test component_diameters(singleton_layout, :B) == (4.0,)
 
     @test_throws ArgumentError Plankton(; states=nothing, reference_state=:carbon)
     mixed = Plankton(;

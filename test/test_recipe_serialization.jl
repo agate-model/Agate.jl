@@ -149,6 +149,19 @@ end
         @test construct(family, import_recipe(path); grid).parameters == original.parameters
     end
 
+    # Empty communities round-trip through the existing recipe and replay API.
+    for pfts in ((P=(small=[2.0],), Z=0), (P=0, Z=0))
+        model, empty_recipe = construct_plus_recipe(family; plankton_pfts=pfts)
+        document = encode_recipe(empty_recipe)
+        @test isempty(document["realization"]["plankton_pfts"]["Z"])
+        @test length(document["realization"]["plankton_pfts"]["P"]) ==
+            length(empty_recipe.plankton_pfts.P)
+        decoded = decode_recipe(document)
+        @test decoded == empty_recipe
+        @test encode_recipe(decoded) == document
+        @test construct(family, decoded).parameters == model.parameters
+    end
+
     # Canonical order and content fingerprint describe configuration, not runtime precision.
     pfts_a = (P=(small=[2.0, 1.0], large=[3.0]), Z=(Z=[10.0],))
     pfts_b = (Z=(Z=[10.0],), P=(large=[3.0], small=[1.0, 2.0]))

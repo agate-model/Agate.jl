@@ -156,9 +156,9 @@ end
 """    pfts(bgc) -> NamedTuple
 
 Return a `NamedTuple` mapping plankton PFT symbols to realized SizeClass symbols.
-Every PFT has at least one SizeClass: without explicit size structure it has one implicit class
-named by the PFT; explicit structures use `<pft>_<index>`. Each class appears once independent
-of prognostic-state multiplicity. PFT order follows the realized model layout.
+Every realized PFT has one or more explicitly sized classes named `<pft>_<index>`.
+Each class appears once independent of prognostic-state multiplicity.
+PFT order follows the realized model layout.
 """
 function pfts(bgc)
     metadata = _model_metadata(bgc)
@@ -183,9 +183,8 @@ end
 
 Return diameter metadata for realized plankton SizeClasses.
 The ordering follows the flattened values of `pfts(bgc)`, with one entry per SizeClass even
-when it carries multiple prognostic state tracers. Explicit SizeClasses return their
-equivalent spherical diameter; implicit singleton SizeClasses return `nothing`. Models
-without plankton return an empty vector.
+when it carries multiple prognostic state tracers. Each diameter is positive and finite.
+Models without plankton return an empty vector.
 """
 function plankton_diameters(bgc)
     metadata = _model_metadata(bgc)

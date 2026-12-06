@@ -52,6 +52,83 @@ Canonicalization establishes scientific meaning. Model realization establishes n
 Parameter planning establishes labelled storage. Runtime indices and array positions implement
 those named structures.
 
+### [PFT size specifications](@id pft-size-specifications)
+
+A PFT is identified by its name; its `size_structure` supplies the diameters of its
+SizeClasses. All diameters are equivalent spherical diameters (ESD), and every realized
+SizeClass has a positive, finite diameter.
+
+| Specification                                            | Interpretation                                  |
+|:-------------------------------------------------------- |:----------------------------------------------- |
+| `small = [4.0]`                                          | One SizeClass with ESD 4                        |
+| `small = [2.0, 4.0]`                                     | Two explicitly sized classes (sorted ascending) |
+| `small = (n=3, min_esd=1.0, max_esd=10.0, spacing=:log)` | Three SizeClasses spanning the diameter bounds  |
+| `small = 0`                                              | Remove this PFT                                 |
+| `P = 0`                                                  | Remove an entire plankton group                 |
+| `small = 1` or `small = nothing`                         | Invalid; specify `[diameter]` for one class     |
+| `small = (n=0, ...)` or `small = (n=1, ...)`             | Invalid; diameter ranges require `n >= 2`       |
+
+#### Overriding model-family defaults
+
+**Omitted keys inherit defaults; `0` explicitly removes them.** This applies to both
+plankton groups and individual PFTs. For example, suppose a model family supplies these
+named PFT defaults through `ModelFamilies.default_plankton_pfts`:
+
+```julia
+# Example family defaults
+(P=(small=[2.0], large=[10.0]), Z=(; grazer=[20.0]))
+```
+
+The following are four independent `plankton_pfts` overrides for that family:
+
+```julia
+# Use all defaults.
+plankton_pfts = (;)
+
+# Change one PFT; keep the default large phytoplankton and zooplankton.
+plankton_pfts = (; P=(; small=[4.0]))
+
+# Remove only the large phytoplankton PFT.
+plankton_pfts = (; P=(; large=0))
+
+# Remove the entire zooplankton group; keep the default phytoplankton.
+plankton_pfts = (; Z=0)
+```
+
+Pass any of these to `Construction.construct(family; plankton_pfts)` or
+`Construction.construct_plus_recipe(family; plankton_pfts)`. An empty nested group
+mapping such as `P=(;)` also leaves that group's defaults unchanged. You can add a new
+named PFT by supplying its explicit diameters. When a family does not define named PFT
+defaults, specifying PFTs for a group replaces that component's intrinsic size structure;
+unspecified groups inherit their intrinsic structures if available.
+
+Family providers declare named defaults using, for example:
+
+```julia
+function Agate.ModelFamilies.default_plankton_pfts(::MyFamily)
+    return (P=(small=[2.0], large=[10.0]), Z=(; grazer=[20.0]))
+end
+```
+
+`plankton_realization(family, size_structure)` maps user-facing role names (for example,
+`phytoplankton` and `zooplankton`) to the corresponding logical components; it accepts
+partial role mappings and `0` in the same way. Construction resolves the defaults,
+validates diameters, and records the **complete resolved configuration** in recipes,
+so replay preserves explicitly removed groups and PFTs.
+
+**Definition versus realization:** Omitting `size_structure` from a `Plankton` component
+leaves an *unspecified size structure* in the model definition. No SizeClass is
+realized until construction supplies explicit diameters:
+
+```julia
+P = Plankton(; states=(carbon=:carbon,), reference_state=:carbon)
+# When the component in `definition` is named P:
+plankton_pfts = (; P=(; small=[4.0]))
+```
+
+A component with an unspecified size structure requires a valid PFT specification or
+`P=0` at construction. `small=nothing` inside a `plankton_pfts` mapping is invalid.
+
 ### Components
 
 ```@docs
@@ -310,7 +387,6 @@ Agate.Construction.ModelManifest
 Agate.Construction.construct_plus_manifest
 Agate.Construction.capture_model_recipe
 Agate.Construction.recipe_schema
-Agate.Construction.normalize_pft_size_structure
 Agate.Construction.resolve_construction_scalar_type
 Agate.Introspection.model_settings
 Agate.Construction.family_id
@@ -321,6 +397,7 @@ Agate.Construction.import_recipe
 Agate.ModelFamilies.AbstractModelFamily
 Agate.Parameters.parameter_definitions
 Agate.ModelFamilies.default_components
+Agate.ModelFamilies.default_plankton_pfts
 Agate.ModelFamilies.default_processes
 ```
 

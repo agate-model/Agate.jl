@@ -1,4 +1,4 @@
-using ..Components: ModelLayout, diameter_metadata
+using ..Components: ModelLayout
 
 using ..Library.Allometry: palatability_matrix_allometric_axes
 
@@ -40,22 +40,6 @@ function _plankton_entity_indices(
     end
 end
 
-function _require_palatability_diameters(layout::ModelLayout, consumers, prey)
-    seen = Set{Int}()
-    for index in (consumers..., prey...)
-        index in seen && continue
-        push!(seen, index)
-        diameter_metadata(layout.size_class_diameters[index]) === nothing || continue
-        entity = layout.size_classes[index]
-        throw(
-            ArgumentError(
-                "AllometricPalatability requires diameter metadata for SizeClass :$entity; provide an explicit size structure or an explicit palatability matrix",
-            ),
-        )
-    end
-    return nothing
-end
-
 # Prepare the fixed numeric context once; both construction and trait evaluation
 # invoke the same allometric matrix kernel.
 function _prepare_palatability(::Type{T}, diameters, consumers, prey) where {T<:Real}
@@ -85,7 +69,6 @@ function _prepare_parameter_default(
     consumer_labels, prey_labels = parameter.storage_labels
     consumers = _plankton_entity_indices(layout, consumer_labels, parameter.name, :consumer)
     prey = _plankton_entity_indices(layout, prey_labels, parameter.name, :prey)
-    _require_palatability_diameters(layout, consumers, prey)
     return _prepare_palatability(
         layout.scalar_type, layout.size_class_diameters, consumers, prey
     )
@@ -99,7 +82,7 @@ function _prepare_consumer_broadcast(::Type{T}, consumers, nresources) where {T<
             ),
         )
         trait = _require_scalar_vector(T, first(values(params)), first(keys(params)))
-        return [trait[i] for i in consumers, _ in 1:nresources]
+        return T[trait[i] for i in consumers, _ in 1:nresources]
     end
 end
 

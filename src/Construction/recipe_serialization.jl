@@ -240,8 +240,6 @@ end
 
 _decode_parameter_overrides(x, path) = _decode_named_parameter_values(x, path)
 
-_encode_diameter_specification(::Nothing) = nothing
-
 function _encode_diameter_specification(spec::DiameterListSpecification)
     return Dict{String,Any}(
         "kind" => "list",
@@ -260,8 +258,8 @@ function _encode_diameter_specification(spec::DiameterRangeSpecification)
 end
 
 function _decode_diameter_specification(x, path)
-    x === nothing && return nothing
-    x isa AbstractDict || throw(ArgumentError("$path must be an object or null."))
+    x isa AbstractDict ||
+        throw(ArgumentError("$path must be a diameter specification object."))
     kind = _string(_required(x, "kind", path), "$path.kind")
     if kind == "list"
         _complete_object(x, ("kind", "diameters"), path)
@@ -308,8 +306,6 @@ function _encode_plankton_pfts(plankton_pfts::NamedTuple)
                 "Recipe plankton :$plankton PFT realization must be a NamedTuple."
             ),
         )
-        isempty(pfts) &&
-            throw(ArgumentError("Recipe plankton :$plankton must define a PFT."))
         for pft in keys(pfts)
             pft in assigned && throw(
                 ArgumentError(
@@ -336,7 +332,6 @@ function _decode_plankton_pfts(x, path)
         plankton = Symbol(plankton_key)
         pfts_raw isa AbstractDict ||
             throw(ArgumentError("$path.$plankton_key must be an object."))
-        isempty(pfts_raw) && throw(ArgumentError("$path.$plankton_key cannot be empty."))
 
         pft_names = Symbol[]
         specifications = Any[]

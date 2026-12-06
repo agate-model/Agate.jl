@@ -17,11 +17,14 @@ using Agate.Processes:
     Products,
     QuadraticMortality
 
+# Explicit singleton diameters for tests of size-independent process behaviour.
+singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
+
 @testset "Multi-state process semantics" begin
     @testset "growth factors are optional" begin
         definition = ModelDefinition(;
             components=(
-                P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
+                P=singleton_plankton(; states=(carbon=:carbon,), reference_state=:carbon),
                 DIC=Pool(:carbon),
             ),
             processes=(
@@ -34,13 +37,13 @@ using Agate.Processes:
             parameters=(maximum_growth_rate=Parameter(0.5),),
         )
         model = Agate.Construction.construct(definition)
-        test_tendencies(model, (P=2.0, DIC=10.0), (P=1.0, DIC=-1.0))
+        test_tendencies(model, (P_1=2.0, DIC=10.0), (P_1=1.0, DIC=-1.0))
     end
 
     @testset "growth permits non-elemental physiological states" begin
         definition = ModelDefinition(;
             components=(
-                P=Plankton(;
+                P=singleton_plankton(;
                     states=(carbon=:carbon, chlorophyll=nothing), reference_state=:carbon
                 ),
                 DIC=Pool(:carbon),
@@ -64,8 +67,8 @@ using Agate.Processes:
         model = Agate.Construction.construct(definition)
         test_tendencies(
             model,
-            (P_carbon=2.0, P_chlorophyll=1.0, DIC=1.0),
-            (P_carbon=0.5, P_chlorophyll=0.0, DIC=-0.5),
+            (P_1_carbon=2.0, P_1_chlorophyll=1.0, DIC=1.0),
+            (P_1_carbon=0.5, P_1_chlorophyll=0.0, DIC=-0.5),
         )
     end
 
@@ -115,7 +118,7 @@ using Agate.Processes:
 
     @testset "growth products close every implicit element" begin
         components = (
-            P=Plankton(;
+            P=singleton_plankton(;
                 states=(carbon=:carbon,),
                 reference_state=:carbon,
                 composition=(nitrogen=:nitrogen_to_carbon,),
@@ -144,18 +147,20 @@ using Agate.Processes:
         model = Agate.Construction.construct(
             ModelDefinition(; components, processes=(growth=growth(products),), parameters)
         )
-        state = (P=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
-        expected = (P=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
+        state = (P_1=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
+        expected = (P_1=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
         test_tendencies(model, state, expected)
         diagnostic = diagnostic_at(model, state, :growth)
         @test all(
             diagnostic[Symbol("growth_", name)] ≈ value for (name, value) in pairs(expected)
         )
         for (selector, value) in ((GrowthRelease, 0.2), (Biosynthesis, 0.8))
-            @test only(diagnostic_at(model, state, selector; tracer=:P)) ≈ value
+            @test only(diagnostic_at(model, state, selector; tracer=:P_1)) ≈ value
         end
         @test only(
-            diagnostic_at(model, merge(state, (P=0.0,)), Growth; tracer=:P, specific=true)
+            diagnostic_at(
+                model, merge(state, (P_1=0.0,)), Growth; tracer=:P_1, specific=true
+            ),
         ) ≈ 0.4
 
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
@@ -180,7 +185,7 @@ using Agate.Processes:
         )
         for states in ((nitrogen=:nitrogen,), (nitrogen=:nitrogen, carbon=:carbon))
             components = (
-                P=Plankton(; states, reference_state=:nitrogen),
+                P=singleton_plankton(; states, reference_state=:nitrogen),
                 DIN=Pool(:nitrogen),
                 DON=Pool(:nitrogen),
                 DOC=Pool(:carbon),
@@ -192,7 +197,7 @@ using Agate.Processes:
         end
 
         components = (
-            P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
+            P=singleton_plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
             DIN=Pool(:nitrogen),
             DON=Pool(:nitrogen),
         )
@@ -212,22 +217,22 @@ using Agate.Processes:
             parameters,
         )
         model = Agate.Construction.construct(definition)
-        test_tendencies(model, (P=2.0, DIN=10.0, DON=0.0), (P=0.75, DIN=-1.0, DON=0.25))
+        test_tendencies(model, (P_1=2.0, DIN=10.0, DON=0.0), (P_1=0.75, DIN=-1.0, DON=0.25))
     end
 
     @testset "heterogeneous prey preserve shared grazing and elemental budgets" begin
         components = (
-            P1=Plankton(;
+            P1=singleton_plankton(;
                 states=(carbon=:carbon,),
                 reference_state=:carbon,
                 composition=(nitrogen=:p1_n2c,),
             ),
-            P2=Plankton(;
+            P2=singleton_plankton(;
                 states=(carbon=:carbon,),
                 reference_state=:carbon,
                 composition=(nitrogen=:p2_n2c,),
             ),
-            Z=Plankton(;
+            Z=singleton_plankton(;
                 states=(carbon=:carbon, nitrogen=:nitrogen), reference_state=:carbon
             ),
             DOC=Pool(:carbon),
@@ -252,18 +257,18 @@ using Agate.Processes:
         model = Agate.Construction.construct(
             ModelDefinition(; components, processes, parameters)
         )
-        state = (P1=1.0, P2=1.0, Z_carbon=1.0, Z_nitrogen=0.1, DOC=0.0, DON=0.0)
+        state = (P1_1=1.0, P2_1=1.0, Z_1_carbon=1.0, Z_1_nitrogen=0.1, DOC=0.0, DON=0.0)
         names = Agate.Introspection.tracer_names(model)
         args = (0, 0, 0, 0, (getproperty(state, name) for name in names)...)
         t = model_tendencies(model, args)
-        @test t.P1 < 0 && t.P2 < 0
-        @test isapprox(t.P1 + t.P2 + t.Z_carbon + t.DOC, 0; atol=1e-12)
-        @test isapprox(0.2 * t.P1 + 0.4 * t.P2 + t.Z_nitrogen + t.DON, 0; atol=1e-12)
+        @test t.P1_1 < 0 && t.P2_1 < 0
+        @test isapprox(t.P1_1 + t.P2_1 + t.Z_1_carbon + t.DOC, 0; atol=1e-12)
+        @test isapprox(0.2 * t.P1_1 + 0.4 * t.P2_1 + t.Z_1_nitrogen + t.DON, 0; atol=1e-12)
     end
 
     @testset "mortality routes mixed explicit and implicit elemental inventories" begin
         components = (
-            P=Plankton(;
+            P=singleton_plankton(;
                 states=(carbon=:carbon, nitrogen=:nitrogen),
                 reference_state=:carbon,
                 composition=(phosphorus=:p2c,),
@@ -286,15 +291,15 @@ using Agate.Processes:
         )
         test_tendencies(
             model,
-            (P_carbon=10.0, P_nitrogen=2.0, DOC=0.0, DON=0.0, DOP=0.0),
-            (P_carbon=-1.0, P_nitrogen=-0.2, DOC=1.0, DON=0.2, DOP=0.1),
+            (P_1_carbon=10.0, P_1_nitrogen=2.0, DOC=0.0, DON=0.0, DOP=0.0),
+            (P_1_carbon=-1.0, P_1_nitrogen=-0.2, DOC=1.0, DON=0.2, DOP=0.1),
         )
     end
 
     @testset "growth leaves independently prognostic elemental states unchanged" begin
         definition = ModelDefinition(;
             components=(
-                P=Plankton(;
+                P=singleton_plankton(;
                     states=(biomass=:carbon, reserve_n=:nitrogen), reference_state=:biomass
                 ),
                 DIC=Pool(:carbon),
@@ -318,22 +323,24 @@ using Agate.Processes:
         model = Agate.Construction.construct(definition)
         test_tendencies(
             model,
-            (DIC=10.0, P_biomass=2.0, P_reserve_n=0.3),
-            (DIC=-1.0, P_biomass=1.0, P_reserve_n=0.0),
+            (DIC=10.0, P_1_biomass=2.0, P_1_reserve_n=0.3),
+            (DIC=-1.0, P_1_biomass=1.0, P_1_reserve_n=0.0),
         )
     end
 
     @testset "mortality transfers every prognostic state" begin
         components = (
-            P=Plankton(;
+            P=singleton_plankton(;
                 states=(carbon=:carbon, nitrogen=:nitrogen, chlorophyll=nothing),
                 reference_state=:carbon,
             ),
             DOC=Pool(:carbon),
             DON=Pool(:nitrogen),
         )
-        state = (P_carbon=10.0, P_nitrogen=2.0, P_chlorophyll=1.0, DOC=0.0, DON=0.0)
-        expected = (P_carbon=-1.0, P_nitrogen=-0.2, P_chlorophyll=-0.1, DOC=1.0, DON=0.2)
+        state = (P_1_carbon=10.0, P_1_nitrogen=2.0, P_1_chlorophyll=1.0, DOC=0.0, DON=0.0)
+        expected = (
+            P_1_carbon=-1.0, P_1_nitrogen=-0.2, P_1_chlorophyll=-0.1, DOC=1.0, DON=0.2
+        )
 
         # Match reference-state loss intensity (0.1). The quadratic case then
         # verifies that every state uses carbon intensity, not its own inventory squared.
@@ -358,11 +365,11 @@ using Agate.Processes:
     @testset "grazing transfers elemental states and removes physiological states" begin
         definition = ModelDefinition(;
             components=(
-                P=Plankton(;
+                P=singleton_plankton(;
                     states=(carbon=:carbon, nitrogen=:nitrogen, chlorophyll=nothing),
                     reference_state=:carbon,
                 ),
-                Z=Plankton(;
+                Z=singleton_plankton(;
                     states=(carbon=:carbon, nitrogen=:nitrogen), reference_state=:carbon
                 ),
                 DOC=Pool(:carbon),
@@ -394,26 +401,26 @@ using Agate.Processes:
         model = Agate.Construction.construct(definition)
         records = Agate.Introspection.realized_rates(model, Consumption)
         @test Set(record.participants.inventory for record in records) ==
-            Set((:P_carbon, :P_nitrogen, :P_chlorophyll))
+            Set((:P_1_carbon, :P_1_nitrogen, :P_1_chlorophyll))
         @test count(
             record -> record.participants.inventory === record.participants.resource,
             records,
         ) == 1
         state = (
-            P_carbon=10.0,
-            P_nitrogen=2.0,
-            P_chlorophyll=1.0,
-            Z_carbon=2.0,
-            Z_nitrogen=0.4,
+            P_1_carbon=10.0,
+            P_1_nitrogen=2.0,
+            P_1_chlorophyll=1.0,
+            Z_1_carbon=2.0,
+            Z_1_nitrogen=0.4,
             DOC=0.0,
             DON=0.0,
         )
         expected = (
-            P_carbon=-1.0,
-            P_nitrogen=-0.2,
-            P_chlorophyll=-0.1,
-            Z_carbon=0.5,
-            Z_nitrogen=0.1,
+            P_1_carbon=-1.0,
+            P_1_nitrogen=-0.2,
+            P_1_chlorophyll=-0.1,
+            Z_1_carbon=0.5,
+            Z_1_nitrogen=0.1,
             DOC=0.5,
             DON=0.1,
         )
@@ -423,13 +430,15 @@ end
 
 @testset "Grouped processes route heterogeneous elemental inventories" begin
     components = (
-        P1=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
-        P2=Plankton(;
+        P1=singleton_plankton(; states=(carbon=:carbon,), reference_state=:carbon),
+        P2=singleton_plankton(;
             states=(carbon=:carbon,),
             reference_state=:carbon,
             composition=(nitrogen=:p2_n2c,),
         ),
-        Z=Plankton(; states=(carbon=:carbon, nitrogen=:nitrogen), reference_state=:carbon),
+        Z=singleton_plankton(;
+            states=(carbon=:carbon, nitrogen=:nitrogen), reference_state=:carbon
+        ),
         DIC=Pool(:carbon),
         DIN=Pool(:nitrogen),
         DOC=Pool(:carbon),
@@ -444,7 +453,14 @@ end
         ),
     )
     state = (
-        P1=2.0, P2=3.0, Z_carbon=1.0, Z_nitrogen=0.1, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0
+        P1_1=2.0,
+        P2_1=3.0,
+        Z_1_carbon=1.0,
+        Z_1_nitrogen=0.1,
+        DIC=10.0,
+        DIN=10.0,
+        DOC=0.0,
+        DON=0.0,
     )
 
     growth = Growth(;
@@ -457,7 +473,7 @@ end
     test_tendencies(
         build(growth, (growth_rate=Parameter(0.5), product_fraction=Parameter(0.2))),
         state,
-        (P1=0.8, P2=1.2, DIC=-2.5, DIN=-0.3, DOC=0.5, DON=0.06),
+        (P1_1=0.8, P2_1=1.2, DIC=-2.5, DIN=-0.3, DOC=0.5, DON=0.06),
     )
 
     mortality = Mortality(
@@ -466,7 +482,7 @@ end
     test_tendencies(
         build(mortality, (mortality_rate=Parameter(0.1),)),
         state,
-        (P1=-0.2, P2=-0.3, DOC=0.5, DON=0.06),
+        (P1_1=-0.2, P2_1=-0.3, DOC=0.5, DON=0.06),
     )
 
     grazing = Consumption(
@@ -486,7 +502,14 @@ end
             ),
         ),
         state,
-        (P1=-1 / 3, P2=-1 / 2, Z_carbon=5 / 12, Z_nitrogen=0.05, DOC=5 / 12, DON=0.05),
+        (
+            P1_1=-1 / 3,
+            P2_1=-1 / 2,
+            Z_1_carbon=5 / 12,
+            Z_1_nitrogen=0.05,
+            DOC=5 / 12,
+            DON=0.05,
+        ),
     )
 
     invalid = ModelDefinition(;
@@ -505,8 +528,8 @@ end
 
 @testset "Implicit consumers require compatible source composition" begin
     components = (
-        P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
-        Z=Plankton(;
+        P=singleton_plankton(; states=(carbon=:carbon,), reference_state=:carbon),
+        Z=singleton_plankton(;
             states=(carbon=:carbon,), reference_state=:carbon, composition=(nitrogen=:n2c,)
         ),
         POM=Pool(:carbon),

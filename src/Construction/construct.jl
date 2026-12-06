@@ -7,9 +7,15 @@ import Oceananigans
 using Oceananigans.Architectures: architecture, child_architecture, CPU, GPU
 
 using ..ModelFamilies:
-    AbstractModelFamily, default_components, plankton_roles, select_formulation
+    AbstractModelFamily,
+    default_components,
+    default_plankton_pfts,
+    plankton_roles,
+    select_formulation
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
+
+import ..Processes
 
 using ..Processes:
     ModelDefinition,
@@ -115,15 +121,11 @@ function validate_sinking_tracers(sinking_tracers, layout)
     return nothing
 end
 
-"""Normalize named-family `(n=0,)` shorthand to one implicit SizeClass (`nothing`)."""
-@inline function normalize_pft_size_structure(specification)
-    specification isa NamedTuple || return specification
-    keys(specification) == (:n,) || return specification
-    n = specification.n
-    return n isa Integer && !(n isa Bool) && n == 0 ? nothing : specification
-end
+"""Map user-facing plankton role overrides into logical component names.
 
-"""Translate a family's user-facing plankton roles into canonical logical PFT realization."""
+Omitted roles inherit the family's defaults; group `0` removes that role.
+The generic construction path applies defaults and validates diameter specifications.
+"""
 function plankton_realization(
     family::AbstractModelFamily, size_structure; formulation::Symbol=:default
 )
@@ -131,36 +133,36 @@ function plankton_realization(
     size_structure isa NamedTuple ||
         throw(ArgumentError("size_structure must be a NamedTuple"))
     roles = plankton_roles(family)
-    role_names = keys(roles)
-    Set(keys(size_structure)) == Set(role_names) ||
-        throw(ArgumentError("size_structure must define exactly $(collect(role_names))"))
-
-    component_names = Tuple(values(roles))
-    component_values = ntuple(length(role_names)) do i
-        role = role_names[i]
-        pfts = getproperty(size_structure, role)
-        pfts isa NamedTuple ||
-            throw(ArgumentError("size_structure.$role must be a NamedTuple"))
-        return NamedTuple{keys(pfts)}(
-            Tuple(normalize_pft_size_structure(value) for value in values(pfts))
-        )
-    end
-    authored = NamedTuple{component_names}(component_values)
-    return canonicalize_plankton_realization(default_components(family), authored)
+    all(role -> role in keys(roles), keys(size_structure)) ||
+        throw(ArgumentError("size_structure has unknown roles; expected $(keys(roles))"))
+    names = Tuple(getproperty(roles, role) for role in keys(size_structure))
+    return NamedTuple{names}(values(size_structure))
 end
 
 function _realize_process_definition(
-    definition, ::Type{T}; plankton_pfts=nothing, auxiliary_fields::Tuple=()
+    definition,
+    ::Type{T};
+    plankton_pfts=nothing,
+    plankton_defaults=(;),
+    plankton_pfts_complete::Bool=false,
+    auxiliary_fields::Tuple=(),
 ) where {T<:Real}
-    plankton_pfts = canonicalize_plankton_realization(definition.components, plankton_pfts)
+    pfts = canonicalize_plankton_realization(
+        definition.components,
+        plankton_pfts;
+        defaults=plankton_defaults,
+        complete=plankton_pfts_complete,
+    )
     return realize_model_layout(
-        definition.components, plankton_pfts; scalar_type=T, auxiliary_fields
+        definition.components, pfts; scalar_type=T, auxiliary_fields
     )
 end
 
 function _construct_process_definition(
     definition::ModelDefinition;
     plankton_pfts=nothing,
+    plankton_defaults=(;),
+    plankton_pfts_complete::Bool=false,
     parameter_overrides::NamedTuple=(;),
     model_settings::NamedTuple=(;),
     diagnostic_provider=nothing,
@@ -203,12 +205,39 @@ function _construct_process_definition(
             ),
         )
     auxiliary_fields = driver_identities(canonical)
-    layout = _realize_process_definition(canonical, T; plankton_pfts, auxiliary_fields)
+    layout = _realize_process_definition(
+        canonical,
+        T;
+        plankton_pfts,
+        plankton_defaults,
+        plankton_pfts_complete,
+        auxiliary_fields,
+    )
+    parameter_plan = build_parameter_plan(canonical, layout)
+    # A declared factor requires its driver only when its process realizes rates.
+    # Determine this through the same generic lowering hook used for compilation.
+    provisional = model_process_rates(CompileContext(canonical, layout, parameter_plan))
+    active = Tuple(entry.name for entry in provisional if !isempty(entry.rates))
+    active_processes = NamedTuple{active}(
+        Tuple(getproperty(canonical.processes, name) for name in active)
+    )
+    required_drivers = Processes._canonical_driver_identities(active_processes)
+    if required_drivers != auxiliary_fields
+        auxiliary_fields = required_drivers
+        layout = _realize_process_definition(
+            canonical,
+            T;
+            plankton_pfts,
+            plankton_defaults,
+            plankton_pfts_complete,
+            auxiliary_fields,
+        )
+        parameter_plan = build_parameter_plan(canonical, layout)
+    end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
     validate_sinking_tracers(sinking_tracers, layout)
     tracer_names = layout.tracer_order
-    parameter_plan = build_parameter_plan(canonical, layout)
     prepared = _prepare_parameter_realization(
         canonical, layout, parameter_plan, parameter_overrides; derivation_owner
     )
@@ -278,6 +307,7 @@ function _construct_family_model(
     arch=nothing,
     scalar_type=nothing,
     build_manifest::Bool=false,
+    plankton_pfts_complete::Bool=false,
 )
     T = resolve_construction_scalar_type(grid, scalar_type)
     model_settings = resolve_model_settings(family, realization.setting_overrides, T)
@@ -290,6 +320,8 @@ function _construct_family_model(
     return _construct_process_definition(
         ModelDefinition(family);
         process_realization...,
+        plankton_defaults=default_plankton_pfts(family),
+        plankton_pfts_complete,
         model_settings,
         grid,
         arch,
@@ -313,13 +345,19 @@ function _construct_recipe(
     selected = _selected_family(family, recipe.formulation)
     realization = _family_realization(recipe)
     return _construct_family_model(
-        selected, realization; grid, arch, scalar_type, build_manifest
+        selected,
+        realization;
+        grid,
+        arch,
+        scalar_type,
+        build_manifest,
+        plankton_pfts_complete=true,
     )
 end
 
 function _construct_family_model(
     family::AbstractModelFamily;
-    plankton_pfts::NamedTuple,
+    plankton_pfts::NamedTuple=(;),
     formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
@@ -338,15 +376,16 @@ end
 
 """
     construct(family::AbstractModelFamily;
-              plankton_pfts, formulation=:default,
+              plankton_pfts=(;), formulation=:default,
               parameter_overrides=(;), setting_overrides=(;),
               sinking_tracers=nothing, open_bottom=true, grid=nothing,
               arch=nothing, scalar_type=nothing) -> bgc
 
-Construct a model family from its resolved family realization. This is the
-supported construction seam for external family packages after their own user-facing
-constructor syntax has been translated into the nested `plankton_pfts` mapping, process
-parameter overrides, and family-level setting overrides. `formulation` selects a provider
+Construct a model family from its PFT overrides and scientific settings. Missing group and
+PFT entries inherit family defaults; `0` removes a group or PFT. Resolved PFTs are
+captured in recipes for deterministic replay. This is the supported construction seam for
+external family packages after their own user-facing constructor syntax has been translated
+into `plankton_pfts`, process parameter overrides, and family-level setting overrides. `formulation` selects a provider
 through `ModelFamilies.select_formulation` before compilation. Runtime grid, architecture,
 and scalar precision remain execution choices.
 The family also supplies model-specific methods of `Agate.Diagnostics.diagnostic_terms`.
@@ -364,8 +403,8 @@ end
     construct(definition::ModelDefinition; kwargs...) -> bgc
 
 Construct a model directly from authored components, named processes, and parameter
-definitions. `plankton_pfts` optionally replaces each logical plankton component's intrinsic
-size structure with the same named PFT realization vocabulary used by model families.
+definitions. `plankton_pfts` optionally overrides logical plankton groups and their intrinsic
+size structures: omitted groups use intrinsic defaults, and group `0` removes them.
 Process participation determines interaction axes and required auxiliary drivers, and runtime
 tracer equations are compiled during setup. `diagnostic_provider` optionally supplies
 an object whose type defines model-specific `Agate.Diagnostics.diagnostic_terms` methods.
@@ -416,7 +455,7 @@ end
 """Construct a family and capture the canonical recipe used for construction."""
 function construct_plus_recipe(
     family::AbstractModelFamily;
-    plankton_pfts::NamedTuple,
+    plankton_pfts::NamedTuple=(;),
     formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),

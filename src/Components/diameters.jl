@@ -75,8 +75,11 @@ function canonicalize_diameters(spec; path::AbstractString="diameters")
 end
 
 function _canonicalize_diameter_range(n, min_diameter, max_diameter, spacing; path)
-    n isa Integer && !(n isa Bool) && n > 0 ||
-        throw(ArgumentError("$path.n must be a positive integer; got $n"))
+    n isa Integer && !(n isa Bool) && n >= 2 || throw(
+        ArgumentError(
+            "$path.n must be an integer >= 2; use an explicit diameter vector for one SizeClass; got $n",
+        ),
+    )
     min_diameter isa Real && !(min_diameter isa Bool) ||
         throw(ArgumentError("$path.min_esd must be a real number"))
     max_diameter isa Real && !(max_diameter isa Bool) ||
@@ -94,13 +97,6 @@ function _canonicalize_diameter_range(n, min_diameter, max_diameter, spacing; pa
             "$path requires min_esd <= max_esd; got $min_diameter > $max_diameter"
         ),
     )
-    n == 1 &&
-        max_diameter != min_diameter &&
-        throw(
-            ArgumentError(
-                "$path with n=1 requires min_esd == max_esd; got $min_diameter and $max_diameter",
-            ),
-        )
     spacing in (:log, :linear) ||
         throw(ArgumentError("$path.spacing must be :log or :linear; got $(repr(spacing))"))
     return (;
@@ -112,21 +108,23 @@ function _canonicalize_diameter_range(n, min_diameter, max_diameter, spacing; pa
 end
 
 function realize_diameters(::Type{T}, spec::DiameterListSpecification) where {T<:Real}
-    return T[T(value) for value in spec.diameters]
+    diameters = T[T(value) for value in spec.diameters]
+    _validate_diameter_values(diameters, "realized diameters")
+    return diameters
 end
 
 function realize_diameters(::Type{T}, spec::DiameterRangeSpecification) where {T<:Real}
     n = Int(spec.n)
     min_d = T(spec.min_diameter)
     max_d = T(spec.max_diameter)
-    n == 1 && return T[min_d]
-
     if spec.spacing === :log
         log_min = log(min_d)
         step = (log(max_d) - log_min) / T(n - 1)
-        return T[exp(log_min + T(i - 1) * step) for i in 1:n]
+        diameters = T[exp(log_min + T(i - 1) * step) for i in 1:n]
+    else
+        step = (max_d - min_d) / T(n - 1)
+        diameters = T[min_d + T(i - 1) * step for i in 1:n]
     end
-
-    step = (max_d - min_d) / T(n - 1)
-    return T[min_d + T(i - 1) * step for i in 1:n]
+    _validate_diameter_values(diameters, "realized diameters")
+    return diameters
 end

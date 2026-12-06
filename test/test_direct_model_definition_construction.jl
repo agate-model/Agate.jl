@@ -12,6 +12,7 @@ using Agate.Parameters:
     Parameter
 using Agate.Construction: construct
 using Agate.Introspection: plankton_diameters
+using Agate.Diagnostics: process_terms
 using Agate.Processes:
     Consumption,
     Growth,
@@ -46,6 +47,51 @@ using Agate.Processes:
     tendencies = values(model_tendencies(bgc, args))
     @test all(isfinite, tendencies)
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
+end
+
+@testset "Empty plankton groups in direct construction" begin
+    for pfts in ((P=(small=[2.0],), Z=0), (P=0, Z=0))
+        bgc = runtime_npz_model(; plankton_pfts=pfts)
+        active_P = pfts.P !== 0
+        tracers = active_P ? (:N, :D, :small_1) : (:N, :D)
+        @test required_biogeochemical_tracers(bgc) == tracers
+        @test required_biogeochemical_auxiliary_fields(bgc) == (active_P ? (:PAR,) : ())
+        @test size(bgc.parameters.palatability_matrix) ==
+            size(bgc.parameters.assimilation_matrix) ==
+            (0, Int(active_P))
+        @test isempty(process_terms(bgc, Agate.Diagnostics.Grazing))
+
+        state = NamedTuple{tracers}(ntuple(_ -> 1.0, length(tracers)))
+        auxiliary = active_P ? (PAR=100.0,) : (;)
+        @test only(
+            values(
+                diagnostic_at(
+                    bgc, state, Agate.Diagnostics.Remineralization; tracer=:D, auxiliary
+                ),
+            ),
+        ) ≈ -1e-5
+        if active_P
+            @test only(
+                values(diagnostic_at(bgc, state, Growth; tracer=:small_1, auxiliary))
+            ) > 0
+        else
+            @test isempty(process_terms(bgc, Growth))
+        end
+        args = (0, 0, 0, 0, values(state)..., values(auxiliary)...)
+        tendencies = model_tendencies(bgc, args; tracers)
+        @test all(isfinite, values(tendencies))
+        @test tendencies.D < 0
+        @test isapprox(sum(values(tendencies)), 0; atol=1e-12)
+    end
+end
+
+@testset "Partial PFT overrides inherit unspecified groups" begin
+    @test required_biogeochemical_tracers(
+        runtime_npz_model(; plankton_pfts=(; P=(; small=[4.0])))
+    ) == (:N, :D, :small_1, :Z_1, :Z_2)
+    @test required_biogeochemical_tracers(runtime_npz_model(; plankton_pfts=(; Z=0))) ==
+        (:N, :D, :P_1, :P_2)
+    @test_throws ArgumentError runtime_npz_model(; plankton_pfts=(X=0,))
 end
 
 @testset "Process-local interaction defaults and modeled edges" begin
