@@ -36,14 +36,14 @@ using Agate.Components:
 
     # An omitted group contributes neither entities nor tracers.
     optional = realize_model_layout(
-        components; plankton_pfts=(Z=(grazer=0,), P=(small=[2.0], large=0))
+        components; plankton_pfts=(Z=0, P=(small=[2.0], large=0))
     )
     @test component_entities(optional, :Z) == ()
     @test component_diameters(optional, :Z) == ()
     @test component_entities(optional, :P) == (:small_1,)
     @test optional.tracer_order == (:small_1,)
     @test component_entities(
-        realize_model_layout(components; plankton_pfts=(Z=(;), P=(small=[4.0],))), :P
+        realize_model_layout(components; plankton_pfts=(Z=0, P=(small=[4.0],))), :P
     ) == (:small_1,)
     @test isempty(
         realize_model_layout((
@@ -52,13 +52,15 @@ using Agate.Components:
             ),
         )).tracer_order,
     )
-    @test isempty(
-        realize_model_layout(components; plankton_pfts=(Z=(;), P=(;))).tracer_order
-    )
+    @test isempty(realize_model_layout(components; plankton_pfts=(Z=0, P=0)).tracer_order)
 
-    @test_throws ArgumentError realize_model_layout((
-        P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
-    ))
+    unspecified_message = argument_error_message(
+        () -> realize_model_layout((
+            P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
+        )),
+    )
+    @test occursin("unspecified size structure", unspecified_message)
+    @test occursin("plankton_pfts", unspecified_message)
 
     bad_path = "plankton PFT :P size_structure"
     for invalid in (
@@ -86,6 +88,7 @@ using Agate.Components:
             ),
         )
         @test occursin(bad_path, message)
+        invalid === nothing && @test occursin("unspecified", message)
     end
 
     @test_throws ArgumentError realize_model_layout(

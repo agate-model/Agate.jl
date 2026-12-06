@@ -1,4 +1,4 @@
-using ..ModelFamilies: AbstractModelFamily, default_components
+using ..ModelFamilies: AbstractModelFamily, default_components, default_plankton_pfts
 using ..Parameters: DerivedDefault
 using ..Components: ModelLayout, canonicalize_plankton_realization
 
@@ -100,13 +100,15 @@ Base.hash(manifest::ModelManifest, h::UInt) = hash(_manifest_identity(manifest),
 function _canonical_recipe_realization(
     family::AbstractModelFamily, plankton_pfts::NamedTuple
 )
-    return canonicalize_plankton_realization(default_components(family), plankton_pfts)
+    return canonicalize_plankton_realization(
+        default_components(family), plankton_pfts; defaults=default_plankton_pfts(family)
+    )
 end
 
 """Capture canonical family construction inputs for durable replay."""
 function capture_model_recipe(
     family::AbstractModelFamily;
-    plankton_pfts::NamedTuple,
+    plankton_pfts::NamedTuple=(;),
     formulation::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),

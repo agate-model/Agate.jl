@@ -4,6 +4,7 @@ export plankton_roles
 export ModelSetting
 export setting_definitions
 export select_formulation
+export default_plankton_pfts
 
 """A configurable scientific property of a model family.
 
@@ -43,6 +44,14 @@ function select_formulation(family::AbstractModelFamily, ::Val{Name}) where {Nam
         ArgumentError("unknown model formulation $(repr(Name)) for $(typeof(family))")
     )
 end
+
+"""Optional named PFT defaults for a model family, keyed by logical plankton component.
+
+Return a nested `NamedTuple` such as `(P=(small=[2.0], large=[10.0]), Z=(grazer=[20.0],))`.
+Absent groups fall back to the intrinsic `Plankton.size_structure`, if specified.
+The default empty mapping means that the family has no named PFT defaults.
+"""
+default_plankton_pfts(::AbstractModelFamily) = (;)
 
 """Map user-facing plankton roles to logical components, e.g. `phytoplankton => :P`."""
 function plankton_roles(::AbstractModelFamily)

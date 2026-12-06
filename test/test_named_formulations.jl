@@ -117,28 +117,92 @@ end
 
 @testset "Optional named-family PFT normalization" begin
     family = TestNPZFamily()
-    roles = (phytoplankton=(small=[2.0], large=0), zooplankton=(Z=0,))
+    roles = (phytoplankton=(small=[2.0], large=0), zooplankton=0)
     pfts = plankton_realization(family, roles; formulation=:alternative)
-    @test keys(pfts.P) == (:small,)
-    @test pfts.P.small.diameters == [2.0]
-    @test isempty(pfts.Z)
+    @test pfts.P.small == [2.0]
+    @test pfts.Z === 0
+    resolved =
+        capture_model_recipe(family; formulation=:alternative, plankton_pfts=pfts).plankton_pfts
+    @test keys(resolved.P) == (:small,)
+    @test resolved.P.small.diameters == [2.0]
+    @test isempty(resolved.Z)
     @test required_biogeochemical_tracers(
         construct(family; formulation=:alternative, plankton_pfts=pfts)
     ) == (:N, :D, :small_1)
 
     singleton = plankton_realization(
-        family, (phytoplankton=(single=[4.0],), zooplankton=(;)); formulation=:alternative
+        family, (phytoplankton=(single=[4.0],), zooplankton=0); formulation=:alternative
     )
-    @test keys(singleton.P) == (:single,)
     @test required_biogeochemical_tracers(
         construct(family; formulation=:alternative, plankton_pfts=singleton)
     ) == (:N, :D, :single_1)
-    # Named families use the shared PFT validator tested in test_layout_indices.
+    # The role adapter translates user-facing names; construction validates inputs.
     for invalid in (nothing, 1)
-        @test_throws ArgumentError plankton_realization(
-            family,
-            (phytoplankton=(single=invalid,), zooplankton=(;));
+        @test_throws ArgumentError capture_model_recipe(
+            family;
             formulation=:alternative,
+            plankton_pfts=plankton_realization(
+                family,
+                (phytoplankton=(single=invalid,), zooplankton=0);
+                formulation=:alternative,
+            ),
         )
     end
+end
+
+# Family-defined named PFT defaults exercise three-way override semantics:
+# omission inherits, `0` removes, and explicit diameters replace one PFT.
+struct DefaultPFTNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
+Agate.Construction.family_id(::DefaultPFTNPZFamily) = :DefaultPFTNPZ
+function Agate.ModelFamilies.default_components(::DefaultPFTNPZFamily)
+    return Agate.ModelFamilies.default_components(TestNPZFamily())
+end
+function Agate.ModelFamilies.default_processes(::DefaultPFTNPZFamily)
+    return Agate.ModelFamilies.default_processes(TestNPZFamily())
+end
+function Agate.Parameters.parameter_definitions(::DefaultPFTNPZFamily)
+    return Agate.Parameters.parameter_definitions(TestNPZFamily())
+end
+function Agate.ModelFamilies.default_plankton_pfts(::DefaultPFTNPZFamily)
+    return (P=(small=[2.0], large=[10.0]), Z=(grazer=[20.0],))
+end
+function Agate.ModelFamilies.plankton_roles(::DefaultPFTNPZFamily)
+    return (phytoplankton=:P, zooplankton=:Z)
+end
+
+@testset "Named PFT defaults, partial overrides, and recipe replay" begin
+    family = DefaultPFTNPZFamily()
+    baseline = capture_model_recipe(family; plankton_pfts=(;))
+    @test keys(baseline.plankton_pfts.P) == (:large, :small)
+    @test keys(baseline.plankton_pfts.Z) == (:grazer,)
+    @test capture_model_recipe(family; plankton_pfts=(P=(;), Z=(;))) == baseline
+
+    partial = capture_model_recipe(family; plankton_pfts=(; P=(; small=[4.0])))
+    @test partial.plankton_pfts.P.small.diameters == [4.0]
+    @test partial.plankton_pfts.P.large.diameters ==
+        baseline.plankton_pfts.P.large.diameters
+    @test partial.plankton_pfts.Z.grazer.diameters ==
+        baseline.plankton_pfts.Z.grazer.diameters
+    @test capture_model_recipe(
+        family;
+        plankton_pfts=plankton_realization(family, (; phytoplankton=(; small=[4.0]))),
+    ) == partial
+
+    removed = capture_model_recipe(family; plankton_pfts=(; P=(; large=0)))
+    @test keys(removed.plankton_pfts.P) == (:small,)
+    @test removed.plankton_pfts.Z.grazer.diameters ==
+        baseline.plankton_pfts.Z.grazer.diameters
+    @test required_biogeochemical_tracers(construct(family, removed)) ==
+        (:N, :D, :small_1, :grazer_1)
+    no_z = capture_model_recipe(family; plankton_pfts=(; Z=0))
+    @test isempty(no_z.plankton_pfts.Z)
+    no_z_model = construct(family, no_z)
+    @test required_biogeochemical_tracers(no_z_model) == (:N, :D, :large_1, :small_1)
+    @test required_biogeochemical_tracers(construct(family; plankton_pfts=(; Z=0))) ==
+        required_biogeochemical_tracers(construct(family, no_z))
+    @test decode_recipe(encode_recipe(no_z)) == no_z
+    @test construct(family, decode_recipe(encode_recipe(no_z))).parameters ==
+        no_z_model.parameters
+    @test isempty(capture_model_recipe(family; plankton_pfts=(P=0, Z=0)).plankton_pfts.P)
+    @test_throws ArgumentError capture_model_recipe(family; plankton_pfts=(unknown=0,))
 end

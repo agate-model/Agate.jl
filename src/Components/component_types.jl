@@ -1,8 +1,9 @@
 """Plankton state described by intrinsic component properties.
 
-Ecological function is supplied by process participation. `size_structure` can define
-intrinsic diameters, or be supplied through `plankton_pfts` at construction.
-`states` declares each prognostic
+Ecological function is supplied by process participation. Omitting `size_structure`
+leaves the size structure *unspecified* in the component definition; construction must then
+supply explicit diameters through `plankton_pfts`. An unspecified size structure does not
+realize a SizeClass. `states` declares each prognostic
 state together with the conserved Element it represents, using `nothing` for non-elemental
 states. `reference_state` identifies the state used as the biological reference basis.
 
@@ -114,7 +115,7 @@ end
 """Return the conserved-material element represented by a material Pool."""
 @inline element(component::Pool) = component.element
 
-"""Return the intrinsic size-structure specification for `component`."""
+"""Return the intrinsic size-structure specification, or `nothing` if unspecified."""
 @inline size_structure(component::Plankton) = component.size_structure
 
 """Implicit elemental ratios, keyed by Element."""

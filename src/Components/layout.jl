@@ -101,55 +101,95 @@ end
 
 # A present PFT always has explicit, positive diameters.
 function _canonicalize_pft_size(structure, path)
-    structure === nothing &&
-        throw(ArgumentError("$path requires explicit diameters; use 0 to omit the PFT"))
+    structure === nothing && throw(
+        ArgumentError(
+            "$path is unspecified; give explicit diameters (e.g. [4.0]) or use 0 to omit the PFT",
+        ),
+    )
     return canonicalize_diameters(structure; path).specification
 end
 
-function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts=nothing)
+# `0` removes a group or PFT; a missing key inherits the corresponding default.
+_is_zero_pft(value) = value isa Integer && !(value isa Bool) && iszero(value)
+
+function _intrinsic_pft_default(components, plankton)
+    structure = size_structure(getproperty(components, plankton))
+    isnothing(structure) && return nothing
+    return _is_zero_pft(structure) ? (;) : NamedTuple{(plankton,)}((structure,))
+end
+
+"""Resolve PFT overrides against named family defaults or intrinsic component sizes.
+
+A complete realization (as captured in recipes) is validated without re-inheriting defaults.
+"""
+function canonicalize_plankton_realization(
+    components::NamedTuple, plankton_pfts=nothing; defaults=(;), complete::Bool=false
+)
     plankton_names = _plankton_names(components)
-
-    if isnothing(plankton_pfts)
-        values = ntuple(length(plankton_names)) do i
-            plankton = plankton_names[i]
-            structure = size_structure(getproperty(components, plankton))
-            structure isa Integer &&
-                !(structure isa Bool) &&
-                iszero(structure) &&
-                return (;)
-            specification = _canonicalize_pft_size(
-                structure, "component :$plankton size_structure"
-            )
-            return NamedTuple{(plankton,)}((specification,))
-        end
-        return NamedTuple{plankton_names}(values)
+    if !isnothing(plankton_pfts)
+        plankton_pfts isa NamedTuple ||
+            throw(ArgumentError("plankton_pfts must be a NamedTuple"))
+        all(name -> name in plankton_names, keys(plankton_pfts)) || throw(
+            ArgumentError(
+                "plankton_pfts has unknown plankton components; expected $(plankton_names)",
+            ),
+        )
     end
-
-    plankton_pfts isa NamedTuple ||
-        throw(ArgumentError("plankton_pfts must be a NamedTuple"))
-    Set(keys(plankton_pfts)) == Set(plankton_names) || throw(
-        ArgumentError(
-            "plankton_pfts must map exactly the logical plankton components $(plankton_names)",
-        ),
-    )
+    defaults isa NamedTuple ||
+        throw(ArgumentError("default_plankton_pfts must return a NamedTuple"))
+    all(name -> name in plankton_names, keys(defaults)) ||
+        throw(ArgumentError("default_plankton_pfts has unknown plankton components"))
 
     assigned = Set{Symbol}()
     values = ntuple(length(plankton_names)) do i
         plankton = plankton_names[i]
-        authored = getproperty(plankton_pfts, plankton)
-        authored isa NamedTuple || throw(
+        provided = !isnothing(plankton_pfts) && hasproperty(plankton_pfts, plankton)
+        authored = provided ? getproperty(plankton_pfts, plankton) : nothing
+        named_default = hasproperty(defaults, plankton)
+        base = if named_default
+            getproperty(defaults, plankton)
+        else
+            _intrinsic_pft_default(components, plankton)
+        end
+        _is_zero_pft(base) && (base = (;))
+        if complete
+            provided || throw(ArgumentError("complete plankton_pfts is missing :$plankton"))
+            pfts_input = authored
+        elseif !provided
+            isnothing(base) && throw(
+                ArgumentError(
+                    "component :$plankton has an unspecified size structure; " *
+                    "supply explicit diameters through `plankton_pfts` or use $plankton=0 to omit it",
+                ),
+            )
+            pfts_input = base
+        elseif _is_zero_pft(authored)
+            pfts_input = (;)
+        elseif authored isa NamedTuple
+            if isempty(authored)
+                pfts_input = isnothing(base) ? (;) : base
+            elseif named_default
+                base isa NamedTuple || throw(
+                    ArgumentError("default_plankton_pfts.$plankton must be a NamedTuple"),
+                )
+                pfts_input = merge(base, authored)
+            else
+                # New named PFTs replace the intrinsic, unnamed component default.
+                pfts_input = authored
+            end
+        else
+            throw(ArgumentError("plankton component :$plankton must be a NamedTuple or 0"))
+        end
+        pfts_input isa NamedTuple || throw(
             ArgumentError(
                 "plankton component :$plankton PFT realization must be a NamedTuple"
             ),
         )
 
-        # Zero-count PFTs are absent; authored mapping order does not affect identity.
+        # Canonical identity order is independent of authored key order.
         pfts = Tuple(
             sort!(
-                Symbol[
-                    pft for (pft, spec) in pairs(authored) if
-                    !(spec isa Integer && !(spec isa Bool) && iszero(spec))
-                ];
+                Symbol[pft for (pft, spec) in pairs(pfts_input) if !_is_zero_pft(spec)];
                 by=String,
             ),
         )
@@ -159,12 +199,11 @@ function canonicalize_plankton_realization(components::NamedTuple, plankton_pfts
                 throw(ArgumentError("plankton PFT :$pft is assigned more than once"))
             push!(assigned, pft)
             return _canonicalize_pft_size(
-                getproperty(authored, pft), "plankton PFT :$pft size_structure"
+                getproperty(pfts_input, pft), "plankton PFT :$pft size_structure"
             )
         end
         return NamedTuple{pfts}(specifications)
     end
-
     return NamedTuple{plankton_names}(values)
 end
 
