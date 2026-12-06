@@ -7,7 +7,7 @@ withenv("JULIA_PKG_PRECOMPILE_AUTO" => "0") do
     return Pkg.add(
         Pkg.PackageSpec(;
             url="https://github.com/agate-model/FrankenLOBSTER.jl",
-            rev="4234d370facaa3356a997adaee9a4b2c5646c8e7",
+            rev="71c43938b369692da44c24050823d9b93508413f",
         ),
     )
 end
@@ -114,7 +114,7 @@ makedocs(;
     remotes=Dict(
         pkgdir(FrankenLOBSTER) => (
             Documenter.Remotes.GitHub("agate-model", "FrankenLOBSTER.jl"),
-            "4234d370facaa3356a997adaee9a4b2c5646c8e7",
+            "71c43938b369692da44c24050823d9b93508413f",
         ),
     ),
     checkdocs=:exports,
