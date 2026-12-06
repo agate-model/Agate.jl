@@ -1,6 +1,8 @@
 """Plankton state described by intrinsic component properties.
 
-Ecological function is supplied by process participation. `states` declares each prognostic
+Ecological function is supplied by process participation. `size_structure` can define
+intrinsic diameters, or be supplied through `plankton_pfts` at construction.
+`states` declares each prognostic
 state together with the conserved Element it represents, using `nothing` for non-elemental
 states. `reference_state` identifies the state used as the biological reference basis.
 

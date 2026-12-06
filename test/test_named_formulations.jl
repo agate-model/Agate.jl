@@ -8,6 +8,7 @@ using Agate.Construction:
     decode_recipe,
     plankton_realization
 using Agate.Introspection: model_settings
+using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Test
 
 # Reuse the existing TestNPZFamily fixture; only the scientific differences live here.
@@ -112,4 +113,32 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     changed = deepcopy(encoded)
     changed["formulation"] = "default"
     @test_throws r"content_hash" decode_recipe(changed)
+end
+
+@testset "Optional named-family PFT normalization" begin
+    family = TestNPZFamily()
+    roles = (phytoplankton=(small=[2.0], large=0), zooplankton=(Z=0,))
+    pfts = plankton_realization(family, roles; formulation=:alternative)
+    @test keys(pfts.P) == (:small,)
+    @test pfts.P.small.diameters == [2.0]
+    @test isempty(pfts.Z)
+    @test required_biogeochemical_tracers(
+        construct(family; formulation=:alternative, plankton_pfts=pfts)
+    ) == (:N, :D, :small_1)
+
+    singleton = plankton_realization(
+        family, (phytoplankton=(single=[4.0],), zooplankton=(;)); formulation=:alternative
+    )
+    @test keys(singleton.P) == (:single,)
+    @test required_biogeochemical_tracers(
+        construct(family; formulation=:alternative, plankton_pfts=singleton)
+    ) == (:N, :D, :single_1)
+    # Named families use the shared PFT validator tested in test_layout_indices.
+    for invalid in (nothing, 1)
+        @test_throws ArgumentError plankton_realization(
+            family,
+            (phytoplankton=(single=invalid,), zooplankton=(;));
+            formulation=:alternative,
+        )
+    end
 end
