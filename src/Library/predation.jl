@@ -15,6 +15,7 @@ H(P) = \\frac{P}{K + P}.
 
 `P` is prey concentration and `K` is the half-saturation concentration.
 The indeterminate `P == K == 0` case returns zero.
+
 """
 @inline function holling_type_ii(P, K)
     K == zero(K) && P == zero(P) && return zero(P)
@@ -94,7 +95,9 @@ W = \\sum_j(p_jR_j)^n.
 ``g_{\\max}`` and ``K`` are the maximum ingestion rate and half-saturation
 concentration. `total_palatable_biomass` supplies ``A`` and
 `switching_weight_sum` supplies ``W``.
-The rate is zero when ``R_i=0`` or ``W=0``.
+The rate is zero when ``R_i=0`` or ``W=0``. The switching exponent ``n``
+is a positive integer. Palatability ``p_i`` is a nonnegative weight, rather
+than a probability, so it need not lie in ``[0,1]``.
 """
 @inline function switching_predation_loss(
     inventory,

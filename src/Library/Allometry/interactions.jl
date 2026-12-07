@@ -103,6 +103,10 @@ r &= \\frac{d_{\\mathrm{pred}}}{d_{\\mathrm{prey}}}, \\\\
 ``\\rho^*`` is the preferred predator-to-prey diameter ratio,
 ``\\sigma`` is specificity, and ``p`` is `prey.protection`.
 Zero protection leaves palatability unchanged; ``p=1`` gives zero palatability.
+
+!!! note "Domain"
+    Protection ``p`` is a fraction in ``[0,1]``, the preferred size ratio
+    ``\\rho^*`` is positive, and specificity ``\\sigma`` is nonnegative.
 """
 function allometric_palatability_unimodal_protection(
     prey::PalatabilityPreyParameters, predator::PalatabilityPredatorParameters

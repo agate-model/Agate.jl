@@ -17,6 +17,7 @@ M(R) = \\frac{R}{K + R}.
 
 `R` is the resource concentration and `K` is its half-saturation concentration.
 The indeterminate `R == K == 0` case returns zero.
+
 """
 @inline function monod_limitation(R, K)
     K == zero(K) && R == zero(R) && return zero(R)
@@ -35,6 +36,7 @@ M(R, I) = \\frac{R}{K_R + R}\\exp(-\\psi I).
 `R` is the resource concentration, `I` is the inhibitor concentration,
 `K_R` is the resource half-saturation concentration, and ``\\psi`` is the
 inhibition coefficient.
+
 """
 @inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
@@ -49,8 +51,8 @@ M(R, I) = \\frac{R}{K_R + R}\\frac{K_I}{K_I + I}.
 ```
 
 `R` and `I` are resource and inhibitor concentrations, and `K_R` and `K_I`
-are their respective half-saturation concentrations. Both half-saturation
-values must be strictly positive.
+are their respective half-saturation concentrations.
+
 """
 @inline function parker1993_limitation(
     resource, inhibitor, half_saturation, inhibitor_half_saturation
@@ -124,9 +126,9 @@ successively. One is the neutral element and zero is absorbing. Finite
 sharpness smooths the minimum; combining several similar factors can produce
 a value below their hard minimum.
 
-!!! warning "Domain"
-    Inputs must lie in `[0, 1]`. Outside this interval the result may
-    violate the t-norm bounds or become non-finite.
+!!! note "Domain"
+    The inputs are normalized limitation factors in ``[0,1]``. The sharpness
+    parameter must satisfy ``s>0``.
 """
 @inline frank_tnorm(a, b; sharpness=DEFAULT_FRANK_SHARPNESS) =
     _frank_tnorm_pair(a, b, sharpness)
@@ -162,7 +164,11 @@ D(q) =
 
 ``Q`` is `internal`, ``B`` is the reference biomass, and
 ``q_{\\min}`` and ``q_{\\max}`` are the minimum and maximum quotas.
-A nonpositive reference biomass returns zero.
+The response is zero when the reference biomass is zero.
+
+!!! note "Domain"
+    The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}``, as validated
+    during model construction.
 """
 @inline function normalized_droop_limitation(
     internal, reference, minimum_quota, maximum_quota
@@ -195,7 +201,11 @@ U(q) =
 
 ``Q`` is `internal`, ``B`` is the reference biomass,
 ``q_{\\min}`` and ``q_{\\max}`` are the quota bounds, and ``h`` is `hill`.
-A nonpositive reference biomass returns zero.
+The response is zero when the reference biomass is zero.
+
+!!! note "Domain"
+    The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}`` and the Hill
+    exponent must satisfy ``h>0``. Agate validates these parameters.
 """
 @inline function quota_uptake_regulation(
     internal, reference, minimum_quota, maximum_quota, hill

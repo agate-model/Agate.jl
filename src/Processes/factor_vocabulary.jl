@@ -104,6 +104,7 @@ U_i &= u_{\\max}Z\\,\\frac{a_i}{1 + \\sum_j a_j}.
 substrate preference, and ``K_i`` is the half-saturation parameter.
 `maximum_rate` (``u_{\\max}``) is one uptake capacity shared by all substrates.
 `half_saturation` and `substrate_preference` are consumer-resource properties.
+The half-saturation constants ``K_i`` must be strictly positive.
 """
 struct HeterotrophicConsumption <: AbstractFormulation end
 

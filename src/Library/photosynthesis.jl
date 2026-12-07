@@ -15,6 +15,8 @@ L_{\\mathrm{S}}(I) =
 
 ``I`` is `PAR`, ``\\alpha`` is the initial photosynthetic slope, and
 ``\\mu_{\\max}`` is `maximum_rate`, the growth-process rate scale.
+
+The response is zero when ``\\alpha=0`` or ``\\mu_{\\max}=0``.
 """
 @inline function smith_light_limitation(PAR, alpha, maximum_rate)
     if alpha == zero(alpha) || maximum_rate == zero(maximum_rate)
@@ -37,6 +39,7 @@ L_I(I) = 1 - \\exp\\left(-\\frac{I}{K_I}\\right)
 irradiance scale ``K_I``. A documented ocean-biogeochemical use of this response is
 Lévy, Klein & Tréguier (2001), Eq. (A7), *Journal of Marine Research* 59, 535-565,
 doi:10.1357/002224001762842181.
+
 """
 @inline exponential_light_limitation(PAR, light_scale) =
     one(PAR + light_scale) - exp(-PAR / light_scale)
@@ -55,6 +58,8 @@ L_{\\mathrm{G}}(I) = 1 -
 initial slope), ``\\theta^{\\mathrm{C}}`` is `chlorophyll_to_carbon_ratio`, and
 ``\\mu_{\\max}`` is `maximum_rate`. Multiplying this response by
 `maximum_rate` gives the light-dependent growth scale.
+
+The response is zero when ``\\mu_{\\max}=0``.
 """
 @inline function geider_light_response(
     PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio

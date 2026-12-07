@@ -74,6 +74,7 @@ V(d) &= \\frac{4\\pi}{3}\\left(\\frac{d}{2}\\right)^3.
 
 ``d`` is equivalent spherical cell diameter, ``a`` is `prefactor`, and
 ``b`` is `exponent`.
+
 """
 struct PowerLaw end
 
@@ -94,7 +95,8 @@ a\\,V_*^{b_s}
 Here ``V(d) = \\tfrac{4\\pi}{3}(d/2)^3`` is spherical cell volume and
 ``V_*=V(d_*)``. The coefficient names are `prefactor` (``a``),
 `breakpoint` (``d_*``), `small_exponent` (``b_s``), and
-`large_exponent` (``b_l``). Both branches agree at ``d_*``.
+`large_exponent` (``b_l``). Both branches agree at ``d_*``. The
+breakpoint ``d_*`` must be positive.
 """
 struct SplitPowerLaw end
 

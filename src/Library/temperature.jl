@@ -15,7 +15,7 @@ f(T) = Q_{10}^{(T - T_{\\mathrm{ref}})/10}.
 ```
 
 `T` and `reference_temperature` (``T_{\\mathrm{ref}}``) are in degrees Celsius;
-`Q10` is the rate multiplier for a temperature increase of 10 degrees.
+`Q10` is the positive rate multiplier for a temperature increase of 10 degrees.
 The two-argument form uses a reference temperature of zero.
 """
 @inline q10_temperature_factor(T, Q10, reference_temperature) =
