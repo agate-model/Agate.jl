@@ -63,39 +63,38 @@ AllometricParam(model; kwargs...) = AllometricParam(model, (; kwargs...))
 """
     PowerLaw()
 
-Callable allometric power-law model using spherical cell volume.
+Callable allometric power-law model based on spherical cell volume:
 
-!!! formulation
-    ```math
-    p(d) = a V(d)^b,
-    \\qquad
-    V(d) = \\frac{4}{3}\\pi\\left(\\frac{d}{2}\\right)^3
-    ```
+```math
+\\begin{aligned}
+p(d) &= a\\,V(d)^b, \\\\
+V(d) &= \\frac{4\\pi}{3}\\left(\\frac{d}{2}\\right)^3.
+\\end{aligned}
+```
 
-    The expected coefficient names are `prefactor` for ``a`` and `exponent` for
-    ``b``.
+``d`` is equivalent spherical cell diameter, ``a`` is `prefactor`, and
+``b`` is `exponent`.
 """
 struct PowerLaw end
 
 """
     SplitPowerLaw()
 
-Callable continuous two-regime power-law model using spherical cell volume.
+Callable continuous two-regime allometric power law:
 
-!!! formulation
-    ```math
-    p(d) = \\begin{cases}
-        a V(d)^{b_s}, & d \\le d_* \\\\
-        a V_*^{b_s} \\left(\\frac{V(d)}{V_*}\\right)^{b_l}, & d > d_*
-    \\end{cases},
-    \\qquad
-    V_* = V(d_*)
-    ```
+```math
+p(d) =
+\\begin{cases}
+a\\,V(d)^{b_s}, & d \\le d_*, \\\\
+a\\,V_*^{b_s}
+\\left(\\dfrac{V(d)}{V_*}\\right)^{b_l}, & d > d_*.
+\\end{cases}
+```
 
-    The expected coefficient names are `prefactor` for ``a``, `breakpoint` for
-    the equivalent spherical diameter ``d_*``, `small_exponent` for ``b_s``,
-    and `large_exponent` for ``b_l``. The large-size branch is normalized at
-    the breakpoint so the relationship is continuous.
+Here ``V(d) = \\tfrac{4\\pi}{3}(d/2)^3`` is spherical cell volume and
+``V_*=V(d_*)``. The coefficient names are `prefactor` (``a``),
+`breakpoint` (``d_*``), `small_exponent` (``b_s``), and
+`large_exponent` (``b_l``). Both branches agree at ``d_*``.
 """
 struct SplitPowerLaw end
 

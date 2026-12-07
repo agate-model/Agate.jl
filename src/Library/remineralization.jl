@@ -7,18 +7,13 @@ export linear_remineralization
 """
     linear_remineralization(D, rate)
 
-Idealized remineralization of detritus into dissolved nutrients.
+Return the linear remineralization flux from detritus to dissolved nutrients:
 
-!!! formulation
-    r * D
+```math
+R(D) = rD.
+```
 
-    where:
-    - D = detritus concentration
-    - r = remineralization rate
-
-# Arguments
-- `D`: detritus concentration
-- `rate`: remineralization rate
+`D` is detritus concentration and `r` is the remineralization rate coefficient.
 """
 @inline linear_remineralization(D, rate) = rate * D
 

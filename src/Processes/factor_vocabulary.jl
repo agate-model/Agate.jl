@@ -90,18 +90,37 @@ The `rate` parameter is consumer-indexed and has inverse-concentration inverse-t
 """
 struct LinearGrazing <: AbstractFormulation end
 
-"""Heterotrophic consumption of substitutable substrates with shared consumer capacity.
+"""Heterotrophic consumption of substitutable substrates with shared consumer
+capacity. For substrate ``i``, define weighted availability ``a_i``:
 
-`maximum_rate` is one per-consumer uptake capacity shared across all declared substrates.
-`half_saturation` and `substrate_preference` are consumer-resource properties, allowing consumers
-to differ in affinity and relative accessibility for the same substrate.
+```math
+\\begin{aligned}
+a_i &= \\frac{w_iS_i}{K_i}, \\\\
+U_i &= u_{\\max}Z\\,\\frac{a_i}{1 + \\sum_j a_j}.
+\\end{aligned}
+```
+
+``Z`` is consumer biomass, ``S_i`` is substrate concentration, ``w_i`` is
+substrate preference, and ``K_i`` is the half-saturation parameter.
+`maximum_rate` (``u_{\\max}``) is one uptake capacity shared by all substrates.
+`half_saturation` and `substrate_preference` are consumer-resource properties.
 """
 struct HeterotrophicConsumption <: AbstractFormulation end
 
 """Linear plankton-mortality formulation."""
 struct LinearMortality <: AbstractFormulation end
 
-"""Quadratic plankton-mortality formulation."""
+"""Quadratic plankton-mortality formulation.
+
+For each plankton state inventory ``B_i``, the loss is
+
+```math
+L_i = q B_{\\mathrm{ref}} B_i.
+```
+
+``B_{\\mathrm{ref}}`` is the plankton's reference-state biomass and ``q`` is
+its quadratic mortality coefficient.
+"""
 struct QuadraticMortality <: AbstractFormulation end
 
 """Linear source-to-destination remineralization formulation."""

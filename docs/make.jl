@@ -125,8 +125,11 @@ makedocs(;
         "Home" => "index.md",
         "Using models" => [
             "Quick start" => "quick_start.md",
-            "Available models" =>
-                ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+            "Available models" => [
+                "Onyx.jl" => "onyx.md",
+                "FrankenLOBSTER.jl" => "frankenlobster.md",
+                "FrankenLOBSTER coupling" => "frankenlobster_coupling.md",
+            ],
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],
                 generated_pages(configuration_examples),
@@ -145,16 +148,13 @@ makedocs(;
             ],
             generated_pages(model_definition_examples),
         ),
-        "Reference" => [
-            "Scientific formulation library" => "library.md",
-            "References" => "references.md",
-            "FrankenLOBSTER coupling" => "frankenlobster_coupling.md",
-            "API reference" => "api.md",
-        ],
+        "Scientific formulation library" => "library.md",
+        "API reference" => "api.md",
         "Developing Agate" => [
             "Contributing" => "contributing.md",
             "Architecture and compiler internals" => "architecture_overview.md",
         ],
+        "References" => "references.md",
     ],
 )
 

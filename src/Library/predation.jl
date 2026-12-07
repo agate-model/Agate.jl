@@ -7,7 +7,13 @@ export holling_type_ii,
 """
     holling_type_ii(P, K)
 
-Return the Holling (1959) type-II functional response ``P / (K + P)``.
+Return the Holling (1959) type-II saturating response:
+
+```math
+H(P) = \\frac{P}{K + P}.
+```
+
+`P` is prey concentration and `K` is the half-saturation concentration.
 The indeterminate `P == K == 0` case returns zero.
 """
 @inline function holling_type_ii(P, K)
@@ -18,9 +24,14 @@ end
 """
     linear_predation_loss(inventory, consumer, grazing_rate, palatability)
 
-Return the prey-biomass consumption rate ``g p R Z``, where `R` is prey biomass, `Z` is
-consumer biomass, `g` is the grazing coefficient, and `p` is prey palatability. Consumption
-therefore increases linearly with both prey and consumer biomass.
+Return prey consumption proportional to prey and consumer biomass:
+
+```math
+C = g\\,p\\,R\\,Z.
+```
+
+`R` is prey biomass, `Z` is consumer biomass, `g` is the grazing coefficient,
+and `p` is prey palatability.
 """
 @inline linear_predation_loss(inventory, consumer, grazing_rate, palatability) =
     grazing_rate * palatability * inventory * consumer
@@ -31,9 +42,19 @@ therefore increases linearly with both prey and consumer biomass.
         palatability, total_palatable_biomass
     )
 
-Return proportional-allocation prey loss for shared-capacity grazing.
-`total_palatable_biomass` is the consumer-level sum ``sum(p_j R_j)`` supplied as a scalar
-runtime-IR reduction.
+Return consumption of prey ``i`` when a consumer has a shared ingestion
+capacity across available prey:
+
+```math
+\\begin{aligned}
+C_i &= g_{\\max}Z\\,\\frac{p_iR_i}{K + A}, \\\\
+A &= \\sum_j p_jR_j.
+\\end{aligned}
+```
+
+``R_i`` is `inventory`, ``Z`` is `consumer`, ``p_i`` is `palatability`,
+``K`` is `half_saturation`, and ``g_{\\max}`` is `maximum_grazing_rate`.
+`total_palatable_biomass` supplies ``A`` across all eligible prey.
 """
 @inline function proportional_predation_loss(
     inventory,
@@ -57,8 +78,23 @@ end
         switching_weight_sum, switching_exponent
     )
 
-Return switching prey loss for shared-capacity grazing. The two consumer-level reductions are
-provided as scalar runtime-IR nodes so edge expressions stay compact as food-web size increases.
+Return prey consumption with preferential switching among prey types:
+
+```math
+\\begin{aligned}
+C_i &= g_{\\max}Z\\,\\frac{A}{K+A}
+       \\frac{(p_iR_i)^n}{W}\\,\\frac{B_i}{R_i}, \\\\
+A &= \\sum_j p_jR_j,\\qquad
+W = \\sum_j(p_jR_j)^n.
+\\end{aligned}
+```
+
+``R_i`` is `reference_inventory`, ``B_i`` is `inventory`, ``Z`` is `consumer`,
+``p_i`` is `palatability`, and ``n`` is `switching_exponent`.
+``g_{\\max}`` and ``K`` are the maximum ingestion rate and half-saturation
+concentration. `total_palatable_biomass` supplies ``A`` and
+`switching_weight_sum` supplies ``W``.
+The rate is zero when ``R_i=0`` or ``W=0``.
 """
 @inline function switching_predation_loss(
     inventory,

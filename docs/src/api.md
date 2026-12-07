@@ -90,9 +90,7 @@ Agate.Processes.FrankTNorm
 Agate.Processes.Q10
 Agate.Processes.PreferentialGrazing
 Agate.Processes.LinearGrazing
-Agate.Processes.HeterotrophicConsumption
 Agate.Processes.LinearMortality
-Agate.Processes.QuadraticMortality
 Agate.Processes.LinearRemineralization
 ```
 
@@ -368,4 +366,28 @@ Agate.Integrations.NPDPlankton
 Agate.Integrations.construct_npd_plankton
 Agate.Integrations.construct_npd_plankton_plus_recipe
 Agate.Integrations.npd_configuration
+```
+
+## Supporting numerical utilities
+
+The [Scientific formulation library](library.md) gives the equations and
+parameter definitions for Agate's built-in numerical formulations.
+
+### Allometric parameter and interaction utilities
+
+```@docs
+Agate.Library.Allometry.AbstractParamDef
+Agate.Library.Allometry.ConstantParam
+Agate.Library.Allometry.AllometricParam
+Agate.Library.Allometry.PalatabilityPreyParameters
+Agate.Library.Allometry.PalatabilityPredatorParameters
+Agate.Library.Allometry.allometric_scaling_power
+Agate.Library.Allometry.allometric_palatability_unimodal
+Agate.Library.Allometry.palatability_matrix_allometric_axes
+```
+
+### Light forcing convenience interface
+
+```@docs
+Agate.Library.Light.CyclicalPAR
 ```

@@ -6,14 +6,15 @@ export smith_light_limitation, geider_light_response, exponential_light_limitati
 """
     smith_light_limitation(PAR, alpha, maximum_rate)
 
-Evaluate the dimensionless Smith (1936) light-limitation factor.
+Evaluate the dimensionless Smith light-response factor:
 
 ```math
-L_S(I) = \\frac{\\alpha I}{\\sqrt{\\mu_{max}^2 + (\\alpha I)^2}}
+L_{\\mathrm{S}}(I) =
+\\frac{\\alpha I}{\\sqrt{\\mu_{\\max}^{2} + (\\alpha I)^{2}}}.
 ```
 
-`PAR` is photosynthetically active radiation, `alpha` is the initial photosynthetic
-slope, and `maximum_rate` is the enclosing growth-process rate scale.
+``I`` is `PAR`, ``\\alpha`` is the initial photosynthetic slope, and
+``\\mu_{\\max}`` is `maximum_rate`, the growth-process rate scale.
 """
 @inline function smith_light_limitation(PAR, alpha, maximum_rate)
     if alpha == zero(alpha) || maximum_rate == zero(maximum_rate)
@@ -43,15 +44,16 @@ doi:10.1357/002224001762842181.
 """
     geider_light_response(PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio)
 
-Evaluate the dimensionless Geider light-response factor.
+Evaluate the dimensionless Geider light-response factor:
 
 ```math
-L_G(I) = 1 - \\exp\\left(-\\frac{\\alpha^{chl}\\theta^C I}{\\mu_{max}}\\right)
+L_{\\mathrm{G}}(I) = 1 -
+\\exp\\left(-\\frac{\\alpha^{\\mathrm{chl}}\\theta^{\\mathrm{C}}I}{\\mu_{\\max}}\\right).
 ```
 
-`PAR` is photosynthetically active radiation, `alpha` is the chlorophyll-specific
-initial slope, `chlorophyll_to_carbon_ratio` is ``\\theta^C``, and `maximum_rate` is
-the enclosing growth-process rate scale. Multiplying the returned factor by
+``I`` is `PAR`, ``\\alpha^{\\mathrm{chl}}`` is `alpha` (the chlorophyll-specific
+initial slope), ``\\theta^{\\mathrm{C}}`` is `chlorophyll_to_carbon_ratio`, and
+``\\mu_{\\max}`` is `maximum_rate`. Multiplying this response by
 `maximum_rate` gives the light-dependent growth scale.
 """
 @inline function geider_light_response(
