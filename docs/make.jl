@@ -128,7 +128,6 @@ makedocs(;
             "Available models" => [
                 "Onyx.jl" => "onyx.md",
                 "FrankenLOBSTER.jl" => "frankenlobster.md",
-                "FrankenLOBSTER coupling" => "frankenlobster_coupling.md",
             ],
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],
