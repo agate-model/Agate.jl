@@ -135,7 +135,10 @@ makedocs(;
             "Sensitivity and differentiation" => generated_pages(sensitivity_examples),
         ],
         "Defining models" => vcat(
-            ["Overview" => "defining_models.md"],
+            [
+                "Overview" => "defining_models.md",
+                "Scientific model concepts" => "scientific_model_concepts.md",
+            ],
             generated_pages(model_definition_examples),
         ),
         "Reference" => [

@@ -4,7 +4,8 @@
 #     This example uses [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/).
 #     We recommend familiarizing yourself with their user interface if you intend to make changes to the physical model setup.
 
-# This example changes the number of plankton and the size structure of the [Agate.jl-Onyx](@ref Onyx) model.
+# This example changes the number of plankton size classes in the
+# [Onyx.jl](@ref Onyx) model.
 
 # ## Loading dependencies
 # The example uses Agate.jl, Oceananigans.jl, and OceanBioME.jl for the ecosystem simulation.
@@ -24,6 +25,37 @@ using CairoMakie
 
 nothing #hide
 
+# ## Size specifications
+#
+# Onyx accepts a `size_structure` mapping from plankton roles to named PFTs.
+# A PFT can have one or several size classes, each with an equivalent spherical
+# diameter (ESD) in μm.
+#
+# | Value for a PFT (e.g. `P`) | Meaning |
+# |:------------------------- |:------- |
+# | `P=[4.0]` | One size class at 4 μm |
+# | `P=[2.0, 4.0]` | Two size classes; explicit diameters are sorted |
+# | `P=(n=3, min_esd=1.0, max_esd=10.0, spacing=:log)` | Three logarithmically spaced sizes |
+# | `P=0` | Remove this PFT |
+# | `P=1` or `P=nothing` | Invalid: use `[diameter]` for one size class |
+#
+# For example, `size_structure=(phytoplankton=(P=[4.0],),)` changes the
+# phytoplankton size while an omitted `zooplankton` role keeps its defaults.
+# Use `zooplankton=0` to remove that group. A model with remaining plankton
+# must still have the processes and resources it needs.
+#
+# Named model families can provide multiple PFTs per component. For example,
+# suppose the family defaults are `P=(small=[2.0], large=[10.0])`:
+#
+# | `plankton_pfts` override | Effect on `P` |
+# |:----------------------- |:------------- |
+# | `(P=(small=[4.0],),)` | Replace `small`; inherit `large` |
+# | `(P=(large=0,),)` | Remove `large`; inherit `small` |
+# | `(P=0,)` | Remove the entire `P` group |
+#
+# For a new model definition, [Scientific model concepts](@ref scientific_model_concepts_guide)
+# explains the distinction between PFTs and size classes.
+#
 # ## Ecosystem model
 
 # The plankton size structure is configured separately for phytoplankton and
@@ -125,3 +157,6 @@ for (idx, sym) in enumerate(tracer_syms)
 end
 
 fig
+
+# See [Configuring existing models](@ref configuring_models_guide) for a short
+# introduction to changing an existing model through its constructor.
