@@ -1,22 +1,31 @@
 # Quick start
 
-Run a ready-to-use [Onyx.jl](@ref Onyx) ecosystem model in a well-mixed
-OceanBioME simulation. You can change its biological parameters and size
-structure through the [model constructor](@ref configuring_models_guide),
-without defining a new model.
+This tutorial runs a plankton ecosystem model for three years and plots how
+the plankton and nutrients change over time.
 
-!!! info
+We use [Onyx.jl](@ref Onyx) for the biological model, and
+[OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/) with
+[Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/)
+to run the simulation.
 
-    Agate.jl is designed to interface with [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/). We thus recommend familiarizing yourself with their user interface.
+Install the packages in your Julia environment (the documentation build already
+installs them):
 
-For a standalone ODE simulation, see [Running a box model with SciML](@ref sciml_box_model_example).
+```julia
+using Pkg
+Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans", "CairoMakie"])
+```
 
-### Loading dependencies
+For a standalone ODE without OceanBioME, use the
+[SciML box-model example](@ref sciml_box_model_example).
+
+## Load dependencies
 
 ```@example quickstart
 
 using Agate
 using Onyx
+using Agate.Introspection: tracer_names
 using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
@@ -26,19 +35,16 @@ using Oceananigans.Units
 using CairoMakie
 ```
 
-### Model setup
+## Construct the ecosystem
 
-First, we construct our ecosystem model.
-Here, we use the default Onyx.jl ecosystem model with two phytoplankton and
-two zooplankton size classes.
+The default Onyx community contains two phytoplankton and two zooplankton
+size classes. Its required tracer names are available by introspection:
 
 ```@example quickstart
 
 bgc = Onyx.construct()
-using Agate.Introspection: tracer_names
 nothing #hide
 
-# Inspect the required tracer names.
 println(tracer_names(bgc))
 nothing #hide
 ```
@@ -46,8 +52,8 @@ nothing #hide
 You can explore other size structures and interaction parameters through
 [Configuring existing models](@ref configuring_models_guide).
 
-Next, we define a light field using Oceananigans and wrap it with OceanBioME's
-prescribed-PAR interface. Here we use Agate's seasonal PAR helper at 10 m depth:
+Prescribe seasonal photosynthetically active radiation (PAR) at 10 m depth
+using Agate's light helper and OceanBioME's light interface:
 
 ```@example quickstart
 grid = BoxModelGrid()
@@ -57,7 +63,8 @@ light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
 nothing #hide
 ```
 
-These two models are then combined using OceanBioME.jl
+Combine the ecosystem and light models with OceanBioME, then create an
+Oceananigans box model:
 
 ```@example quickstart
 
@@ -68,7 +75,10 @@ full_model = BoxModel(; grid, clock, biogeochemistry=bgc_model)
 nothing #hide
 ```
 
-And finally simulated using Oceananigans.jl
+## Run and save the simulation
+
+Set the initial nitrogen-based tracer concentrations (mmol N per cubic metre),
+integrate for three years, and save daily fields for plotting:
 
 ```@example quickstart
 
@@ -91,7 +101,10 @@ run!(simulation)
 nothing #hide
 ```
 
-### Plotting
+## Plot the tracer histories
+
+Load each tracer from the daily output and plot its concentration through time.
+The plotting code is shown in full so the example can be run directly.
 
 ```@example quickstart
 
@@ -108,7 +121,6 @@ times = FieldTimeSeries(filename, string(first(tracer_syms))).times
 
 fig = Figure(; size=(1200, 800), fontsize=24)
 
-axs = []
 for (idx, sym) in enumerate(tracer_syms)
     ax = Axis(
         fig[floor(Int, (idx - 1) / 2), Int((idx - 1) % 2)];
@@ -116,7 +128,6 @@ for (idx, sym) in enumerate(tracer_syms)
         xlabel="Days",
         title="$(sym) concentration (mmol N / m³)",
     )
-    push!(axs, ax)
     lines!(ax, times / day, getproperty(timeseries, sym); linewidth=3)
 end
 
@@ -125,7 +136,10 @@ fig
 
 ## Next steps
 
-  - [Change parameters, plankton sizes, or interactions](@ref configuring_models_guide).
-  - [Choose FrankenLOBSTER.jl](@ref FrankenLOBSTER) for a coupled plankton–nutrient–detritus model.
-  - [Record biological diagnostics](@ref biogeochemical_diagnostics_guide) or
+  - [Change parameters, plankton sizes and interactions](@ref configuring_models_guide),
+    or [save and replay a configuration](@ref export_model_recipe).
+  - [Explore the FrankenLOBSTER.jl model](@ref FrankenLOBSTER) and its coupled
+    [OceanBioME example](@ref frankenlobster_example).
+  - [Record biological diagnostics](@ref biogeochemical_diagnostics_guide),
+    [differentiate a model](@ref forward_mode_ad_onyx_sensitivity_example), or
     [define your own model](@ref defining_models_guide).

@@ -138,8 +138,11 @@ makedocs(;
             ["Overview" => "defining_models.md"],
             generated_pages(model_definition_examples),
         ),
-        "Reference" =>
-            ["Scientific formulation library" => "library.md", "API reference" => "api.md"],
+        "Reference" => [
+            "Scientific formulation library" => "library.md",
+            "FrankenLOBSTER coupling" => "frankenlobster_coupling.md",
+            "API reference" => "api.md",
+        ],
         "Developing Agate" => [
             "Contributing" => "contributing.md",
             "Architecture and compiler internals" => "architecture_overview.md",
