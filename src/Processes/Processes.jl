@@ -25,6 +25,7 @@ using ..Library.Nutrients:
     liebig_minimum,
     monod_limitation,
     normalized_droop_limitation,
+    parker1993_limitation,
     quota_uptake_regulation
 using ..Library.Temperature: q10_temperature_factor
 using ..Library.Remineralization: linear_remineralization
@@ -35,6 +36,7 @@ export Smith,
     ExponentialSaturation,
     Monod,
     InhibitedMonod,
+    Parker1993,
     NormalizedDroop,
     QuotaRegulatedMonod,
     Liebig,

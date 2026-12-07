@@ -13,7 +13,9 @@ using Agate.Library.Nutrients:
     frank_tnorm,
     inhibited_monod_limitation,
     liebig_minimum,
+    monod_limitation,
     normalized_droop_limitation,
+    parker1993_limitation,
     quota_uptake_regulation
 using Agate.Library.Photosynthesis:
     exponential_light_limitation, geider_light_response, smith_light_limitation
@@ -60,6 +62,7 @@ end
     @test Agate.Library.Allometry.allometric_scaling_power(T(1), T(-0.1), T(2)) isa T
     @test Agate.Library.Nutrients.monod_limitation(T(1), T(0.5)) isa T
     @test inhibited_monod_limitation(T(1), T(0.5), T(0.5), T(2)) isa T
+    @test parker1993_limitation(T(1), T(0.5), T(0.5), T(0.25)) isa T
     @test frank_tnorm(T(0.2), T(0.4)) isa T
     @test frank_tnorm(T(0.2), T(0.4); sharpness=50.0) isa T
     @test smith_light_limitation(T(50), T(0.1), T(1)) isa T
@@ -123,4 +126,17 @@ end
     T = Float32
     @test normalized_droop_limitation(T(0.15), one(T), T(qmin), T(qmax)) isa T
     @test quota_uptake_regulation(T(0.15), one(T), T(qmin), T(qmax), T(2)) isa T
+end
+
+@testset "Parker1993 nutrient limitation" begin
+    f(N, A) = parker1993_limitation(N, A, 0.5, 0.25)
+    @test f(0.5, 0.25) ≈ 0.25
+    @test f(0.5, 0.0) ≈ 0.5
+    @test f(0.0, 0.25) == 0.0
+
+    for (N, A) in ((0.0, 0.0), (0.5, 0.25), (10.0, 0.0), (10.0, 10.0))
+        @test 0 <= f(N, A) + monod_limitation(A, 0.25) <= 1 + 1e-14
+    end
+
+    @test ForwardDiff.derivative(A -> f(0.5, A), 0.25) ≈ -0.5
 end

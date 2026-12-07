@@ -10,6 +10,7 @@ using Agate.Processes:
     ExponentialSaturation,
     Monod,
     InhibitedMonod,
+    Parker1993,
     NormalizedDroop,
     QuotaRegulatedMonod,
     Liebig,
@@ -75,12 +76,16 @@ end
     light = Light(Smith(); driver=:PAR)
     response = NutrientResponse(Monod(); resource=:N)
     inhibited = NutrientResponse(InhibitedMonod(); resource=:N, inhibitor=:A)
+    parker = NutrientResponse(Parker1993(); resource=:N, inhibitor=:A)
     growth = Growth(;
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
     )
     @test formulation(light) isa Smith
     @test formulation(response) isa Monod
     @test formulation(inhibited) isa InhibitedMonod
+    @test formulation(parker) isa Parker1993
+    @test map(input -> input.component, factor_inputs(parker)) == (:N, :A)
+    @test Agate.Processes.factor_value(Parker1993(), 0.5, 0.25, 0.5, 0.25) ≈ 0.25
     @test formulation(Light(ExponentialSaturation(); driver=:PAR)) isa ExponentialSaturation
     @test formulation(Light(Monod(); driver=:PAR)) isa Monod
 
@@ -280,6 +285,7 @@ end
         ExponentialSaturation(),
         Monod(),
         InhibitedMonod(),
+        Parker1993(),
         NormalizedDroop(),
         QuotaRegulatedMonod(),
         FrankTNorm(),
@@ -293,6 +299,8 @@ end
     )
     expected(node, name) =
         if node isa ExponentialSaturation && name === :light_scale
+            :positive
+        elseif node isa Parker1993
             :positive
         elseif node isa HeterotrophicConsumption && name === :half_saturation
             :positive
@@ -309,6 +317,8 @@ end
         slot.domain === expected(node, slot.name) for node in nodes for
         slot in parameter_slots(node)
     )
+    @test Tuple((slot.name, slot.axes) for slot in parameter_slots(Parker1993())) ==
+        ((:half_saturation, (:plankton,)), (:inhibitor_half_saturation, (:plankton,)))
     @test_throws ArgumentError Products((a=:A, b=:B); fractions=(a=:fa, b=:fb))
     @test_throws ArgumentError Agate.Processes.ParameterSlot(:x, (:consumer, :consumer))
 end

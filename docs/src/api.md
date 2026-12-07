@@ -181,6 +181,7 @@ Agate.Processes.Geider
 Agate.Processes.ExponentialSaturation
 Agate.Processes.Monod
 Agate.Processes.InhibitedMonod
+Agate.Processes.Parker1993
 Agate.Processes.NormalizedDroop
 Agate.Processes.QuotaRegulatedMonod
 Agate.Processes.Liebig

@@ -3,6 +3,7 @@
 module Nutrients
 
 export monod_limitation, inhibited_monod_limitation, liebig_minimum, frank_tnorm
+export parker1993_limitation
 export normalized_droop_limitation, quota_uptake_regulation
 
 """
@@ -24,6 +25,20 @@ Return a Monod resource response multiplied by exponential inhibition,
 """
 @inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
+
+"""
+    parker1993_limitation(resource, inhibitor, half_saturation, inhibitor_half_saturation)
+
+Return the Parker (1993) hyperbolically inhibited Monod response,
+``R / (K_R + R) * K_I / (K_I + I)``, for positive half-saturations.
+
+"""
+@inline function parker1993_limitation(
+    resource, inhibitor, half_saturation, inhibitor_half_saturation
+)
+    return monod_limitation(resource, half_saturation) *
+           (inhibitor_half_saturation / (inhibitor_half_saturation + inhibitor))
+end
 
 """
     liebig_minimum(a, b, rest...)
