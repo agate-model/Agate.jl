@@ -1,4 +1,4 @@
-### [FrankenLOBSTER model](@id FrankenLOBSTER)
+# [FrankenLOBSTER.jl](@id FrankenLOBSTER)
 
 [FrankenLOBSTER.jl](https://github.com/agate-model/FrankenLOBSTER.jl) constructs a
 size-structured plankton community for composition with OceanBioME's `LOBSTER`
@@ -6,6 +6,11 @@ nutrient and detritus model. Agate represents the living community,
 while `LOBSTER` supplies nitrate (`NO₃`), ammonium (`NH₄`), dissolved organic matter (`DOM`),
 and small and large particulate organic matter (`sPOM`, `bPOM`).
 Photosynthetically active radiation (`PAR`) is supplied by the light-attenuation model.
+
+For a complete first simulation, start with the
+[FrankenLOBSTER with OceanBioME example](@ref frankenlobster_example).
+The [model-configuration guide](@ref configuring_models_guide) explains the
+constructor-level workflow shared with other model providers.
 
 The default community has two phytoplankton SizeClasses (`P_1`, `P_2`, diameters 0.6 and
 1.2 μm), two zooplankton (`Z_1`, `Z_2`, 6 and 12 μm), and one heterotrophic
