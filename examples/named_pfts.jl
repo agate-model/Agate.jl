@@ -68,6 +68,7 @@ println(tracer_names(bgc))
 
 low_PAR = 5.0
 high_PAR = 100.0
+nothing #hide
 
 # ## Run the box models
 

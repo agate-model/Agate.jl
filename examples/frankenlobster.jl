@@ -21,11 +21,13 @@ using Oceananigans.Units: minutes, hours
 
 grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40))
 plankton = FrankenLOBSTER.construct(; grid)
+nothing #hide
 
 # Constant PAR keeps this short example focused on biological composition rather than physical
 # forcing.
 light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0))
 bgc = LOBSTER(grid; plankton, light_attenuation)
+nothing #hide
 
 # The coupled tracer set combines Agate's living community with OceanBioME-owned nutrient,
 # detritus, and temperature state.

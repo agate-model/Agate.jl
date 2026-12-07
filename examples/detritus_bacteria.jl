@@ -41,6 +41,7 @@ components = (
         states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
     ),
 )
+nothing #hide
 
 # ## Processes
 #
@@ -82,6 +83,7 @@ processes = (
         unassimilated_products=:N,
     ),
 )
+nothing #hide
 
 # ## Parameters
 #
@@ -112,6 +114,7 @@ parameters = (
         DerivedDefault(BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,))
     ),
 )
+nothing #hide
 
 # ## Construct and inspect
 

@@ -285,6 +285,7 @@ function ward_maximum_growth(coeffs, diameter)
 
     return mu_infinity * rho_max / (mu_infinity * q_min + rho_max)
 end
+nothing #hide
 
 # Pair the Ward relationship with the coefficients from the paper.
 

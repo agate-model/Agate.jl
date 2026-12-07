@@ -130,6 +130,7 @@ nothing #hide
 timeseries = NamedTuple{keys(full_model.tracers)}(
     FieldTimeSeries(filename, "$field") for field in keys(full_model.tracers)
 )
+nothing #hide
 
 # Use Agate's introspection helpers to recover the structural tracer layout
 all_keys = [groups.plankton..., groups.nonplankton...]

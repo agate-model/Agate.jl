@@ -46,6 +46,7 @@ nothing #hide
 # Read the tracer concentrations and diagnostic rates written during integration.
 tracers = tracer_names(bgc)
 results = (; (name => FieldTimeSeries(filename, string(name)) for name in tracers)...)
+nothing #hide
 
 # Onyx represents nitrogen, so NPP is the growth-based production proxy in
 # nitrogen units. Plot community production and losses as positive magnitudes.
