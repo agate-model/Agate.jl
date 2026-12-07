@@ -15,6 +15,7 @@ Pkg.instantiate()
 
 push!(LOAD_PATH, "../src/")
 using Documenter, Literate
+using DocumenterCitations
 using Agate
 using Onyx
 using FrankenLOBSTER
@@ -101,8 +102,11 @@ for (_, filename) in example_catalogue
     end
 end
 
+bib = CitationBibliography(joinpath(@__DIR__, "src", "references.bib"); style=:authoryear)
+
 makedocs(;
     sitename="Agate.jl",
+    plugins=[bib],
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", nothing) == "true",
         size_threshold=1_000_000,
@@ -143,6 +147,7 @@ makedocs(;
         ),
         "Reference" => [
             "Scientific formulation library" => "library.md",
+            "References" => "references.md",
             "FrankenLOBSTER coupling" => "frankenlobster_coupling.md",
             "API reference" => "api.md",
         ],

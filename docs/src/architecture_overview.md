@@ -1,35 +1,38 @@
 # Architecture
 
-Agate separates scientific model definition from setup-time compilation and runtime execution.
+Agate separates scientific model definitions, model construction and biological
+rate evaluation. Its compiled equations can be used with SciML, Oceananigans or
+OceanBioME. For the scientific authoring interface, see
+[Defining models](@ref defining_models_guide).
 
-## Model workflow
+## Compilation and runtime
 
-A process-defined model moves through five stages:
+A model passes through five stages during construction and simulation.
 
- 1. **Definition** (`Components/`, `Processes/`, and `Parameters/`).
-    `Plankton` describes prognostic state identity and structural realization, while `Pool` describes one scalar elemental material inventory. A plankton realizes PFTs, each with one or more SizeClasses, and carries one or more aligned prognostic states per realized SizeClass. Named processes describe scientific transformations and bind formulation-local parameter slots directly to stable model-parameter names. The keyed parameter block owns each parameter's default and storage policy.
-
- 2. **Validation, canonicalization, and realization** (`Processes/` and `Components/`).
-    Agate validates scientific references and structural compatibility, canonicalizes process identity and factor order, canonicalizes intrinsic or family plankton realization once before layout construction, realizes each PFT into one or more SizeClasses separately from concrete prognostic tracers, discovers process drivers, and resolves process-local participant axes.
-
- 3. **Flux compilation** (`Compilation/`).
-    The compiler represents each biological rate and its tracer contributions as a
-    `RateSpec`. For example, a grazing rate removes prey biomass, adds assimilated
-    biomass to the consumer and routes the remainder to other pools. Contributions
-    are grouped by tracer to build the prognostic equations. Tracer and parameter
-    references are resolved to static indices during setup. The rate-and-route
-    records remain available on the host for diagnostics and introspection;
-    device kernels use only the compiled numerical terms.
-
- 4. **Construction and replay** (`Construction/`).
-    Direct `ModelDefinition` construction resolves defaults and overrides from the model
-    definition. External model packages such as Onyx use the same
-    definition-driven core. Recipes record a family label and the canonical realization
-    inputs required by the model constructor; replay selects the family explicitly and follows
-    the normal construction path. Julia's package environment identifies the implementation.
-
- 5. **Runtime and inspection** (`Runtime/`, `Diagnostics/`, and `Introspection.jl`).
-    Runtime kernels evaluate lean compiled terms with resolved tracer and parameter indices. Diagnostics and introspection expose the realized model without reinterpreting the model definition.
+ 1. **Scientific definition** (`Components/`, `Processes/`, `Parameters/`).
+    `Plankton` declares living states and size classes; `Pool` declares scalar
+    material inventories. Processes link participants, formulations and named
+    parameters. Parameter definitions supply defaults and storage rules.
+ 2. **Validation and realization** (`Processes/`, `Components/`).
+    Agate checks scientific references and structural compatibility, establishes
+    canonical process identities, and realizes plankton functional types (PFTs)
+    and their SizeClasses. It then determines tracer layout, process participants
+    and required environmental drivers.
+ 3. **Flux compilation** (`Compilation/`). Each biological rate and its
+    contributions to tracers are represented by a `RateSpec`. For example,
+    grazing can remove prey biomass, retain part in the consumer and route the
+    remainder to a material pool. Rates are collected into tracer tendencies;
+    tracer and parameter names are resolved to indices at construction time.
+ 4. **Construction and replay** (`Construction/`). Parameter defaults and
+    overrides are realized independently of flux compilation. Direct
+    `ModelDefinition` construction and named model-family constructors share
+    the same scientific compilation path. Recipes record the inputs needed to
+    select and reconstruct a family configuration; the Julia environment
+    identifies the implementation.
+ 5. **Runtime and inspection** (`Runtime/`, `Diagnostics/`, `Introspection.jl`).
+    Compiled numerical terms evaluate biological tendencies. Diagnostics and
+    introspection use the realized model and retained host-side rate metadata.
+    Device kernels evaluate only the numerical terms needed at runtime.
 
 The central data flow is:
 
@@ -65,65 +68,66 @@ The central data flow is:
                            AgateBGC
 ```
 
-Canonicalization establishes scientific meaning. Model realization establishes named topology.
-Parameter planning establishes labelled storage. Runtime indices and array positions implement
-those named structures.
+`ParameterPlan` defines named parameter axes and storage without requiring
+materialized parameter values. `CompileContext` uses that plan, canonical
+process bindings and the realized layout to compile rates. Both branches meet
+when the runtime is assembled. Runtime indices implement the named tracer and
+parameter structure without repeated lookups.
 
-## Biogeochemical diagnostic evaluation
+## Scientific definitions and runtime layout
 
-Diagnostics select and combine the compiled biological rates used in the prognostic
-model. SciML and Oceananigans control integration, sampling and output. Contributors
-can define new quantities by extending [`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms).
-See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for examples.
+The [scientific model concepts](scientific_model_concepts.md) explain biological
+states, conserved elements, PFTs and product routing. During construction,
+PFT names and explicit diameters are canonicalized before assigning tracer and
+parameter layouts. Scalar pools precede plankton tracers; the size classes and
+states of each plankton component follow a deterministic order. The compiler
+uses fixed tracer references when evaluating tendencies.
 
-## Custom process extension boundary
+Each process declares parameter-slot domains and applicable participants.
+Construction checks parameter domains and coupled constraints, including quota
+ordering and product allocations. Active-parameter updates apply the same
+checks. Interaction parameters may have dense storage while only declared
+consumer-resource edges contribute to rates. Model introspection exposes
+parameter domains for inference and diagnostics.
 
-Custom process implementations that need new flux topology can extend
-`Processes.process_facts` to attach setup-validated semantic facts to an `AbstractProcess` and
-`Compilation.process_rates` to lower the resulting `CanonicalProcess` using the shared
-`CompileContext`. Parameterized custom processes use `Compilation.process_parameter_operands`
-to receive process-owned static operands without depending on dense binding references. Custom
-processes otherwise follow the same model-definition, validation, canonicalization,
-parameter-planning, construction, and runtime pipeline as built-in processes. Formulations and
-factors use the same method-based slot/input/rate protocol.
+## Extending biological processes
 
-## Scientific authoring and compiler boundaries
+Custom process topologies implement `Processes.process_facts`, which supplies
+validated semantic facts, and `Compilation.process_rates`, which lowers a
+`CanonicalProcess` through the shared `CompileContext`. Parameterized custom
+processes use `Compilation.process_parameter_operands` to obtain static operands.
+They participate in the same validation, canonicalization, parameter planning
+and compilation pipeline as built-in processes. Formulations and factors can be
+extended through the corresponding method-based slot and evaluation protocols.
 
-The [Defining models](@ref defining_models_guide) guide and
-[scientific model concepts](scientific_model_concepts.md) explain biological
-states, PFTs, factor responses and conservative product routing. Those are
-scientific declarations made by model authors.
+See the [extension interfaces](api.md) for method documentation and
+[scientific model concepts](scientific_model_concepts.md) for authoring examples.
 
-During realization, PFT names and explicit diameters are canonicalized before
-tracer and parameter layouts are assigned. Scalar pools are laid out before
-plankton tracers; each plankton's size classes and states follow a deterministic
-order. The compiler replaces authored state names with fixed tracer references
-for runtime evaluation.
+## Biogeochemical diagnostics
 
-Each process defines its parameter-slot domains and applicable participants.
-Construction validates resolved parameters and coupled constraints, including
-quota ordering and product allocations; active-parameter updates recheck the
-same constraints. Interaction parameters can use dense storage while only
-modeled consumer-resource edges are active. `parameter_domains` and
-introspection expose those scientific constraints for inference, while the
-`ParameterPlan` and compiler use indices rather than repeated name lookups.
+Diagnostics select and combine the compiled biological rates also used by
+prognostic equations. SciML and Oceananigans control numerical integration,
+sampling and output. New diagnostic quantities can extend
+[`diagnostic_terms`](@ref Agate.Diagnostics.diagnostic_terms).
+See [Biogeochemical diagnostics](@ref biogeochemical_diagnostics_guide) for
+scientific definitions and examples.
 
 ## Source tree
 
 ```text
 src/
-|-- Components/         # component authoring, diameter specs, realized topology
-|-- Processes/             # authoring, canonicalization, parameter planning, authored validation, parameter validation
-|-- Compilation/           # runtime IR, process flux lowering, static compilation
-|-- ModelFamilies/         # model-family interface and settings
-|-- Parameters/            # parameter definitions, defaults, derivations, and storage policy
-|-- Construction/          # parameter realization, construction, recipes, manifests, replay
-|-- Library/               # scientific kernels, forcings, and allometric utilities
-|-- Runtime/               # active parameters and box-ODE utilities
-|-- Diagnostics/           # model checks and diagnostics
-|-- Integrations/          # OceanBioME NPD integration
-`-- Introspection.jl       # model inspection utilities
+|-- Components/       # model components, diameters and realized topology
+|-- Processes/        # processes, canonicalization and parameter planning
+|-- Compilation/      # process lowering and compiled numerical terms
+|-- ModelFamilies/    # reusable family interfaces and model settings
+|-- Parameters/       # definitions, defaults and parameter derivations
+|-- Construction/     # model assembly, recipes and replay
+|-- Library/          # scientific formulations and numerical kernels
+|-- Runtime/          # ODE utilities and active parameters
+|-- Diagnostics/      # diagnostics and scientific outputs
+|-- Integrations/     # OceanBioME NPD adapter
+`-- Introspection.jl  # model inspection
 
-examples/                  # runnable examples
-test/                      # behavior and integration tests
+examples/              # standalone scientific examples
+test/                 # CPU, AD and integration tests
 ```

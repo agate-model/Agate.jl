@@ -1,170 +1,148 @@
-# Contributors Guide
+# Contributing to Agate.jl
 
-**Welcome to the Agate repository!**
-We're excited you're here and want to contribute.
+Agate welcomes contributions to scientific formulations, model construction,
+integrations, tests and documentation. Use
+[GitHub issues](https://github.com/agate-model/Agate.jl/issues) to report bugs
+or propose changes, and
+[Discussions](https://github.com/agate-model/Agate.jl/discussions)
+for questions about the package and its scientific interfaces.
 
-We hope that these guidelines make it as easy as possible to get involved.
-If you have any questions that aren't discussed below, please let us know by:
+## Reporting an issue
 
-  - [Opening a GitHub issue](https://github.com/agate-model/Agate.jl/issues/new)
+For bug reports, include a minimal runnable example, the full error message and
+the Agate, Julia and relevant dependency versions. Include your operating system
+and whether the problem occurs on CPU or GPU. Search the existing issues first
+to see whether the problem has already been reported.
 
-  - [Creating a GitHub discussion](https://github.com/agate-model/Agate.jl/discussions/new/choose)
+## Proposing changes
 
-We welcome all contributions from documentation to testing to writing code.
-Don't let trying to be perfect get in the way of being good - exciting ideas are more important than perfect pull requests.
+Fork or clone the [Agate repository](https://github.com/agate-model/Agate.jl),
+create a feature branch and open a pull request against `main`. Describe the
+scientific or technical change, any effect on existing APIs, and the tests and
+documentation used to verify it. Small, focused changes are easiest to review.
 
-## Where to start: issues
+## Development environment
 
-The simplest way to contribute to Agate is to create or comment on issues and discussions. Before you open a new issue, please check if any of our [open issues](https://github.com/agate-model/Agate.jl/issues) covers your idea already.
-
-Particularly useful issues for us are bug reports:
-
-  - Provide an explicit code snippet --- not just a link --- that reproduces the bug in the latest tagged version of Agate. This is sometimes called the ["minimal working example"](https://en.wikipedia.org/wiki/Minimal_working_example). Reducing bug-producing code to a minimal example can dramatically decrease the time it takes to resolve an issue.
-
-  - Paste the _entire_ error received when running the code snippet, even if it's unbelievably long.
-
-  - Use triple backticks (e.g., `some_code; and_some_more_code;`) to enclose code snippets, and other [markdown formatting syntax](https://docs.github.com/en/github/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax) to make your issue easy and quick to read.
-
-  - Report the Agate version, Julia version, machine and any other possibly useful details of the computational environment in which the bug was created.
-
-Discussions are recommended for asking questions about (for example) the user interface, implementation details, science, and life in general.
-
-## Making a change with a pull request
-
-We appreciate all contributions to Agate.
-**THANK YOU** for helping us.
-
-We follow the contributing guidelines developed by [The Turing Way](https://github.com/the-turing-way/the-turing-way/blob/main/CONTRIBUTING.md#making-a-change-with-a-pull-request). Please read the full guide, especially if you are new to contributing to open source projects. In short, there are four steps to adding changes to this repository:
-
- 1. **Capture the change in an issue**: Comment on an [existing issue](https://github.com/agate-model/Agate.jl/issues) or open a new issue referencing your addition.
- 2. **Fork the Repository**: [Fork the Agate repository](https://github.com/agate-model/Agate.jl/fork).
- 3. **Make Changes**: Commit often and write good, detailed commit messages (see [this blog](https://chris.beams.io/posts/git-commit/)).
- 4. **Open a Pull Request**: Ensure you describe the changes made and what the reviewer should focus on as well as any additional details.
-
-## Setting up your development environment
-
-  - Install [Julia](https://julialang.org/) on your system.
-
-  - Install `git` on your system if it is not already there (install XCode command line tools on
-    a Mac or `git bash` on Windows).
-
-  - Login to your GitHub account and make a fork of the
-    [Agate repository](https://github.com/agate-model/Agate.jl) by
-    clicking the "Fork" button.
-
-  - Clone your fork of the Agate repository (in terminal on Mac/Linux or git shell/
-    GUI on Windows) in the location you'd like to keep it.
-
-    ```
-    git clone https://github.com/<your-user-name>/Agate.jl.git
-    ```
-
-  - Create the development environment by opening Julia via `julia --project` then
-    typing in `] instantiate`. This will install all the dependencies in the Project.toml
-    file.
-
-  - You can test to make sure Agate works by typing in `] test`. Doing so will run all
-    the tests (and this can take a while).
-
-### Code formatting
-
-We follow the [Blue](https://github.com/JuliaDiff/BlueStyle) style guide for Julia.
-
-Install JuliaFormatter 2.14.12, the version used by CI, in your default Julia environment:
+Install [Julia](https://julialang.org/) (Julia 1.10 or newer), then from your
+Agate checkout run:
 
 ```bash
-julia -e 'using Pkg; Pkg.activate(); Pkg.add(PackageSpec(name="JuliaFormatter", version=v"2.14.12"))'
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
 ```
 
-From the repository root, format the code and Markdown using the repository's `.JuliaFormatter.toml`:
+For scientific model examples, see [Defining models](@ref defining_models_guide).
+For the compiler and repository structure, see [Architecture](architecture_overview.md).
+
+## Tests
+
+### CPU and automatic differentiation
+
+Run the package test suite with:
 
 ```bash
-julia -e 'using Pkg; Pkg.activate(); using JuliaFormatter; format("."; verbose=true)'
+julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
-The formatting check in CI requires the entire repository to be formatted.
-
-### CPU and AD tests
-
-`Pkg.test()` runs the `test/test_*.jl` files independently in parallel with
-ParallelTestRunner.jl. The number of workers is selected from the available CPUs
-and memory, budgeting 3 GiB per worker for Enzyme-heavy tests.
-Use the automatic default on memory-constrained machines;
-explicit `--jobs=N` overrides the memory-based limit. For example:
+Agate uses ParallelTestRunner.jl to execute test files separately. Worker
+selection accounts for available CPU and memory, with a 3 GiB-per-worker budget
+for memory-intensive Enzyme tests. You can select a worker count or a specific
+test file:
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'                          # Automatic parallelism
-julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=1`)'     # Sequential debugging
-julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=4`)'     # Four workers
-julia --project=. -e 'using Pkg; Pkg.test(; test_args=`test_enzyme`)'  # One test file
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=1`)'
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`--jobs=4`)'
+julia --project=. -e 'using Pkg; Pkg.test(; test_args=`test_enzyme`)'
 ```
 
-### GPU tests
+### GPU
 
-CUDA execution is opt-in because it requires a compatible GPU/toolkit setup.
-The lightweight Buildkite smoke test checks generic Agate execution, sinking,
-and OceanBioME NPD coupling without running the CPU/AD suite.
-Buildkite updates OceanBioME and Oceananigans within Agate's `[compat]` bounds and
-prints their resolved versions before running the smoke test.
-From the repository root, run:
+GPU tests require a compatible NVIDIA GPU and CUDA driver. The Buildkite
+smoke test exercises compiled Agate execution, sinking and OceanBioME NPD
+coupling. Prepare its environment from the repository root:
 
 ```bash
-JULIA_PKG_PRECOMPILE_AUTO=0 julia --project=test/gpu -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate(); Pkg.update(["OceanBioME", "Oceananigans"]); Pkg.status(["Agate", "OceanBioME", "Oceananigans"])'
+JULIA_PKG_PRECOMPILE_AUTO=0 julia --project=test/gpu -e '
+using Pkg
+Pkg.develop(path=pwd())
+Pkg.instantiate()
+Pkg.update(["OceanBioME", "Oceananigans"])
+Pkg.status(["Agate", "OceanBioME", "Oceananigans"])
+'
 julia --project=test/gpu test/gpu/smoke.jl
 ```
 
-The default test suite does not load CUDA. To run the full CPU/AD suite *and*
-the same GPU checks, use:
+To include the CUDA checks with the main test suite, run:
 
 ```bash
 AGATE_TEST_CUDA=1 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
-### Type-parameter naming
+The standard CPU/AD suite runs without CUDA.
 
-Use semantic type-parameter names on persistent domain/runtime structs (for example
-`CanonicalProcess{Process, SemanticFacts, BindingRefs}`). Use `T` for one genuinely generic
-type, `T1`, `T2`, ... when generic types differ only by position, and `N` for counts or
-arities. Reserve `FT` for parameters constrained to floating-point types. Name compile-time
-value parameters by their role, such as `Name`, `Index`, or `Sign`.
+## Formatting
 
-Your development environment is now ready!
+Agate follows the [Julia Blue style](https://github.com/JuliaDiff/BlueStyle)
+and formats Julia and Markdown using `.JuliaFormatter.toml`. Install the
+JuliaFormatter version used in CI (2.14.12) in your default Julia environment:
+
+```bash
+julia -e 'using Pkg; Pkg.add(; name="JuliaFormatter", version=v"2.14.12")'
+```
+
+Format the repository from its root:
+
+```bash
+julia -e 'using JuliaFormatter; format("."; verbose=true)'
+git diff --check
+```
+
+Review the diff for unintended changes before committing. CI checks whether
+formatting leaves the repository unchanged.
+
+### Julia type parameters
+
+Use descriptive type-parameter names for persistent domain and runtime types
+(for example, `CanonicalProcess{Process, SemanticFacts, BindingRefs}`). Use `T`
+for a single generic type, `T1`, `T2`, etc. when types differ only by position,
+and `N` for a count. Reserve `FT` for floating-point types and name value
+parameters by their role, such as `Name`, `Index` or `Sign`.
 
 ## Benchmarks
 
-To use the external Onyx provider in the grazing-scaling benchmark, from the
-repository root run:
+The grazing-scaling benchmark uses the external Onyx model provider. Its setup
+script develops the local Agate checkout and installs the Onyx revision recorded
+in `benchmark/setup.jl`:
 
 ```bash
 julia --project=benchmark benchmark/setup.jl
 julia --project=benchmark benchmark/grazing_scaling.jl --quick
 ```
 
-The setup develops the local Agate checkout and installs the Onyx Git commit
-recorded in `benchmark/setup.jl`.
-
 ## Documentation
 
-The documentation build uses the Onyx and FrankenLOBSTER Git commits recorded in
-`docs/make.jl`. The docs CI builds from those same source revisions.
+The documentation runs the examples in `examples/` with Literate.jl and builds
+the site with Documenter.jl. Onyx is resolved through `docs/Project.toml`;
+FrankenLOBSTER is pinned to the Git revision recorded in `docs/make.jl`.
 
-Now that you've made your awesome contribution, it's time to tell the world how to use it.
-Writing documentation strings is really important to make sure others use your functionality
-properly. Didn't write new functions? That's fine, but be sure that the documentation for
-the code you touched is still in great shape. It is not uncommon to find some strange wording
-or clarification that you can take care of while you are here.
+Build from the repository root:
 
-You can preview how the Documentation will look like after merging by building the documentation
-locally. From the main directory of your local repository call
-
-```
-JULIA_DEBUG=Documenter julia --project=docs/ docs/make.jl
+```bash
+julia --project=docs docs/make.jl
 ```
 
-and then open `docs/build/index.html` in your favorite browser. Providing the environment variable
-`JULIA_DEBUG=Documenter` will provide with more information in the documentation build process and
-thus help figuring out a potential bug.
+Open `docs/build/index.html` to view the result. For a build including the
+1D water-column example when `CI=true`, use:
 
-## Credits
+```bash
+AGATE_DOCS_BUILD_COLUMN=1 julia --project=docs docs/make.jl
+```
 
-_These Contributing Guidelines have been adapted directly from [The Turing Way](https://github.com/the-turing-way/the-turing-way/blob/main/CONTRIBUTING.md) and [OceanBioME](https://github.com/OceanBioME/OceanBioME.jl/blob/main/docs/src/contributing.md)._
+`JULIA_DEBUG=Documenter` enables additional build diagnostics when needed.
+Documentation changes should preserve runnable examples, scientific units and
+working cross-references.
+
+## Acknowledgements
+
+This guide draws on the contribution guidelines of
+[The Turing Way](https://github.com/the-turing-way/the-turing-way/blob/main/CONTRIBUTING.md)
+and [OceanBioME](https://github.com/OceanBioME/OceanBioME.jl/blob/main/docs/src/contributing.md).
