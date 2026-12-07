@@ -3,6 +3,7 @@ test/gpu/Manifest.toml
 
 # Documenter.jl
 docs/build/
+docs/build-*/
 docs/Manifest.toml
 docs/src/generated
 
