@@ -13,6 +13,7 @@ using Agate.Processes:
     Mortality,
     ModelDefinition,
     NutrientResponse,
+    Parker1993,
     PreferentialGrazing,
     Products,
     QuadraticMortality
@@ -38,6 +39,45 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(model, (P_1=2.0, DIC=10.0), (P_1=1.0, DIC=-1.0))
+    end
+
+    @testset "Parker and Monod share a positive half-saturation" begin
+        growth(resource, formulation; kwargs...) = Growth(;
+            plankton=:P,
+            reference_resource=resource,
+            bindings=(maximum_rate=:mu,),
+            factors=(nutrients=NutrientResponse(formulation; resource, kwargs...),),
+        )
+        definition = ModelDefinition(;
+            components=(
+                P=singleton_plankton(;
+                    states=(nitrogen=:nitrogen,), reference_state=:nitrogen
+                ),
+                N=Pool(:nitrogen),
+                A=Pool(:nitrogen),
+            ),
+            processes=(
+                nitrate=growth(
+                    :N,
+                    Parker1993();
+                    inhibitor=:A,
+                    bindings=(half_saturation=:KN, inhibitor_half_saturation=:KA),
+                ),
+                ammonium=growth(:A, Monod(); bindings=(half_saturation=:KA,)),
+            ),
+            parameters=(mu=Parameter(1.0), KN=Parameter(2.0), KA=Parameter(1.0)),
+        )
+        model = Agate.Construction.construct(definition)
+        active = Agate.Runtime.active_parameters(model; KA=(:P_1,))
+        @test length(active) == 1
+        updated = Agate.Runtime.parameterized(model, [3.0]; active_parameters=active)
+        test_tendencies(updated, (P_1=2.0, N=2.0, A=1.0), (P_1=1.25, N=-0.75, A=-0.5))
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(KA=0.0,)
+        )
+        @test_throws ArgumentError Agate.Runtime.parameterized(
+            model, [0.0]; active_parameters=active
+        )
     end
 
     @testset "growth permits non-elemental physiological states" begin

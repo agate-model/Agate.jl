@@ -213,7 +213,12 @@ function _resolve_parameter_bindings(
             ),
         )
         required_domains = unique(Tuple(use.domain for use in parameter_uses))
-        length(required_domains) == 1 || throw(
+        # Positive values also satisfy a nonnegative slot; both domains are
+        # enforced when realizing or updating the shared parameter.
+        compatible_domains =
+            length(required_domains) == 1 ||
+            all(d -> d in (:positive, :nonnegative), required_domains)
+        compatible_domains || throw(
             ArgumentError(
                 "parameter :$parameter is bound to slots with incompatible scientific domains $(Tuple(required_domains))",
             ),
