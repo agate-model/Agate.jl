@@ -23,6 +23,15 @@ struct Monod <: AbstractFormulation end
 """Monod resource limitation multiplied by exponential inhibition."""
 struct InhibitedMonod <: AbstractFormulation end
 
+"""Parker (1993) hyperbolically inhibited Monod nutrient limitation,
+``R / (K_R + R) * K_I / (K_I + I)``.
+
+When paired with `Monod()` uptake of the inhibitor, binding both responses to
+one inhibitor half-saturation ``K_I`` bounds their sum by one for nonnegative
+concentrations. Both half-saturations must be strictly positive.
+"""
+struct Parker1993 <: AbstractFormulation end
+
 """Normalized Droop cellular-quota growth-limitation formulation."""
 struct NormalizedDroop <: AbstractFormulation end
 
@@ -166,7 +175,7 @@ authored_parameter_bindings(factor::Light) = factor.bindings
 
 The factor reads an environmental Pool but does not define process material transfer.
 """
-struct NutrientResponse{Formulation<:Union{Monod,InhibitedMonod},Inhibitor} <:
+struct NutrientResponse{Formulation<:Union{Monod,InhibitedMonod,Parker1993},Inhibitor} <:
        AbstractFactor
     formulation::Formulation
     resource::Symbol
@@ -181,7 +190,7 @@ function NutrientResponse(
 end
 
 function NutrientResponse(
-    formulation::InhibitedMonod;
+    formulation::Union{InhibitedMonod,Parker1993};
     resource::Symbol,
     inhibitor::Symbol,
     bindings::NamedTuple=NamedTuple(),
@@ -315,7 +324,7 @@ function factor_inputs(factor::Temperature)
     end
 end
 factor_inputs(factor::NutrientResponse{<:Monod}) = (FactorComponent(factor.resource),)
-function factor_inputs(factor::NutrientResponse{<:InhibitedMonod})
+function factor_inputs(factor::NutrientResponse{<:Union{InhibitedMonod,Parker1993}})
     return (FactorComponent(factor.resource), FactorComponent(factor.inhibitor))
 end
 factor_inputs(::QuotaResponse) = ()

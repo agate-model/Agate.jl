@@ -74,6 +74,12 @@ function parameter_slots(::InhibitedMonod)
         ParameterSlot(:inhibition; domain=:nonnegative),
     )
 end
+function parameter_slots(::Parker1993)
+    return (
+        ParameterSlot(:half_saturation, (:plankton,); domain=:positive),
+        ParameterSlot(:inhibitor_half_saturation, (:plankton,); domain=:positive),
+    )
+end
 function parameter_slots(::NormalizedDroop)
     return (
         ParameterSlot(:minimum_quota, (:plankton,); domain=:positive),

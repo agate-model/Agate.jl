@@ -26,6 +26,14 @@ function factor_value end
 @inline factor_value(::InhibitedMonod, resource, inhibitor, half_saturation, inhibition) =
     inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition)
 
+@inline function factor_value(
+    ::Parker1993, resource, inhibitor, half_saturation, inhibitor_half_saturation
+)
+    return parker1993_limitation(
+        resource, inhibitor, half_saturation, inhibitor_half_saturation
+    )
+end
+
 @inline factor_value(::NormalizedDroop, internal, reference, minimum_quota, maximum_quota) =
     normalized_droop_limitation(internal, reference, minimum_quota, maximum_quota)
 
