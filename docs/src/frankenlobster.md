@@ -34,10 +34,7 @@ initialize and run the coupled model.
 For example, change the maximum growth rate of one phytoplankton size class:
 
 ```julia
-plankton = FrankenLOBSTER.construct(;
-    grid,
-    parameters=(maximum_growth_rate=(P_1=1e-5,),),
-)
+plankton = FrankenLOBSTER.construct(; grid, parameters=(maximum_growth_rate=(P_1=1e-5,),))
 ```
 
 Use `size_structure` to select plankton groups and sizes. See
@@ -56,10 +53,10 @@ required_biogeochemical_tracers(bgc.underlying_biogeochemistry)
 The additional tracers include `NO₃`, `NH₄`, `DOM`, `sPOM`, `bPOM` and
 temperature (`T`). The principal exchanges are:
 
-| Biological process | Effect on OceanBioME's tracers |
-| --- | --- |
-| Phytoplankton growth | Uptake of `NO₃` or `NH₄` |
-| Bacterial growth | Consumption of `DOM` |
+| Biological process               | Effect on OceanBioME's tracers                          |
+|:-------------------------------- |:------------------------------------------------------- |
+| Phytoplankton growth             | Uptake of `NO₃` or `NH₄`                                |
+| Bacterial growth                 | Consumption of `DOM`                                    |
 | Exudation, grazing and mortality | Production of dissolved, particulate or inorganic waste |
 
 The nutrient component must provide `NO₃` and `NH₄`, and the detritus component
@@ -71,11 +68,11 @@ see [OceanBioME's NPD framework](https://oceanbiome.github.io/OceanBioME.jl/stab
 
 OceanBioME defines three methods for receiving material released by plankton:
 
-| OceanBioME method | Material returned |
-| --- | --- |
-| `solid_waste` | Particulate organic matter |
-| `dissolved_waste` | Dissolved organic matter |
-| `inorganic_waste` | Inorganic nutrients |
+| OceanBioME method | Material returned          |
+|:----------------- |:-------------------------- |
+| `solid_waste`     | Particulate organic matter |
+| `dissolved_waste` | Dissolved organic matter   |
+| `inorganic_waste` | Inorganic nutrients        |
 
 Agate calculates these fluxes, and its `NPDPlankton` adapter supplies them to
 the corresponding OceanBioME methods. The internal Agate pools named
@@ -92,9 +89,7 @@ The plankton model supplies conversion ratios used by OceanBioME. You can, for
 example, change the chlorophyll-to-nitrogen ratio when constructing it:
 
 ```@example frankenlobster_model
-configured_plankton = FrankenLOBSTER.construct(;
-    grid, settings=(chlorophyll_ratio=1.5,)
-);
+configured_plankton = FrankenLOBSTER.construct(; grid, settings=(chlorophyll_ratio=1.5,));
 Agate.Introspection.model_settings(configured_plankton)
 ```
 

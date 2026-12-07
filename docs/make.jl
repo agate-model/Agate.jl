@@ -125,10 +125,8 @@ makedocs(;
         "Home" => "index.md",
         "Using models" => [
             "Quick start" => "quick_start.md",
-            "Available models" => [
-                "Onyx.jl" => "onyx.md",
-                "FrankenLOBSTER.jl" => "frankenlobster.md",
-            ],
+            "Available models" =>
+                ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],
                 generated_pages(configuration_examples),
