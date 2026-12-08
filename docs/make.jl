@@ -102,6 +102,18 @@ for (_, filename) in example_catalogue
     end
 end
 
+# Publish the reusable plotting functions as readable Julia source.
+Literate.markdown(
+    joinpath(EXAMPLES_DIR, "plotting_helpers.jl"),
+    OUTPUT_DIR;
+    flavor=Literate.DocumenterFlavor(),
+    repo_root_url="https://github.com/agate-model/Agate.jl",
+    format=false,
+    execute=false,
+    codefence="```julia" => "```",
+    credit=false,
+)
+
 bib = CitationBibliography(joinpath(@__DIR__, "src", "references.bib"); style=:authoryear)
 
 makedocs(;
@@ -128,6 +140,7 @@ makedocs(;
             "Available models" =>
                 ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
             "Running simulations" => generated_pages(simulation_examples),
+            "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],
                 generated_pages(configuration_examples),

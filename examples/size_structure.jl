@@ -23,6 +23,11 @@ using Oceananigans.Fields: FunctionField
 using Oceananigans.Units
 using CairoMakie
 
+# ## Loading documentation helper functions
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
+
 nothing #hide
 
 # ## Size specifications
@@ -126,36 +131,14 @@ nothing #hide
 
 # ## Plotting
 
-# Load the simulated tracer time series from disk.
+# Load the saved tracer concentrations and draw a panel for each tracer using
+# the [plotting helpers](@ref plotting_helpers).
 
 tracer_syms = tracer_names(bgc)
-
-timeseries = (;
-    (s => FieldTimeSeries(filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
+times, timeseries = load_box_timeseries(filename, tracer_syms)
+fig = plot_tracer_timeseries(
+    times / day, timeseries; size=(650, 520), fontsize=12, linewidth=1.5
 )
-nothing #hide
-
-# Plot each tracer concentration through time.
-
-times = FieldTimeSeries(filename, string(first(tracer_syms))).times
-
-fig = Figure(; size=(650, 520), fontsize=12)
-
-for (idx, sym) in enumerate(tracer_syms)
-    ax = Axis(
-        fig[floor(Int, (idx - 1) / 2), Int((idx - 1) % 2)];
-        ylabel=string(sym),
-        xlabel="Days",
-        title="$(sym) concentration (mmol N / m³)",
-        titlesize=16,
-        xlabelsize=12,
-        ylabelsize=12,
-        xticklabelsize=10,
-        yticklabelsize=10,
-    )
-    lines!(ax, times / day, getproperty(timeseries, sym); linewidth=1.5)
-end
-
 fig
 
 # See [Configuring existing models](@ref configuring_models_guide) for a short

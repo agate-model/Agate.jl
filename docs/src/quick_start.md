@@ -35,6 +35,17 @@ using Oceananigans.Units
 using CairoMakie
 ```
 
+## Loading documentation helper functions
+
+The [plotting helpers](@ref plotting_helpers) are available in the installed Agate
+package. Load them once to read the saved output and plot the results below.
+
+```@example quickstart
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
+nothing #hide
+```
+
 ## Construct the ecosystem
 
 The default Onyx community contains two phytoplankton and two zooplankton
@@ -103,35 +114,13 @@ nothing #hide
 
 ## Plot the tracer histories
 
-Load each tracer from the daily output and plot its concentration through time.
-The plotting code is shown in full so the example can be run directly.
+The shared plotting functions read the saved tracer histories and display one
+panel per tracer.
 
 ```@example quickstart
-
 tracer_syms = tracer_names(bgc)
-
-# Extract data for plotting
-timeseries = (;
-    (s => FieldTimeSeries(filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
-)
-nothing #hide
-
-# Create a figure
-times = FieldTimeSeries(filename, string(first(tracer_syms))).times
-
-fig = Figure(; size=(1200, 800), fontsize=24)
-
-for (idx, sym) in enumerate(tracer_syms)
-    ax = Axis(
-        fig[floor(Int, (idx - 1) / 2), Int((idx - 1) % 2)];
-        ylabel=string(sym),
-        xlabel="Days",
-        title="$(sym) concentration (mmol N / m³)",
-    )
-    lines!(ax, times / day, getproperty(timeseries, sym); linewidth=3)
-end
-
-fig
+times, timeseries = load_box_timeseries(filename, tracer_syms)
+plot_tracer_timeseries(times / day, timeseries; size=(1200, 800), fontsize=24, linewidth=3)
 ```
 
 ## Next steps
