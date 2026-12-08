@@ -16,6 +16,9 @@ using CairoMakie
 
 # ## Loading documentation helper functions
 
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer concentrations.
+
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
@@ -71,9 +74,8 @@ nothing #hide
 
 # ## Plot nutrients, detritus and plankton
 
-# The [documentation plotting helpers](@ref plotting_helpers) load the saved
-# concentrations. The first figure shows the OceanBioME pools, and the second
-# shows the plankton size classes supplied by FrankenLOBSTER.
+# The first figure shows the OceanBioME nutrient and detritus pools, and
+# the second shows the plankton size classes supplied by FrankenLOBSTER.
 nonliving_tracers = (:NO₃, :NH₄, :DOM, :sPOM, :bPOM)
 living_tracers = (:P_1, :P_2, :Z_1, :Z_2, :H_1)
 times, timeseries = load_box_timeseries(filename, (nonliving_tracers..., living_tracers...))

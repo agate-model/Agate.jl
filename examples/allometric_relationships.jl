@@ -30,6 +30,9 @@ using CairoMakie
 
 # ## Loading documentation helper functions
 
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer time series.
+
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
@@ -166,8 +169,7 @@ nothing #hide
 
 # #### Load the results
 
-# Read the phytoplankton biomass from each simulation using the
-# [plotting helpers](@ref plotting_helpers).
+# Read the phytoplankton biomass from each simulation.
 
 times, default_series = load_box_timeseries(default_filename, phytoplankton_tracers)
 _, shallower_series = load_box_timeseries(shallower_filename, phytoplankton_tracers)

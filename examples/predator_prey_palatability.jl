@@ -29,6 +29,9 @@ using CairoMakie
 
 # ## Loading documentation helper functions
 
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer time series.
+
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
@@ -153,7 +156,7 @@ nothing #hide
 
 # ## Load the output time series
 
-# The [plotting helpers](@ref plotting_helpers) read one time series per tracer.
+# Read one saved time series per tracer.
 
 tracer_syms = tracer_names(default_bgc)
 times, default_timeseries = load_box_timeseries(default_filename, tracer_syms)

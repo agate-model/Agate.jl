@@ -25,6 +25,9 @@ using CairoMakie
 
 # ## Loading documentation helper functions
 
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer time series.
+
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
@@ -131,8 +134,7 @@ nothing #hide
 
 # ## Plotting
 
-# Load the saved tracer concentrations and draw a panel for each tracer using
-# the [plotting helpers](@ref plotting_helpers).
+# Load the saved tracer concentrations and draw a panel for each tracer.
 
 tracer_syms = tracer_names(bgc)
 times, timeseries = load_box_timeseries(filename, tracer_syms)

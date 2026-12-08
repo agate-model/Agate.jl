@@ -33,6 +33,9 @@ using CairoMakie
 
 # ## Loading documentation helper functions
 
+# The [documentation plotting helpers](@ref plotting_helpers) read the saved
+# tracer time series used below.
+
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries
 

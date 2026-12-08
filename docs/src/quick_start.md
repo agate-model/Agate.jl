@@ -8,12 +8,12 @@ We use [Onyx.jl](@ref Onyx) for the biological model, and
 [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/)
 to run the simulation.
 
-Install the packages in your Julia environment (the documentation build already
-installs them):
+Install the packages needed to run the simulation in your Julia environment
+(the documentation build already installs them):
 
 ```julia
 using Pkg
-Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans", "CairoMakie"])
+Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans"])
 ```
 
 For a standalone ODE without OceanBioME, see
@@ -32,15 +32,25 @@ using OceanBioME: Biogeochemistry
 using Oceananigans
 using Oceananigans.Fields: FunctionField
 using Oceananigans.Units
-using CairoMakie
 ```
 
 ## Loading documentation helper functions
 
-The [plotting helpers](@ref plotting_helpers) are available in the installed Agate
-package. Load them once to read the saved output and plot the results below.
+The [documentation plotting helpers](@ref plotting_helpers) were written for
+Agate's documentation examples. They use Oceananigans (installed above) to read
+saved output and CairoMakie to plot it. To run the plotting code in your own
+Julia environment, install CairoMakie:
+
+```julia
+using Pkg
+Pkg.add("CairoMakie")
+```
+
+CairoMakie is already included in the documentation environment. Load the
+package and the helpers to plot the simulation results:
 
 ```@example quickstart
+using CairoMakie
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 nothing #hide
