@@ -109,12 +109,13 @@ Photosynthetically active radiation (`PAR`) comes from the chosen
 light-attenuation model. For example, with `bgc` from above:
 
 ```julia
-model = BoxModel(; grid, biogeochemistry=bgc)
+model = BoxModel(; biogeochemistry=bgc)
 set!(model; NO₃=7.0, NH₄=0.1, DOM=0.1, P_1=0.01, H_1=0.01, T=20.0)
 ```
 
-The [one-year box-model example](@ref frankenlobster_example) initializes the
-plankton, nutrient and detritus tracers and runs a simulation.
+The [FrankenLOBSTER in an OceanBioME box model](@ref frankenlobster_example)
+example initializes all tracers, records daily output for one year, and plots
+the nutrient, detritus and plankton concentrations.
 
 ### When does simulation time matter?
 

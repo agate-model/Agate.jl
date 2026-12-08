@@ -25,7 +25,7 @@ retains the prognostic-only ODE. Use the underlying Agate runtime for NPD coupli
 For `remake(prob; u0=...)`, provide the full augmented state; construct a new
 problem to reset the integrals.
 
-See [Running a box model with SciML](@ref sciml_box_model_example) for a complete example.
+See [Onyx in a SciML box model](@ref sciml_box_model_example) for a complete example.
 """
 function ode_problem(
     bgc,

@@ -2,7 +2,7 @@
 
 # FrankenLOBSTER combines plankton processes modelled by Agate with nutrient and
 # detritus cycling from OceanBioME's [`LOBSTER`](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/LOBSTER/).
-# A box model follows the ecosystem in one well-mixed water parcel.
+# Here we follow a coupled ecosystem in one well-mixed water parcel for a year.
 
 using Agate
 using FrankenLOBSTER
@@ -12,10 +12,17 @@ using Oceananigans
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Fields: ConstantField
 using Oceananigans.Units: day, hours
+using CairoMakie
+
+# ## Loading documentation helper functions
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
 # ## Construct the coupled ecosystem
 
-# Agate provides the living plankton, while LOBSTER supplies nutrients and detritus.
+# FrankenLOBSTER supplies the living plankton. OceanBioME's LOBSTER supplies
+# inorganic nutrients and dissolved and particulate organic matter.
 grid = BoxModelGrid()
 plankton = FrankenLOBSTER.construct(; grid)
 nothing #hide
@@ -27,9 +34,12 @@ nothing #hide
 
 required_biogeochemical_tracers(bgc.underlying_biogeochemistry)
 
-# ## Run the box model for one year
+# ## Set up the OceanBioME box model
 
-model = BoxModel(; grid, biogeochemistry=bgc)
+# `BoxModel` integrates the coupled biogeochemical model without spatial
+# transport. All tracers start from the concentrations specified below
+# (mmol N m⁻³, except temperature in °C).
+model = BoxModel(; biogeochemistry=bgc)
 nothing #hide
 set!(
     model;
@@ -46,23 +56,56 @@ set!(
     H_1=0.01,
 )
 
+# ## Run the model and save daily output
+
+filename = "frankenlobster_box.jld2"
 simulation = Simulation(model; Δt=1hours, stop_time=365day, verbose=false)
 nothing #hide
+
+simulation.output_writers[:fields] = JLD2Writer(
+    model, model.fields; filename, schedule=TimeInterval(1day), overwrite_files=true
+)
+
 run!(simulation)
 nothing #hide
 
-# ## Inspect the plankton community
+# ## Plot nutrients, detritus and plankton
 
-# Final concentrations of the five living plankton tracers (mmol N m⁻³).
+# The [documentation plotting helpers](@ref plotting_helpers) load the saved
+# concentrations. The first figure shows the OceanBioME pools, and the second
+# shows the plankton size classes supplied by FrankenLOBSTER.
+nonliving_tracers = (:NO₃, :NH₄, :DOM, :sPOM, :bPOM)
 living_tracers = (:P_1, :P_2, :Z_1, :Z_2, :H_1)
-final_living = NamedTuple{living_tracers}(
-    Tuple(getproperty(model.fields, tracer)[1, 1, 1] for tracer in living_tracers)
-)
-final_living
+times, timeseries = load_box_timeseries(filename, (nonliving_tracers..., living_tracers...))
+@assert length(times) > 1 #hide
+@assert all(series -> all(isfinite, series), values(timeseries)) #hide
+nothing #hide
 
-# ## Save and reconstruct the model configuration
+# ### OceanBioME nutrient and detritus pools
+
+plot_tracer_timeseries(
+    times / day,
+    timeseries;
+    tracers=nonliving_tracers,
+    size=(900, 680),
+    title="Nutrients and detritus",
+)
+
+# ### FrankenLOBSTER plankton
+
+plot_tracer_timeseries(
+    times / day,
+    timeseries;
+    tracers=living_tracers,
+    size=(900, 680),
+    title="Living plankton",
+)
+
+# ## Save and reconstruct the plankton configuration
 
 # A recipe records the plankton formulation, sizes, parameters and settings.
+# Reconstructing it yields a plankton component that can be coupled to LOBSTER
+# again with the same grid.
 _, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
 replayed = FrankenLOBSTER.construct(recipe; grid)
 nothing #hide

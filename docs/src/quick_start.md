@@ -127,8 +127,8 @@ plot_tracer_timeseries(times / day, timeseries; size=(1200, 800), fontsize=24, l
 
   - [Change parameters, plankton sizes and interactions](@ref configuring_models_guide),
     or [save and replay a configuration](@ref export_model_recipe).
-  - [Explore the FrankenLOBSTER.jl model](@ref FrankenLOBSTER) and its coupled
-    [OceanBioME example](@ref frankenlobster_example).
+  - [Explore the FrankenLOBSTER.jl model](@ref FrankenLOBSTER) and run
+    [FrankenLOBSTER in an OceanBioME box model](@ref frankenlobster_example).
   - [Record biological diagnostics](@ref biogeochemical_diagnostics_guide),
     [differentiate a model](@ref forward_mode_ad_onyx_sensitivity_example), or
     [define your own model](@ref defining_models_guide).

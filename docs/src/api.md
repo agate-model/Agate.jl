@@ -199,7 +199,7 @@ Agate.ModelFamilies.default_processes
 
 ### Box-model simulations
 
-See [Running a box model with SciML](@ref sciml_box_model_example) for a complete workflow.
+See [Onyx in a SciML box model](@ref sciml_box_model_example) for a complete workflow.
 
 ```@docs
 Agate.Runtime.ode_problem
