@@ -48,8 +48,8 @@ configuration_examples = [
 ]
 
 simulation_examples = [
-    "SciML box model" => "sciml_box_model",
-    "FrankenLOBSTER with OceanBioME" => "frankenlobster",
+    "Onyx in a SciML box model" => "sciml_box_model",
+    "FrankenLOBSTER in an OceanBioME box model" => "frankenlobster",
 ]
 
 if BUILD_COLUMN_EXAMPLE
@@ -127,11 +127,11 @@ makedocs(;
             "Quick start" => "quick_start.md",
             "Available models" =>
                 ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+            "Running simulations" => generated_pages(simulation_examples),
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],
                 generated_pages(configuration_examples),
             ),
-            "Running simulations" => generated_pages(simulation_examples),
             "Diagnostics" => vcat(
                 ["Biogeochemical diagnostics" => "biogeochemical_diagnostics.md"],
                 generated_pages(diagnostic_examples),

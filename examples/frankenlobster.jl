@@ -1,4 +1,4 @@
-# # [FrankenLOBSTER with OceanBioME](@id frankenlobster_example)
+# # [FrankenLOBSTER in an OceanBioME box model](@id frankenlobster_example)
 
 # FrankenLOBSTER combines plankton processes modelled by Agate with nutrient and
 # detritus cycling from OceanBioME's [`LOBSTER`](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/LOBSTER/).

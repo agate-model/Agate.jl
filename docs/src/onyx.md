@@ -11,9 +11,9 @@ using Onyx
 bgc = Onyx.construct()
 ```
 
-The [Quick start](@ref) runs this model with OceanBioME, while the
-[SciML box-model example](@ref sciml_box_model_example) runs the same scientific
-model as an ODE.
+The [Quick start](@ref) runs this model with OceanBioME, while
+[Onyx in a SciML box model](@ref sciml_box_model_example) shows how to run it
+as an ODE.
 
 ## What's in the default model?
 

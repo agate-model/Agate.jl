@@ -16,8 +16,8 @@ using Pkg
 Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans", "CairoMakie"])
 ```
 
-For a standalone ODE without OceanBioME, use the
-[SciML box-model example](@ref sciml_box_model_example).
+For a standalone ODE without OceanBioME, see
+[Onyx in a SciML box model](@ref sciml_box_model_example).
 
 ## Load dependencies
 

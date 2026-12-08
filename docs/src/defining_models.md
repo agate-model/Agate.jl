@@ -90,8 +90,8 @@ The three named blocks have different jobs:
     the growth process's `maximum_rate` and the Monod response's `half_saturation`
     to those named parameters.
 
-`construct` produces the compiled model. To run a simulation, follow the
-[SciML box-model example](@ref sciml_box_model_example).
+`construct` produces the compiled model. To run a simulation, follow
+[Onyx in a SciML box model](@ref sciml_box_model_example).
 
 ## Adding biological interactions
 
