@@ -27,6 +27,14 @@ using Oceananigans.Fields: FunctionField
 using Oceananigans.Units
 using CairoMakie
 
+# ## Loading documentation helper functions
+
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer time series.
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
+
 nothing #hide
 
 # ## Construct the ecosystem configurations
@@ -148,57 +156,29 @@ nothing #hide
 
 # ## Load the output time series
 
+# Read one saved time series per tracer.
+
 tracer_syms = tracer_names(default_bgc)
-
-default_timeseries = (;
-    (s => FieldTimeSeries(default_filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
-)
-
-vopt_timeseries = (;
-    (s => FieldTimeSeries(vopt_filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
-)
-
-custom_timeseries = (;
-    (s => FieldTimeSeries(custom_filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
-)
-
-times = FieldTimeSeries(default_filename, string(first(tracer_syms))).times
-
+times, default_timeseries = load_box_timeseries(default_filename, tracer_syms)
+_, vopt_timeseries = load_box_timeseries(vopt_filename, tracer_syms)
+_, custom_timeseries = load_box_timeseries(custom_filename, tracer_syms)
 nothing #hide
 
 # ## Compare the box-model output
 
-simulation_fig = Figure(; size=(900, 900), fontsize=16)
-
-Label(simulation_fig[0, 1:2], "Box-model response"; fontsize=22)
-
-for (idx, sym) in enumerate(tracer_syms)
-    row = 1 + div(idx - 1, 2)
-    col = 1 + mod(idx - 1, 2)
-
-    ax = Axis(
-        simulation_fig[row, col];
-        ylabel=string(sym),
-        xlabel="Days",
-        title="$(sym) concentration (mmol N / m³)",
-    )
-
-    lines!(
-        ax,
-        times / day,
-        getproperty(default_timeseries, sym);
-        label="Vopt = 10",
-        linewidth=2,
-    )
-    lines!(
-        ax, times / day, getproperty(vopt_timeseries, sym); label="Vopt = 5", linewidth=2
-    )
-    lines!(
-        ax, times / day, getproperty(custom_timeseries, sym); label="custom", linewidth=2
-    )
-    axislegend(ax; position=:rt)
-end
-
+simulation_fig = plot_tracer_timeseries(
+    times / day,
+    [
+        "Vopt = 10" => default_timeseries,
+        "Vopt = 5" => vopt_timeseries,
+        "custom" => custom_timeseries,
+    ];
+    tracers=tracer_syms,
+    title="Box-model response",
+    legend=:all,
+    size=(900, 900),
+    fontsize=16,
+)
 save("predator_prey_palatability_simulation.png", simulation_fig; px_per_unit=1)
 
 simulation_fig

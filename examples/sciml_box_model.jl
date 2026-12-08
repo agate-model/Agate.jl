@@ -1,4 +1,4 @@
-# # [Running a box model with SciML](@id sciml_box_model_example)
+# # [Onyx in a SciML box model](@id sciml_box_model_example)
 
 # Agate models can be simulated as standalone ODEs using
 # [OrdinaryDiffEq.jl](https://docs.sciml.ai/OrdinaryDiffEq/stable/),

@@ -90,15 +90,26 @@ end
 """
     allometric_palatability_unimodal_protection(prey, predator)
 
-Compute unimodal allometric palatability with multiplicative prey protection.
+Compute unimodal size-based palatability with multiplicative prey protection:
 
-!!! formulation
-    ```math
-    \\eta = (1 - p)\\left[1 + \\left(\\frac{d_{pred}}{d_{prey}} - \\rho^*\\right)^2\\right]^{-\\sigma}
-    ```
+```math
+\\begin{aligned}
+r &= \\frac{d_{\\mathrm{pred}}}{d_{\\mathrm{prey}}}, \\\\
+\\eta &= (1-p)\\left[1+(r-\\rho^*)^2\\right]^{-\\sigma}.
+\\end{aligned}
+```
 
-    where ``p`` is `prey.protection`. `p = 0` leaves the allometric
-    palatability unchanged, while larger values reduce palatability.
+``d_{\\mathrm{pred}}`` and ``d_{\\mathrm{prey}}`` are predator and prey diameters,
+``\\rho^*`` is the preferred predator-to-prey diameter ratio,
+``\\sigma`` is specificity, and ``p`` is `prey.protection`.
+Zero protection leaves palatability unchanged; ``p=1`` gives zero palatability.
+
+The size-preference response is an Agate-specific simplification of the
+size-dependent grazing formulation used in Darwin3.
+
+!!! note "Domain"
+    Protection ``p`` is a fraction in ``[0,1]``, the preferred size ratio
+    ``\\rho^*`` is positive, and specificity ``\\sigma`` is nonnegative.
 """
 function allometric_palatability_unimodal_protection(
     prey::PalatabilityPreyParameters, predator::PalatabilityPredatorParameters

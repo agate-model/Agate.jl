@@ -45,7 +45,7 @@ The documentation includes examples covering:
   - [Models with bacterioplankton and detritus consumption](https://agate-model.github.io/Agate.jl/dev/generated/detritus_bacteria/)
   - [Forward-mode automatic differentiation](https://agate-model.github.io/Agate.jl/dev/generated/forward_mode_ad_onyx_sensitivity/)
   - [Reverse-mode automatic differentiation](https://agate-model.github.io/Agate.jl/dev/generated/reverse_mode_ad_onyx_sensitivity/)
-  - [Exporting and replaying model definitions](https://agate-model.github.io/Agate.jl/dev/generated/export_model_recipe/)
+  - [Saving and replaying model configurations](https://agate-model.github.io/Agate.jl/dev/generated/export_model_recipe/)
 
 ## Documentation
 
@@ -56,8 +56,10 @@ The full documentation is available at:
 Useful starting points include:
 
   - [Quick start](https://agate-model.github.io/Agate.jl/dev/quick_start/)
-  - [Agate.jl-Onyx](https://agate-model.github.io/Agate.jl/dev/onyx/)
-  - [FrankenLOBSTER](https://agate-model.github.io/Agate.jl/dev/frankenlobster/)
+  - [Configuring existing models](https://agate-model.github.io/Agate.jl/dev/configuring_models/)
+  - [Defining models](https://agate-model.github.io/Agate.jl/dev/defining_models/)
+  - [Onyx.jl](https://agate-model.github.io/Agate.jl/dev/onyx/)
+  - [FrankenLOBSTER.jl](https://agate-model.github.io/Agate.jl/dev/frankenlobster/)
   - [Defining a model with mixotrophy](https://agate-model.github.io/Agate.jl/dev/generated/mixotrophy/)
   - [API reference](https://agate-model.github.io/Agate.jl/dev/api/)
 
@@ -65,4 +67,4 @@ Useful starting points include:
 
 Agate is under active development with breaking changes still expected.
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, testing, formatting, and contribution guidelines.
+Contributions are welcome. See the [contributor guide](https://agate-model.github.io/Agate.jl/dev/contributing/) for development setup, testing, formatting, and contribution guidelines.

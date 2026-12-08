@@ -87,7 +87,7 @@ complete simulation and plotting workflow.
 
 ## SciML
 
-The [SciML box model example](@ref sciml_box_model_example) shows how to evaluate
+The [Onyx in a SciML box model](@ref sciml_box_model_example) example shows how to evaluate
 and plot instantaneous rates at saved solution states. To integrate production or
 loss rates during a solve, pass `diagnostics=rates` to
 [`ode_problem`](@ref Agate.Runtime.ode_problem). Cumulative diagnostics are appended

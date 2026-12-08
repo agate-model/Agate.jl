@@ -9,8 +9,16 @@ export normalized_droop_limitation, quota_uptake_regulation
 """
     monod_limitation(R, K)
 
-Return Monod (Michaelis-Menten) nutrient limitation ``R / (K + R)``.
+Return Monod nutrient limitation:
+
+```math
+M(R) = \\frac{R}{K + R}.
+```
+
+`R` is the resource concentration and `K` is its half-saturation concentration.
 The indeterminate `R == K == 0` case returns zero.
+
+The saturation response follows [Monod (1949)](@cite Monod1949).
 """
 @inline function monod_limitation(R, K)
     K == zero(K) && R == zero(R) && return zero(R)
@@ -20,8 +28,18 @@ end
 """
     inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition)
 
-Return a Monod resource response multiplied by exponential inhibition,
-``R / (K + R) * exp(-psi I)``.
+Return a Monod resource response multiplied by exponential inhibition:
+
+```math
+M(R, I) = \\frac{R}{K_R + R}\\exp(-\\psi I).
+```
+
+`R` is the resource concentration, `I` is the inhibitor concentration,
+`K_R` is the resource half-saturation concentration, and ``\\psi`` is the
+inhibition coefficient.
+
+The resource-saturation term follows [Monod (1949)](@cite Monod1949); exponential
+inhibition is an additional multiplicative response.
 """
 @inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
@@ -29,9 +47,16 @@ Return a Monod resource response multiplied by exponential inhibition,
 """
     parker1993_limitation(resource, inhibitor, half_saturation, inhibitor_half_saturation)
 
-Return the Parker (1993) hyperbolically inhibited Monod response,
-``R / (K_R + R) * K_I / (K_I + I)``, for positive half-saturations.
+Return the Parker (1993) hyperbolically inhibited Monod response:
 
+```math
+M(R, I) = \\frac{R}{K_R + R}\\frac{K_I}{K_I + I}.
+```
+
+`R` and `I` are resource and inhibitor concentrations, and `K_R` and `K_I`
+are their respective half-saturation concentrations.
+
+The inhibited uptake response follows [Parker (1993)](@cite Parker1993).
 """
 @inline function parker1993_limitation(
     resource, inhibitor, half_saturation, inhibitor_half_saturation
@@ -44,7 +69,16 @@ end
     liebig_minimum(a, b, rest...)
     liebig_minimum(values::NTuple)
 
-Return the minimum of the supplied limitation factors while preserving NaN propagation.
+Combine limitation factors by Liebig's minimum:
+
+```math
+L(f_1, \\ldots, f_n) = \\min(f_1, \\ldots, f_n).
+```
+
+NaN propagation is preserved.
+
+For the historical attribution of Liebig's law of the minimum, see
+[van der Ploeg et al. (1999)](@cite VanDerPloeg1999).
 """
 @inline function liebig_minimum(a, b)
     minimum_value = ifelse(a < b, a, b)
@@ -81,36 +115,29 @@ end
     frank_tnorm(a, b, rest...; sharpness = 50)
     frank_tnorm(values::NTuple; sharpness = 50)
 
-Return the differentiable Frank t-norm approximation to Liebig's minimum for
-normalized limitation factors in `[0, 1]`.
+Return a differentiable Frank t-norm for combining normalized limitation
+factors. For two inputs ``a,b\\in[0,1]``:
 
-For two limitation factors `a` and `b`, let `q = exp(-s)`, where `s` is
-`sharpness`. The Frank t-norm is
-
-```text
-q = exp(-s)
-F(a, b) = log(1 + ((q^a - 1) * (q^b - 1)) / (q - 1)) / log(q)
+```math
+\\begin{aligned}
+q &= \\exp(-s), \\\\
+F_s(a,b) &=
+\\frac{\\log\\left[1 + \\dfrac{(q^a-1)(q^b-1)}{q-1}\\right]}{\\log q}.
+\\end{aligned}
 ```
 
-Positive `sharpness` values give the minimum-like branch of the Frank family,
-with larger values approaching `liebig_minimum(a, b)`. The implementation uses
-an equivalent shifted form for numerical stability. For more than two factors,
-the associative binary operator is applied successively.
+``s>0`` is `sharpness` (default 50). Larger values approach
+`liebig_minimum(a, b)`. The implementation uses an algebraically equivalent
+expression for numerical stability. More than two factors are combined
+successively. One is the neutral element and zero is absorbing. Finite
+sharpness smooths the minimum; combining several similar factors can produce
+a value below their hard minimum.
 
-`1` is the neutral element and `0` is absorbing. Finite sharpness provides a
-smooth derivative transition through nutrient co-limitation for automatic
-differentiation. The default `sharpness = 50` keeps that transition localized
-while retaining a smooth crossover. Finite sharpness can underestimate the hard
-minimum when several small limitation factors are similar; increasing
-`sharpness` reduces that discrepancy while narrowing the smooth transition.
+The Frank t-norm family is described by [Frank (1979)](@cite Frank1979).
 
-!!! warning "Domain"
-    The Frank t-norm is defined for normalized limitation factors in `[0, 1]`.
-    Inputs outside this interval can violate the minimum-like bounds or produce
-    non-finite values.
-
-`sharpness` is supplied explicitly as a numerical parameter; formulation
-identity is represented separately by the process-authoring layer.
+!!! note "Domain"
+    The inputs are normalized limitation factors in ``[0,1]``. The sharpness
+    parameter must satisfy ``s>0``.
 """
 @inline frank_tnorm(a, b; sharpness=DEFAULT_FRANK_SHARPNESS) =
     _frank_tnorm_pair(a, b, sharpness)
@@ -131,11 +158,28 @@ end
 """
     normalized_droop_limitation(internal, reference, minimum_quota, maximum_quota)
 
-Return a normalized Droop growth limitation from an internal nutrient inventory and
-reference biomass inventory. The implied quota is `internal / reference`; limitation is
-zero at or below `minimum_quota` and one at or above `maximum_quota`. Between those
-bounds, the classical Droop response `1 - minimum_quota / quota` is normalized so that
-`maximum_quota` maps exactly to one. Zero or negative reference biomass returns zero.
+Return normalized Droop growth limitation from an internal nutrient quota:
+
+```math
+q = \\frac{Q}{B},\\qquad
+D(q) =
+\\begin{cases}
+0, & q \\le q_{\\min}, \\\\
+\\displaystyle\\frac{1 - q_{\\min}/q}{1 - q_{\\min}/q_{\\max}},
+   & q_{\\min} < q < q_{\\max}, \\\\
+1, & q \\ge q_{\\max}.
+\\end{cases}
+```
+
+``Q`` is `internal`, ``B`` is the reference biomass, and
+``q_{\\min}`` and ``q_{\\max}`` are the minimum and maximum quotas.
+The response is zero when the reference biomass is zero.
+
+The normalized quota-growth response is adapted from [Droop (1973)](@cite Droop1973).
+
+!!! note "Domain"
+    The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}``, as validated
+    during model construction.
 """
 @inline function normalized_droop_limitation(
     internal, reference, minimum_quota, maximum_quota
@@ -152,10 +196,30 @@ end
 """
     quota_uptake_regulation(internal, reference, minimum_quota, maximum_quota, hill)
 
-Return the bounded cellular-capacity factor used to regulate external nutrient uptake.
-The response is one at or below `minimum_quota`, declines with normalized quota according
-to `hill`, and is zero at or above `maximum_quota`. Zero or negative reference biomass
-returns zero so an absent plankton has no uptake capacity.
+Return the bounded cellular-capacity factor for external nutrient uptake:
+
+```math
+q = \\frac{Q}{B},\\qquad
+U(q) =
+\\begin{cases}
+1, & q \\le q_{\\min}, \\\\
+\\displaystyle 1 -
+\\left(\\frac{q - q_{\\min}}{q_{\\max} - q_{\\min}}\\right)^h,
+   & q_{\\min} < q < q_{\\max}, \\\\
+0, & q \\ge q_{\\max}.
+\\end{cases}
+```
+
+``Q`` is `internal`, ``B`` is the reference biomass,
+``q_{\\min}`` and ``q_{\\max}`` are the quota bounds, and ``h`` is `hill`.
+The response is zero when the reference biomass is zero.
+
+This uptake-capacity response complements the cellular-quota framework of
+[Droop (1973)](@cite Droop1973).
+
+!!! note "Domain"
+    The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}`` and the Hill
+    exponent must satisfy ``h>0``. Agate validates these parameters.
 """
 @inline function quota_uptake_regulation(
     internal, reference, minimum_quota, maximum_quota, hill

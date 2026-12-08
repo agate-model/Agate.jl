@@ -3,6 +3,7 @@
 # We use Onyx and an OceanBioME box model to examine the development of a
 # plankton community and the rates that drive it.
 
+using Agate
 using Onyx
 using Agate.Diagnostics
 using Agate.Introspection: tracer_names
@@ -12,6 +13,14 @@ using Oceananigans
 using Oceananigans.Fields: ConstantField
 using Oceananigans.Units: day, minutes
 using CairoMakie
+
+# ## Loading documentation helper functions
+
+# The [documentation plotting helpers](@ref plotting_helpers) read the saved
+# tracer time series used below.
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries
 
 # ## Set up the model
 
@@ -45,7 +54,8 @@ nothing #hide
 
 # Read the tracer concentrations and diagnostic rates written during integration.
 tracers = tracer_names(bgc)
-results = (; (name => FieldTimeSeries(filename, string(name)) for name in tracers)...)
+times, results = load_box_timeseries(filename, tracers)
+nothing #hide
 
 # Onyx represents nitrogen, so NPP is the growth-based production proxy in
 # nitrogen units. Plot community production and losses as positive magnitudes.
@@ -55,8 +65,7 @@ pools = Axis(fig[1, 1]; title="Nutrient and detritus", ylabel="mmol N m^-3")
 plankton = Axis(fig[1, 2]; title="Plankton", ylabel="mmol N m^-3")
 for tracer in tracers
     ax = tracer in (:N, :D) ? pools : plankton
-    series = results[tracer]
-    lines!(ax, series.times ./ day, series[1, 1, 1, :]; label=string(tracer), linewidth=2)
+    lines!(ax, times / day, results[tracer]; label=string(tracer), linewidth=2)
 end
 axislegend(pools)
 axislegend(plankton)
@@ -73,11 +82,11 @@ for (label, selector) in (
     names = filter(
         name -> startswith(string(name), string(nameof(selector), "_")), keys(outputs)
     )
-    series = map(name -> FieldTimeSeries(filename, string(name)), names)
-    total = sum(field[1, 1, 1, :] for field in series)
-    lines!(rates, first(series).times ./ day, total .* day; label, linewidth=2)
+    total = sum(FieldTimeSeries(filename, string(name))[1, 1, 1, :] for name in names)
+    lines!(rates, times / day, total .* day; label, linewidth=2)
 end
 axislegend(rates)
+
 linkxaxes!(pools, plankton, rates)
 save(joinpath(@__DIR__, "process_diagnostics.png"), fig)
 fig

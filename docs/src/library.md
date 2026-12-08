@@ -1,58 +1,73 @@
-## Allometry
+# Scientific formulation library
 
-```@autodocs
-Modules=[Agate.Library.Allometry]
-Private = false
+Agate provides mathematical responses for growth, nutrient limitation, consumption,
+mortality and related processes. The entries below describe the equations and their
+parameters. See [Defining models](@ref defining_models_guide) for examples of
+using these formulations in a scientific model.
+
+## Light responses
+
+```@docs
+Agate.Library.Photosynthesis.smith_light_limitation
+Agate.Library.Photosynthesis.exponential_light_limitation
+Agate.Library.Photosynthesis.geider_light_response
 ```
 
-## Light
+## Nutrient responses
 
-Agate provides reusable light formulations. Gridded PAR fields and their Oceananigans
-integration are provided by OceanBioME's `PrescribedPhotosyntheticallyActiveRadiation`.
-
-```@autodocs
-Modules=[Agate.Library.Light]
-Private = false
+```@docs
+Agate.Library.Nutrients.monod_limitation
+Agate.Library.Nutrients.inhibited_monod_limitation
+Agate.Library.Nutrients.parker1993_limitation
+Agate.Library.Nutrients.normalized_droop_limitation
+Agate.Library.Nutrients.quota_uptake_regulation
 ```
 
-## Mortality
+## Combining limitation factors
 
-```@autodocs
-Modules=[Agate.Library.Mortality]
-Private = false
-```
-
-## Nutrients
-
-```@autodocs
-Modules=[Agate.Library.Nutrients]
-Private = false
-```
-
-## Photosynthesis
-
-```@autodocs
-Modules=[Agate.Library.Photosynthesis]
-Private = false
-```
-
-## Predation
-
-```@autodocs
-Modules=[Agate.Library.Predation]
-Private = false
-```
-
-## Remineralization
-
-```@autodocs
-Modules=[Agate.Library.Remineralization]
-Private = false
+```@docs
+Agate.Library.Nutrients.liebig_minimum
+Agate.Library.Nutrients.frank_tnorm
 ```
 
 ## Temperature
 
-```@autodocs
-Modules=[Agate.Library.Temperature]
-Private = false
+```@docs
+Agate.Library.Temperature.q10_temperature_factor
+```
+
+## Grazing and consumption
+
+```@docs
+Agate.Library.Predation.holling_type_ii
+Agate.Library.Predation.linear_predation_loss
+Agate.Library.Predation.proportional_predation_loss
+Agate.Library.Predation.switching_predation_loss
+Agate.Processes.HeterotrophicConsumption
+```
+
+## Mortality and remineralization
+
+```@docs
+Agate.Library.Mortality.linear_loss
+Agate.Processes.QuadraticMortality
+Agate.Library.Remineralization.linear_remineralization
+```
+
+## Allometry and size-dependent interactions
+
+```@docs
+Agate.Library.Allometry.PowerLaw
+Agate.Library.Allometry.SplitPowerLaw
+Agate.Library.Allometry.allometric_palatability_unimodal_protection
+```
+
+## Light forcing
+
+The functions below provide an idealized time-varying PAR field, including
+attenuation with depth. In gridded Oceananigans simulations, light fields can
+also be supplied through OceanBioME.
+
+```@docs
+Agate.Library.Light.cyclical_par_at_depth
 ```

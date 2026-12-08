@@ -6,14 +6,20 @@ export smith_light_limitation, geider_light_response, exponential_light_limitati
 """
     smith_light_limitation(PAR, alpha, maximum_rate)
 
-Evaluate the dimensionless Smith (1936) light-limitation factor.
+Evaluate the dimensionless Smith light-response factor:
 
 ```math
-L_S(I) = \\frac{\\alpha I}{\\sqrt{\\mu_{max}^2 + (\\alpha I)^2}}
+L_{\\mathrm{S}}(I) =
+\\frac{\\alpha I}{\\sqrt{\\mu_{\\max}^{2} + (\\alpha I)^{2}}}.
 ```
 
-`PAR` is photosynthetically active radiation, `alpha` is the initial photosynthetic
-slope, and `maximum_rate` is the enclosing growth-process rate scale.
+``I`` is `PAR`, ``\\alpha`` is the initial photosynthetic slope, and
+``\\mu_{\\max}`` is `maximum_rate`, the growth-process rate scale.
+
+The response is zero when ``\\alpha=0`` or ``\\mu_{\\max}=0``.
+
+This modified rectangular-hyperbola response follows
+[Smith (1936)](@cite Smith1936) and [Smith (1937)](@cite Smith1937).
 """
 @inline function smith_light_limitation(PAR, alpha, maximum_rate)
     if alpha == zero(alpha) || maximum_rate == zero(maximum_rate)
@@ -33,9 +39,9 @@ L_I(I) = 1 - \\exp\\left(-\\frac{I}{K_I}\\right)
 ```
 
 `PAR` is photosynthetically active radiation and `light_scale` is the positive
-irradiance scale ``K_I``. A documented ocean-biogeochemical use of this response is
-Lévy, Klein & Tréguier (2001), Eq. (A7), *Journal of Marine Research* 59, 535-565,
-doi:10.1357/002224001762842181.
+irradiance scale ``K_I``. This response is used in Eq. (A7) of
+[Lévy, Klein & Tréguier (2001)](@cite Levy2001).
+
 """
 @inline exponential_light_limitation(PAR, light_scale) =
     one(PAR + light_scale) - exp(-PAR / light_scale)
@@ -43,16 +49,22 @@ doi:10.1357/002224001762842181.
 """
     geider_light_response(PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio)
 
-Evaluate the dimensionless Geider light-response factor.
+Evaluate the dimensionless Geider light-response factor:
 
 ```math
-L_G(I) = 1 - \\exp\\left(-\\frac{\\alpha^{chl}\\theta^C I}{\\mu_{max}}\\right)
+L_{\\mathrm{G}}(I) = 1 -
+\\exp\\left(-\\frac{\\alpha^{\\mathrm{chl}}\\theta^{\\mathrm{C}}I}{\\mu_{\\max}}\\right).
 ```
 
-`PAR` is photosynthetically active radiation, `alpha` is the chlorophyll-specific
-initial slope, `chlorophyll_to_carbon_ratio` is ``\\theta^C``, and `maximum_rate` is
-the enclosing growth-process rate scale. Multiplying the returned factor by
+``I`` is `PAR`, ``\\alpha^{\\mathrm{chl}}`` is `alpha` (the chlorophyll-specific
+initial slope), ``\\theta^{\\mathrm{C}}`` is `chlorophyll_to_carbon_ratio`, and
+``\\mu_{\\max}`` is `maximum_rate`. Multiplying this response by
 `maximum_rate` gives the light-dependent growth scale.
+
+The response is zero when ``\\mu_{\\max}=0``.
+
+The light response follows the phytoplankton growth and acclimation model of
+[Geider et al. (1997)](@cite Geider1997).
 """
 @inline function geider_light_response(
     PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio

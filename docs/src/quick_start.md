@@ -1,46 +1,80 @@
 # Quick start
 
-!!! info
+This tutorial runs a plankton ecosystem model for three years and plots how
+the plankton and nutrients change over time.
 
-    Agate.jl is designed to interface with [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/). We thus recommend familiarizing yourself with their user interface.
+We use [Onyx.jl](@ref Onyx) for the biological model, and
+[OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/) with
+[Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/)
+to run the simulation.
 
-For a standalone ODE simulation, see [Running a box model with SciML](@ref sciml_box_model_example).
+Install the packages needed to run the simulation in your Julia environment
+(the documentation build already installs them):
 
-### Loading dependencies
+```julia
+using Pkg
+Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans"])
+```
+
+For a standalone ODE without OceanBioME, see
+[Onyx in a SciML box model](@ref sciml_box_model_example).
+
+## Load dependencies
 
 ```@example quickstart
 
 using Agate
 using Onyx
+using Agate.Introspection: tracer_names
 using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans
 using Oceananigans.Fields: FunctionField
 using Oceananigans.Units
-using CairoMakie
 ```
 
-### Model setup
+## Loading documentation helper functions
 
-First, we construct our ecosystem model.
-Here, we use a default 2 phytoplankton, 2 zooplankton `Agate.jl-Onyx` ecosystem model.
+The [documentation plotting helpers](@ref plotting_helpers) were written for
+Agate's documentation examples. They use Oceananigans (installed above) to read
+saved output and CairoMakie to plot it. To run the plotting code in your own
+Julia environment, install CairoMakie:
+
+```julia
+using Pkg
+Pkg.add("CairoMakie")
+```
+
+CairoMakie is already included in the documentation environment. Load the
+package and the helpers to plot the simulation results:
+
+```@example quickstart
+using CairoMakie
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
+nothing #hide
+```
+
+## Construct the ecosystem
+
+The default Onyx community contains two phytoplankton and two zooplankton
+size classes. Its required tracer names are available by introspection:
 
 ```@example quickstart
 
 bgc = Onyx.construct()
-using Agate.Introspection: tracer_names
 nothing #hide
 
-# Inspect the required tracer names.
 println(tracer_names(bgc))
 nothing #hide
 ```
 
-The Onyx model is assembled from the same component/process compiler used by direct `ModelDefinition` construction. [Model with mixotrophy](@ref mixotrophy) introduces defining a model directly from components, named processes, and a keyed parameter block.
+You can explore other size structures and interaction parameters through
+[Configuring existing models](@ref configuring_models_guide).
 
-Next, we define a light field using Oceananigans and wrap it with OceanBioME's
-prescribed-PAR interface. Here we use Agate's seasonal PAR helper at 10 m depth:
+Prescribe seasonal photosynthetically active radiation (PAR) at 10 m depth
+using Agate's light helper and OceanBioME's light interface:
 
 ```@example quickstart
 grid = BoxModelGrid()
@@ -50,7 +84,8 @@ light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
 nothing #hide
 ```
 
-These two models are then combined using OceanBioME.jl
+Combine the ecosystem and light models with OceanBioME, then create an
+Oceananigans box model:
 
 ```@example quickstart
 
@@ -61,7 +96,10 @@ full_model = BoxModel(; grid, clock, biogeochemistry=bgc_model)
 nothing #hide
 ```
 
-And finally simulated using Oceananigans.jl
+## Run and save the simulation
+
+Set the initial nitrogen-based tracer concentrations (mmol N per cubic metre),
+integrate for three years, and save daily fields for plotting:
 
 ```@example quickstart
 
@@ -84,34 +122,23 @@ run!(simulation)
 nothing #hide
 ```
 
-### Plotting
+## Plot the tracer histories
+
+The shared plotting functions read the saved tracer histories and display one
+panel per tracer.
 
 ```@example quickstart
-
 tracer_syms = tracer_names(bgc)
-
-# Extract data for plotting
-timeseries = (;
-    (s => FieldTimeSeries(filename, string(s))[1, 1, 1, :] for s in tracer_syms)...
-)
-nothing #hide
-
-# Create a figure
-times = FieldTimeSeries(filename, string(first(tracer_syms))).times
-
-fig = Figure(; size=(1200, 800), fontsize=24)
-
-axs = []
-for (idx, sym) in enumerate(tracer_syms)
-    ax = Axis(
-        fig[floor(Int, (idx - 1) / 2), Int((idx - 1) % 2)];
-        ylabel=string(sym),
-        xlabel="Days",
-        title="$(sym) concentration (mmol N / m³)",
-    )
-    push!(axs, ax)
-    lines!(ax, times / day, getproperty(timeseries, sym); linewidth=3)
-end
-
-fig
+times, timeseries = load_box_timeseries(filename, tracer_syms)
+plot_tracer_timeseries(times / day, timeseries; size=(1200, 800), fontsize=24, linewidth=3)
 ```
+
+## Next steps
+
+  - [Change parameters, plankton sizes and interactions](@ref configuring_models_guide),
+    or [save and replay a configuration](@ref export_model_recipe).
+  - [Explore the FrankenLOBSTER.jl model](@ref FrankenLOBSTER) and run
+    [FrankenLOBSTER in an OceanBioME box model](@ref frankenlobster_example).
+  - [Record biological diagnostics](@ref biogeochemical_diagnostics_guide),
+    [differentiate a model](@ref forward_mode_ad_onyx_sensitivity_example), or
+    [define your own model](@ref defining_models_guide).

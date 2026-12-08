@@ -1,6 +1,8 @@
 # # [Model with mixotrophy](@id mixotrophy)
 #
-# A mixotroph is an ordinary `Plankton` that participates in both growth and grazing.
+# A mixotroph can grow using nutrients and light, while also eating other plankton.
+# Here `M` grows using `N` and grazes on `P`. Both interactions are described by
+# ordinary processes in one scientific model.
 
 using Agate.Components: Plankton, Pool
 using Agate.Parameters:
@@ -25,6 +27,11 @@ using Oceananigans.Units: day
 
 nothing #hide
 
+# ## Components
+#
+# `N` is a nutrient pool, `P` is the prey, and `M` is the mixotroph. Each
+# plankton component has one size class; its role comes from the processes.
+
 components = (
     N=Pool(:nitrogen),
     P=Plankton(;
@@ -34,6 +41,13 @@ components = (
         states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[4.0]
     ),
 )
+nothing #hide
+
+# ## Processes
+#
+# `growth_M` takes nitrogen from `N`; its light and nutrient factors adjust
+# the growth rate. `grazing_M` transfers material from living prey `P` to `M`,
+# with the unassimilated part returned to `N`.
 
 processes = (
     growth_M=Growth(;
@@ -60,13 +74,14 @@ processes = (
         unassimilated_products=:N,
     ),
 )
+nothing #hide
 
 # ## Parameters
 #
-# Each NamedTuple key is the stable model parameter name. Processes and factors bind
-# their local scientific slots directly to these keys, and those slots determine runtime
-# storage automatically. The interaction traits retain an explicit `:plankton` axis because
-# they are dependency-only inputs to the derived interaction matrices.
+# Parameters supply the rates and preferences used above. The process `bindings`
+# connect names such as `maximum_growth_rate` and `palatability_matrix` to the
+# corresponding scientific quantities. The interaction matrices are derived
+# from the size-related parameters when the model is constructed.
 
 parameters = (
     maximum_growth_rate=Parameter(0.8 / day),
@@ -88,7 +103,11 @@ parameters = (
         DerivedDefault(BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,))
     ),
 )
+nothing #hide
 
+# ## Construct and inspect
+
+# The definition combines the biological components, processes, and parameters.
 definition = ModelDefinition(; components, processes, parameters)
 bgc = construct(definition)
 

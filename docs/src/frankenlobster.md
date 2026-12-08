@@ -1,104 +1,172 @@
-### [FrankenLOBSTER model](@id FrankenLOBSTER)
+# [FrankenLOBSTER.jl](@id FrankenLOBSTER)
 
-[FrankenLOBSTER.jl](https://github.com/agate-model/FrankenLOBSTER.jl) constructs a
-size-structured plankton community for composition with OceanBioME's `LOBSTER`
-nutrient and detritus model. Agate represents the living community,
-while `LOBSTER` supplies nitrate (`NO₃`), ammonium (`NH₄`), dissolved organic matter (`DOM`),
-and small and large particulate organic matter (`sPOM`, `bPOM`).
-Photosynthetically active radiation (`PAR`) is supplied by the light-attenuation model.
+[FrankenLOBSTER.jl](https://github.com/agate-model/FrankenLOBSTER.jl) combines
+plankton modelled by Agate.jl with nutrient and detritus cycling from
+OceanBioME's [`LOBSTER`](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/LOBSTER/).
+You can change plankton groups, their sizes, and model parameters to explore
+different ecosystems.
 
-The default community has two phytoplankton SizeClasses (`P_1`, `P_2`, diameters 0.6 and
-1.2 μm), two zooplankton (`Z_1`, `Z_2`, 6 and 12 μm), and one heterotrophic
-bacterioplankton SizeClass (`H_1`, 0.6 μm). Phytoplankton take up nitrate and ammonium,
-with ammonium inhibiting nitrate uptake; bacteria consume `DOM`; and zooplankton graze
-on living phytoplankton and bacteria. The coupling returns nutrient uptake and waste
-fluxes to OceanBioME's native pools.
+## Get started
 
-## Construction and settings
+FrankenLOBSTER defines the living plankton community. Pass that component to
+`LOBSTER` to connect it to OceanBioME's nutrient and detritus model. The
+following constructs the ecosystem for a single well-mixed water parcel:
 
-`construct` returns an `Agate.Integrations.NPDPlankton` component ready for
-`LOBSTER`. Use `size_structure` to choose the phytoplankton, zooplankton and
-bacterioplankton PFTs; `parameters` overrides biological rates and interactions,
-while `settings` overrides model-level ratios. The resolved defaults are
-`chlorophyll_ratio=1.31` (nonnegative) and `carbon_ratio=6.56` (positive).
-They can be inspected with `plankton.settings` or
-`Agate.Introspection.model_settings(plankton)`.
-
-```julia
-using Agate
-using FrankenLOBSTER
+```@example frankenlobster_model
+using Agate, FrankenLOBSTER, OceanBioME, Oceananigans
 using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
-using Oceananigans
+using Oceananigans.Fields: ConstantField
+using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
-grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40))
-plankton = FrankenLOBSTER.construct(;
-    grid, parameters=(maximum_growth_rate=(P_1=1e-5,),), settings=(chlorophyll_ratio=1.5,)
-)
-bgc = LOBSTER(grid; plankton)
+grid = BoxModelGrid();
+plankton = FrankenLOBSTER.construct(; grid);
+light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0));
+bgc = LOBSTER(grid; plankton, light_attenuation);
+
+required_biogeochemical_tracers(plankton)
 ```
 
-FrankenLOBSTER also offers `FrankenLOBSTER.construct(:toymodel; grid)`, which
-selects its calibrated scientific formulation, including its own process and
-parameter defaults.
+The returned tracers are the living phytoplankton, zooplankton and bacteria.
+The [one-year box-model example](@ref frankenlobster_example) shows how to
+initialize and run the coupled model.
 
-PFT names are canonicalized in name order and each explicit diameter list in
-ascending order. Realized SizeClasses are named `<PFT>_1`, `<PFT>_2`, etc.,
-so positional parameter overrides follow that realized order. **Named** overrides
-such as `(maximum_growth_rate=(P_1=1e-5,),)` identify their target explicitly.
+## Change the model
 
-## Coupling and tracers
-
-Agate owns the living plankton (`P_1`, `P_2`, `Z_1`, `Z_2`, `H_1` by default).
-`LOBSTER` supplies native nutrient (`NO₃`, `NH₄`) and detritus (`DOM`, `sPOM`,
-`bPOM`) components. Agate's configured nutrient tracers must be a subset of
-native nutrient tracers. Unconfigured native `NO₃` and `NH₄` have zero Agate
-plankton uptake; elemental hooks such as `PO₄`, `Fe`, and `C` retain OceanBioME's
-stoichiometric uptake fallback. Consumed detritus must be present in the native
-detritus component.
-The adapter validates these at composition. By default, the exchange channels map
-`:solid` to `:solid_waste`, `:dissolved` to `:dissolved_waste`, and `:inorganic`
-to `:inorganic_waste` when those runtime pools exist, or to `nothing` otherwise.
-A custom low-level adapter specifies all three channel keys, in any order, with
-`nothing` for an unused channel. NPD model families supply both conversion ratios
-in their resolved model settings; standalone runtimes can supply them through the
-`settings` keyword. Both are visible through `Agate.Introspection.model_settings`.
-
-`Agate.Introspection.tracer_names(plankton)` lists the compiled Agate runtime's
-tracers, including external nutrient and exchange-pool names. In contrast,
-`required_biogeochemical_tracers(plankton)` identifies only Agate-owned living
-tracers required from the plankton component. The fully coupled tracer set is
-available from `required_biogeochemical_tracers(bgc.underlying_biogeochemistry)`.
-
-Temperature (`T`) is supplied to the coupled model as a **prognostic tracer**
-and read by Agate as a physical dependency. Initialize it in the Oceananigans
-model, for example with `set!(model; T=20.0, ...)` as in the
-[FrankenLOBSTER with OceanBioME example](generated/frankenlobster.md).
-Photosynthetically active radiation (`PAR`) is instead an auxiliary field from
-the chosen light-attenuation model.
-
-Waste/exchange pools are flux destinations, evaluated through OceanBioME's signed
-coupling hooks; their concentrations are read as zero when assembling the Agate
-runtime state. The current nutrient, detritus and waste exchange hooks evaluate
-the biological tendencies with `t=0`, using the instantaneous tracer and
-auxiliary fields. The compiled runtime remains responsible for the biological
-equations.
-
-## Recipes
-
-`construct_plus_recipe` returns the plankton component and a `ModelRecipe`.
-The `agate.model_recipe.v0.4` document captures the family and named formulation, size
-structure, parameters, settings and sinking configuration. Export a recipe as JSON and
-reconstruct it with the execution grid of your choice:
+For example, change the maximum growth rate of one phytoplankton size class:
 
 ```julia
-plankton, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
+plankton = FrankenLOBSTER.construct(; grid, parameters=(maximum_growth_rate=(P_1=1e-5,),))
+```
+
+Use `size_structure` to select plankton groups and sizes. See
+[Configuring existing models](@ref configuring_models_guide) for more examples.
+
+## [How the coupling works](@id frankenlobster_coupling_reference)
+
+Agate calculates biological processes involving the living plankton. OceanBioME
+updates the nutrient and detritus tracers they share. The coupled model
+therefore includes more tracers than the plankton component alone:
+
+```@example frankenlobster_model
+required_biogeochemical_tracers(bgc.underlying_biogeochemistry)
+```
+
+The additional tracers include `NO₃`, `NH₄`, `DOM`, `sPOM`, `bPOM` and
+temperature (`T`). The principal exchanges are:
+
+| Biological process               | Effect on OceanBioME's tracers                          |
+|:-------------------------------- |:------------------------------------------------------- |
+| Phytoplankton growth             | Uptake of `NO₃` or `NH₄`                                |
+| Bacterial growth                 | Consumption of `DOM`                                    |
+| Exudation, grazing and mortality | Production of dissolved, particulate or inorganic waste |
+
+The nutrient component must provide `NO₃` and `NH₄`, and the detritus component
+must provide `DOM` for bacterial consumption. The coupling checks these
+requirements. For details about choosing the nutrient and detritus components,
+see [OceanBioME's NPD framework](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/abstract_NPD_models/).
+
+### OceanBioME's waste-flux interface
+
+OceanBioME defines three methods for receiving material released by plankton:
+
+| OceanBioME method | Material returned          |
+|:----------------- |:-------------------------- |
+| `solid_waste`     | Particulate organic matter |
+| `dissolved_waste` | Dissolved organic matter   |
+| `inorganic_waste` | Inorganic nutrients        |
+
+Agate calculates these fluxes, and its `NPDPlankton` adapter supplies them to
+the corresponding OceanBioME methods. The internal Agate pools named
+`:solid_waste`, `:dissolved_waste` and `:inorganic_waste` collect the calculated
+fluxes; **they are not additional OceanBioME tracers**. FrankenLOBSTER connects
+them through `exchange_tracers` automatically. When evaluating these
+fluxes, the internal waste-pool inputs are treated as zero because they are
+flux destinations, not concentrations. See the [Agate API reference](api.md)
+for the adapter interface.
+
+## Conversion settings
+
+The plankton model supplies conversion ratios used by OceanBioME. You can, for
+example, change the chlorophyll-to-nitrogen ratio when constructing it:
+
+```@example frankenlobster_model
+configured_plankton = FrankenLOBSTER.construct(; grid, settings=(chlorophyll_ratio=1.5,));
+Agate.Introspection.model_settings(configured_plankton)
+```
+
+The default chlorophyll-to-nitrogen ratio is `1.31` mg chlorophyll per mmol N,
+while the carbon-to-nitrogen ratio defaults to `6.56` mmol C per mmol N.
+OceanBioME uses these settings for chlorophyll and elemental conversions.
+The constant light field above does not depend on chlorophyll; light models
+with chlorophyll-dependent attenuation can use the calculated chlorophyll.
+Agate runtimes wrapped directly in `NPDPlankton` must also supply both
+conversion settings.
+
+## Temperature and light
+
+Temperature (`T`) is supplied as a tracer in the coupled model.
+Photosynthetically active radiation (`PAR`) comes from the chosen
+light-attenuation model. For example, with `bgc` from above:
+
+```julia
+model = BoxModel(; biogeochemistry=bgc)
+set!(model; NO₃=7.0, NH₄=0.1, DOM=0.1, P_1=0.01, H_1=0.01, T=20.0)
+```
+
+The [FrankenLOBSTER in an OceanBioME box model](@ref frankenlobster_example)
+example initializes all tracers, records daily output for one year, and plots
+the nutrient, detritus and plankton concentrations.
+
+### When does simulation time matter?
+
+OceanBioME passes current tracer concentrations and environmental conditions
+to Agate, which uses them to evaluate biological rates. A changing light field
+can therefore change growth even when the rate equation does not refer to time
+explicitly. For example, Agate's `CyclicalPAR` utility provides different
+light values at the same depth at different times:
+
+```@example frankenlobster_model
+using Agate.Library.Light: CyclicalPAR
+using Oceananigans.Units: day
+
+light = CyclicalPAR(-5.0) # 5 m below the surface
+(PAR_day_0=light(0.0), PAR_day_180=light(180day))
+```
+
+Agate's compiled equations also accept a simulation-time argument, `t` (in
+seconds). OceanBioME passes the current time for living-plankton tendencies;
+its nutrient, detritus and waste-flux hooks currently evaluate Agate with
+`t=0`. That yields the same rates for FrankenLOBSTER because its biological
+formulations depend on the supplied state and environment, not on `t` itself.
+
+A rate with an explicit seasonal dependence would behave differently:
+
+```@example frankenlobster_model
+seasonal_factor(t) = 1 + 0.2sin(2π * t / (365day))
+(seasonal_factor(0.0), seasonal_factor(365day / 4))
+```
+
+A biological formulation with this explicit dependence on `t` would also
+require the current simulation time when evaluating nutrient uptake and waste
+production.
+
+## Save a configuration
+
+A model recipe records the formulation, sizes, parameters and settings so the
+same configuration can be reconstructed:
+
+```julia
+_, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
 Agate.Construction.export_recipe("frankenlobster.json", recipe)
 replayed = FrankenLOBSTER.construct(
     Agate.Construction.import_recipe("frankenlobster.json"); grid
 )
 ```
 
-## API
+See the [runnable recipe example](@ref export_model_recipe) for the full
+workflow.
+
+## Constructor API
 
 ```@docs
 FrankenLOBSTER.construct

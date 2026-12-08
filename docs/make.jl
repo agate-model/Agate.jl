@@ -15,6 +15,7 @@ Pkg.instantiate()
 
 push!(LOAD_PATH, "../src/")
 using Documenter, Literate
+using DocumenterCitations
 using Agate
 using Onyx
 using FrankenLOBSTER
@@ -25,48 +26,62 @@ using Oceananigans
 using Oceananigans.Units
 using CairoMakie
 
+# Save Literate figures as separate PNGs rather than embedding them in HTML.
+CairoMakie.enable_only_mime!("png")
+
+# Publish the root contributor guide as a documentation page.
+contributor_guide = read(joinpath(@__DIR__, "..", "CONTRIBUTING.md"), String)
+write(
+    joinpath(@__DIR__, "src", "contributing.md"),
+    replace(contributor_guide, "](docs/src/" => "]("),
+)
+
 # Examples
 
 const EXAMPLES_DIR = joinpath(@__DIR__, "..", "examples")
 const OUTPUT_DIR = joinpath(@__DIR__, "src/generated")
 
-const BUILD_COLUMN_EXAMPLE = lowercase(
-    get(
-        ENV,
-        "AGATE_DOCS_BUILD_COLUMN",
-        get(ENV, "CI", "false") == "true" ? "false" : "true",
-    ),
-) in ("1", "true", "yes")
+const BUILD_COLUMN_EXAMPLE =
+    lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
 
-examples = [
+configuration_examples = [
     "Size structure" => "size_structure",
     "Predator-prey palatability" => "predator_prey_palatability",
     "Comparing phytoplankton light strategies" => "named_pfts",
     "Allometric parameters" => "allometric_relationships",
-    "Exporting a model definition" => "export_model_recipe",
-    "Running a box model with SciML" => "sciml_box_model",
-    "Recording diagnostics with OceanBioME" => "process_diagnostics",
-    "FrankenLOBSTER with OceanBioME" => "frankenlobster",
+    "Saving and replaying model configurations" => "export_model_recipe",
+]
+
+simulation_examples = [
+    "Onyx in a SciML box model" => "sciml_box_model",
+    "FrankenLOBSTER in an OceanBioME box model" => "frankenlobster",
 ]
 
 if BUILD_COLUMN_EXAMPLE
-    push!(examples, "Column model" => "1D_column")
+    push!(simulation_examples, "1D water column" => "1D_column")
 end
 
-defining_models_examples = [
+diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
+sensitivity_examples = [
+    "Forward-mode AD sensitivity" => "forward_mode_ad_onyx_sensitivity",
+    "Reverse-mode AD sensitivity" => "reverse_mode_ad_onyx_sensitivity",
+]
+model_definition_examples = [
     "Model with mixotrophy" => "mixotrophy",
     "Model with bacterioplankton" => "detritus_bacteria",
 ]
 
-differentiable_modelling = [
-    "Forward-mode AD sensitivity" => "forward_mode_ad_onyx_sensitivity",
-    "Reverse-mode AD sensitivity" => "reverse_mode_ad_onyx_sensitivity",
-]
+example_catalogue = vcat(
+    configuration_examples,
+    simulation_examples,
+    diagnostic_examples,
+    sensitivity_examples,
+    model_definition_examples,
+)
 
-example_scripts = [
-    filename * ".jl" for
-    (title, filename) in vcat(examples, defining_models_examples, differentiable_modelling)
-]
+function generated_pages(entries)
+    return [title => "generated/$(filename).md" for (title, filename) in entries]
+end
 
 function replace_silly_warning(content)
     return replace(
@@ -75,8 +90,8 @@ function replace_silly_warning(content)
     )
 end
 
-for example in example_scripts
-    example_filepath = joinpath(EXAMPLES_DIR, example)
+for (_, filename) in example_catalogue
+    example_filepath = joinpath(EXAMPLES_DIR, filename * ".jl")
 
     withenv("JULIA_DEBUG" => "Literate") do
         return Literate.markdown(
@@ -92,19 +107,23 @@ for example in example_scripts
     end
 end
 
-example_pages = [title => "generated/$(filename).md" for (title, filename) in examples]
-defining_models_pages = [
-    title => "generated/$(filename).md" for (title, filename) in defining_models_examples
-]
-differentiable_modelling_pages = [
-    title => "generated/$(filename).md" for (title, filename) in differentiable_modelling
-]
+# Publish the reusable plotting functions as readable Julia source.
+Literate.markdown(
+    joinpath(EXAMPLES_DIR, "plotting_helpers.jl"),
+    OUTPUT_DIR;
+    flavor=Literate.DocumenterFlavor(),
+    repo_root_url="https://github.com/agate-model/Agate.jl",
+    format=false,
+    execute=false,
+    codefence="```julia" => "```",
+    credit=false,
+)
 
-contributor_pages = ["Architecture" => "architecture_overview.md"]
-model_pages = ["Onyx" => "onyx.md", "FrankenLOBSTER" => "frankenlobster.md"]
+bib = CitationBibliography(joinpath(@__DIR__, "src", "references.bib"); style=:authoryear)
 
 makedocs(;
     sitename="Agate.jl",
+    plugins=[bib],
     format=Documenter.HTML(;
         prettyurls=get(ENV, "CI", nothing) == "true",
         size_threshold=1_000_000,
@@ -121,15 +140,36 @@ makedocs(;
     warnonly=[:missing_docs],
     pages=[
         "Home" => "index.md",
-        "Quick start" => "quick_start.md",
-        "Examples" => example_pages,
-        "Models" => model_pages,
-        "Defining new models" => defining_models_pages,
-        "Library" => "library.md",
-        "Biogeochemical diagnostics" => "biogeochemical_diagnostics.md",
-        "Differentiable modelling" => differentiable_modelling_pages,
-        "Contributor guide" => contributor_pages,
+        "Using models" => [
+            "Quick start" => "quick_start.md",
+            "Available models" =>
+                ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+            "Running simulations" => generated_pages(simulation_examples),
+            "Plotting example results" => "generated/plotting_helpers.md",
+            "Configuring existing models" => vcat(
+                ["Overview" => "configuring_models.md"],
+                generated_pages(configuration_examples),
+            ),
+            "Diagnostics" => vcat(
+                ["Biogeochemical diagnostics" => "biogeochemical_diagnostics.md"],
+                generated_pages(diagnostic_examples),
+            ),
+            "Sensitivity and differentiation" => generated_pages(sensitivity_examples),
+        ],
+        "Defining models" => vcat(
+            [
+                "Overview" => "defining_models.md",
+                "Scientific model concepts" => "scientific_model_concepts.md",
+            ],
+            generated_pages(model_definition_examples),
+        ),
+        "Scientific formulation library" => "library.md",
         "API reference" => "api.md",
+        "Developing Agate" => [
+            "Contributing" => "contributing.md",
+            "Architecture and compiler internals" => "architecture_overview.md",
+        ],
+        "References" => "references.md",
     ],
 )
 

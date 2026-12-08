@@ -31,6 +31,14 @@ using Oceananigans.Fields: ConstantField
 using Oceananigans.Units
 using CairoMakie
 
+# ## Loading documentation helper functions
+
+# The [documentation plotting helpers](@ref plotting_helpers) read the saved
+# tracer time series used below.
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries
+
 nothing #hide
 
 # ## Ecosystem model
@@ -68,6 +76,7 @@ println(tracer_names(bgc))
 
 low_PAR = 5.0
 high_PAR = 100.0
+nothing #hide
 
 # ## Run the box models
 
@@ -101,15 +110,9 @@ nothing #hide
 
 # ## Load the output time series
 
-function phytoplankton_timeseries(filename)
-    high_light = FieldTimeSeries(filename, "high_light_1")[1, 1, 1, :]
-    low_light = FieldTimeSeries(filename, "low_light_1")[1, 1, 1, :]
-    times = FieldTimeSeries(filename, "high_light_1").times
-    return (; times, high_light, low_light)
-end
-
-low = phytoplankton_timeseries(low_filename)
-high = phytoplankton_timeseries(high_filename)
+tracers = (:high_light_1, :low_light_1)
+low_times, low = load_box_timeseries(low_filename, tracers)
+high_times, high = load_box_timeseries(high_filename, tracers)
 nothing #hide
 
 # ## Compare the light treatments
@@ -120,7 +123,8 @@ nothing #hide
 
 fig = Figure(; size=(900, 420), fontsize=14)
 
-for (column, treatment, PAR) in ((1, low, low_PAR), (2, high, high_PAR))
+for (column, times, treatment, PAR) in
+    ((1, low_times, low, low_PAR), (2, high_times, high, high_PAR))
     ax = Axis(
         fig[1, column];
         xlabel="Time (days)",
@@ -128,8 +132,8 @@ for (column, treatment, PAR) in ((1, low, low_PAR), (2, high, high_PAR))
         title="PAR = $(PAR)",
     )
 
-    lines!(ax, treatment.times / day, treatment.high_light; label="high_light", linewidth=2)
-    lines!(ax, treatment.times / day, treatment.low_light; label="low_light", linewidth=2)
+    lines!(ax, times / day, treatment.high_light_1; label="high_light", linewidth=2)
+    lines!(ax, times / day, treatment.low_light_1; label="low_light", linewidth=2)
     axislegend(ax; position=:lt)
 end
 

@@ -1,4 +1,4 @@
-# # [Exporting a model definition](@id export_model_recipe)
+# # [Saving and replaying model configurations](@id export_model_recipe)
 
 # Recipes record model construction inputs for export and replay.
 

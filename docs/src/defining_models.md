@@ -1,0 +1,145 @@
+# [Defining models](@id defining_models_guide)
+
+To build a new ecosystem model with Agate, describe **what is present** (plankton
+and material pools), **what happens** (biological processes), and **the values
+that control how processes behave** (parameters). Agate assembles these
+descriptions into a model that can be simulated.
+
+If you want to change the parameters or plankton sizes of an existing model,
+start with [Configuring existing models](@ref configuring_models_guide) instead.
+
+## Main building blocks
+
+### Components — what exists in the model
+
+| Constructor     | Description                                            |
+|:--------------- |:------------------------------------------------------ |
+| `Pool(...)`     | Nonliving material, such as nutrients or detritus.     |
+| `Plankton(...)` | Living organisms with defined states and size classes. |
+
+### Processes — what happens
+
+| Constructor        | Description                                                  |
+|:------------------ |:------------------------------------------------------------ |
+| `Growth(...)`      | Biomass production and associated resource uptake.           |
+| `Consumption(...)` | Consumption of living organisms or nonliving organic matter. |
+| `Mortality(...)`   | Loss of living plankton biomass.                             |
+
+### Factors — what influences processes
+
+| Constructor             | Description                                  |
+|:----------------------- |:-------------------------------------------- |
+| `NutrientResponse(...)` | How nutrient availability affects a process. |
+| `Light(...)`            | How light availability affects a process.    |
+
+**`Parameter(...)`** defines numerical values controlling model behaviour,
+such as growth rates, nutrient affinities, and efficiencies.
+
+**`ModelDefinition(...)`** brings components, processes, and parameters together
+into a scientific model definition.
+
+The [scientific model concepts](scientific_model_concepts.md) explain these
+building blocks in more detail.
+
+## A small model: nutrients and phytoplankton
+
+In this example, one phytoplankton size class (`P_1`) grows by taking up nitrogen
+from a nutrient pool (`N`). Its growth rate increases with nutrient availability
+according to a Monod response.
+
+```@example defining_models_first
+using Agate.Components: Plankton, Pool
+using Agate.Processes: Growth, ModelDefinition, Monod, NutrientResponse
+using Agate.Parameters: Parameter
+using Agate.Construction: construct
+using Agate.Introspection: tracer_names
+using Oceananigans.Units: day
+
+components = (
+    N=Pool(:nitrogen),
+    P=Plankton(;
+        states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
+    ),
+)
+
+processes = (
+    growth=Growth(;
+        plankton=:P,
+        reference_resource=:N,
+        bindings=(maximum_rate=:growth_rate,),
+        factors=(
+            nutrients=NutrientResponse(
+                Monod(); resource=:N, bindings=(half_saturation=:half_saturation,)
+            ),
+        ),
+    ),
+)
+
+parameters = (growth_rate=Parameter(0.5 / day), half_saturation=Parameter(0.2))
+
+model = construct(ModelDefinition(; components, processes, parameters))
+tracer_names(model)
+```
+
+The three named blocks have different jobs:
+
+  - `components` defines `N` as a nutrient pool and `P` as living plankton.
+  - `processes` defines nitrogen transfer from `N` into `P`, with a nutrient
+    response that modifies the growth rate.
+  - `parameters` supplies the numerical values. The `bindings` entries connect
+    the growth process's `maximum_rate` and the Monod response's `half_saturation`
+    to those named parameters.
+
+`construct` produces the compiled model. To run a simulation, follow
+[Onyx in a SciML box model](@ref sciml_box_model_example).
+
+## Adding biological interactions
+
+A plankton component does not have a fixed ecological role: the processes it
+participates in determine its behaviour. For example, a mixotroph can grow from
+nutrients and consume other plankton. The [mixotrophy example](@ref mixotrophy)
+shows both processes in one model definition.
+
+The [bacterioplankton example](@ref detritus_bacteria) adds consumption of
+nonliving organic matter, grazing of bacteria by zooplankton, and a temperature
+factor. These examples include their complete definitions and can be run as
+standalone Julia scripts.
+
+## Choosing scientific formulations
+
+A *formulation* specifies how a process or factor responds to its inputs. In the
+first example, `Monod()` makes growth saturate with nutrient concentration.
+For a model with separate nitrate (`NO3`) and ammonium (`NH4`) pools, a model
+author could instead describe ammonium inhibition of nitrate limitation:
+
+```julia
+using Agate.Processes: NutrientResponse, Parker1993
+
+nitrate_response = NutrientResponse(
+    Parker1993();
+    resource=:NO3,
+    inhibitor=:NH4,
+    bindings=(
+        half_saturation=:nitrate_half_saturation,
+        inhibitor_half_saturation=:ammonium_inhibition_scale,
+    ),
+)
+```
+
+This example defines a **factor** to use inside a growth process; it does not
+by itself transfer nutrients. The model must also define the named pools and
+parameters. See the [formulation reference](api.md) for the available choices.
+
+## States, products, and model families
+
+The [scientific model concepts](scientific_model_concepts.md) explain how Agate
+tracks conserved elements, multiple plankton states, PFTs, and the destinations
+of material released by a process.
+
+When sharing a model as a Julia package, a model author can define an
+`AbstractModelFamily` with reusable default components, processes, and
+parameters. Optional family hooks provide default PFTs, settings, and named
+formulation choices. These are documented in the
+[model-family API](api.md); the [Onyx.jl](@ref Onyx) and
+[FrankenLOBSTER.jl](@ref FrankenLOBSTER) packages illustrate the resulting
+constructor-based experience for model users.

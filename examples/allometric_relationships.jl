@@ -17,6 +17,7 @@
 
 # ## Loading dependencies
 
+using Agate
 using Onyx
 using Agate.Introspection: pfts
 using Agate.Library.Allometry: AllometricParam, PowerLaw
@@ -26,6 +27,14 @@ using Oceananigans
 using Oceananigans.Fields: ConstantField
 using Oceananigans.Units
 using CairoMakie
+
+# ## Loading documentation helper functions
+
+# The [documentation plotting helpers](@ref plotting_helpers) load and plot
+# saved tracer time series.
+
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 
 # ## Choose the plankton sizes
 
@@ -160,22 +169,10 @@ nothing #hide
 
 # #### Load the results
 
-# Next, load the saved phytoplankton biomass through time for each simulation.
+# Read the phytoplankton biomass from each simulation.
 
-function load_growth_experiment(filename, phytoplankton_tracers)
-    series = (;
-        (
-            tracer => FieldTimeSeries(filename, string(tracer))[1, 1, 1, :] for
-            tracer in phytoplankton_tracers
-        )...
-    )
-    times = FieldTimeSeries(filename, string(first(phytoplankton_tracers))).times
-    return times, series
-end
-
-times, default_series = load_growth_experiment(default_filename, phytoplankton_tracers)
-_, shallower_series = load_growth_experiment(shallower_filename, phytoplankton_tracers)
-
+times, default_series = load_box_timeseries(default_filename, phytoplankton_tracers)
+_, shallower_series = load_box_timeseries(shallower_filename, phytoplankton_tracers)
 nothing #hide
 
 # #### Plot the comparison
@@ -183,61 +180,20 @@ nothing #hide
 # Finally, plot each phytoplankton SizeClass so the effect of the changed allometric
 # slope can be compared through time.
 
-function plot_growth_comparison(
-    times,
-    reference_series,
-    treatment_series,
-    phytoplankton_tracers,
-    phytoplankton_diameters;
-    reference_label,
-    treatment_label,
-    title,
-)
-    fig = Figure(; size=(850, 760), fontsize=13)
-    Label(fig[0, 1:2], title; fontsize=20)
-
-    for (idx, (tracer, diameter)) in
-        enumerate(zip(phytoplankton_tracers, phytoplankton_diameters))
-        row = 1 + div(idx - 1, 2)
-        col = 1 + mod(idx - 1, 2)
-        ax = Axis(
-            fig[row, col];
-            xlabel="Time (days)",
-            ylabel="Biomass (mmol N / m³)",
-            title="$(tracer), $(diameter) μm",
-        )
-
-        lines!(
-            ax,
-            times / day,
-            getproperty(reference_series, tracer);
-            label=reference_label,
-            linewidth=2,
-        )
-        lines!(
-            ax,
-            times / day,
-            getproperty(treatment_series, tracer);
-            label=treatment_label,
-            linewidth=2,
-            linestyle=:dash,
-        )
-
-        idx == 1 && axislegend(ax; position=:lt)
-    end
-
-    return fig
-end
-
-slope_box_fig = plot_growth_comparison(
-    times,
-    default_series,
-    shallower_series,
-    phytoplankton_tracers,
-    phytoplankton_diameters;
-    reference_label="default",
-    treatment_label="shallower exponent",
+slope_box_fig = plot_tracer_timeseries(
+    times / day,
+    ["default" => default_series, "shallower exponent" => shallower_series];
+    tracers=phytoplankton_tracers,
+    titles=[
+        "$(name), $(diameter) μm" for
+        (name, diameter) in zip(phytoplankton_tracers, phytoplankton_diameters)
+    ],
+    ylabel="Biomass (mmol N / m³)",
     title="Box-model response to the PowerLaw slope",
+    linestyles=(:solid, :dash),
+    legend_position=:lt,
+    size=(850, 760),
+    fontsize=13,
 )
 
 slope_box_fig
@@ -285,6 +241,7 @@ function ward_maximum_growth(coeffs, diameter)
 
     return mu_infinity * rho_max / (mu_infinity * q_min + rho_max)
 end
+nothing #hide
 
 # Pair the Ward relationship with the coefficients from the paper.
 
@@ -352,21 +309,26 @@ nothing #hide
 
 # #### Load the results
 
-_, ward_series = load_growth_experiment(ward_filename, phytoplankton_tracers)
+_, ward_series = load_box_timeseries(ward_filename, phytoplankton_tracers)
 
 nothing #hide
 
 # #### Plot the comparison
 
-ward_box_fig = plot_growth_comparison(
-    times,
-    default_series,
-    ward_series,
-    phytoplankton_tracers,
-    phytoplankton_diameters;
-    reference_label="Agate default",
-    treatment_label="Ward et al. (2017)",
+ward_box_fig = plot_tracer_timeseries(
+    times / day,
+    ["Agate default" => default_series, "Ward et al. (2017)" => ward_series];
+    tracers=phytoplankton_tracers,
+    titles=[
+        "$(name), $(diameter) μm" for
+        (name, diameter) in zip(phytoplankton_tracers, phytoplankton_diameters)
+    ],
+    ylabel="Biomass (mmol N / m³)",
     title="Box-model response to the custom growth relationship",
+    linestyles=(:solid, :dash),
+    legend_position=:lt,
+    size=(850, 760),
+    fontsize=13,
 )
 
 ward_box_fig

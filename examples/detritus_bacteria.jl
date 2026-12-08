@@ -1,8 +1,9 @@
 # # [Model with bacterioplankton](@id detritus_bacteria)
 #
-# Material pools and living prey are separate concepts. Here a POM pool is
-# consumed by heterotrophic bacterioplankton `B`, while zooplankton `Z`
-# graze the living bacterial plankton. A Q10 factor modifies POM consumption.
+# Bacteria can consume nonliving organic matter and also be eaten by other
+# plankton. Here bacteria `B` consume particulate organic matter (`POM`), and
+# zooplankton `Z` graze on the bacteria. A temperature factor modifies how
+# quickly the bacteria consume POM.
 
 using Agate.Components: Plankton, Pool
 using Agate.Parameters:
@@ -27,8 +28,8 @@ nothing #hide
 
 # ## Components
 #
-# `POM` is one material inventory. `B` and `Z` are ordinary living plankton;
-# their ecological roles are supplied by the processes below.
+# `POM` and `N` are material pools. `B` and `Z` are living plankton with
+# one size class each; the processes specify who consumes whom.
 
 components = (
     N=Pool(:nitrogen),
@@ -40,6 +41,13 @@ components = (
         states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
     ),
 )
+nothing #hide
+
+# ## Processes
+#
+# `consume_POM` transfers material from POM to bacteria, with a `Q10`
+# temperature response. `graze_bacteria` transfers material from bacteria to
+# zooplankton. Unassimilated material returns to `N` in both cases.
 
 processes = (
     consume_POM=Consumption(
@@ -75,13 +83,13 @@ processes = (
         unassimilated_products=:N,
     ),
 )
+nothing #hide
 
 # ## Parameters
 #
-# Each NamedTuple key is the stable model parameter name. Slot-bound parameters derive
-# their storage from the process roles and realized entities, so process parameters
-# need no axis declarations. The four interaction traits are dependency-only setup
-# parameters, so they retain an explicit `:plankton` axis for the derived matrices.
+# Process `bindings` connect biological rates and preferences to these named
+# parameters. The grazing interaction matrices are derived from the size-related
+# parameters when the model is constructed.
 
 parameters = (
     maximum_consumption_rate=Parameter(0.8 / day),
@@ -106,6 +114,7 @@ parameters = (
         DerivedDefault(BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,))
     ),
 )
+nothing #hide
 
 # ## Construct and inspect
 
