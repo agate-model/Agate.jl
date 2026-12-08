@@ -29,18 +29,20 @@ using CairoMakie
 # Save Literate figures as separate PNGs rather than embedding them in HTML.
 CairoMakie.enable_only_mime!("png")
 
+# Publish the root contributor guide as a documentation page.
+contributor_guide = read(joinpath(@__DIR__, "..", "CONTRIBUTING.md"), String)
+write(
+    joinpath(@__DIR__, "src", "contributing.md"),
+    replace(contributor_guide, "](docs/src/" => "]("),
+)
+
 # Examples
 
 const EXAMPLES_DIR = joinpath(@__DIR__, "..", "examples")
 const OUTPUT_DIR = joinpath(@__DIR__, "src/generated")
 
-const BUILD_COLUMN_EXAMPLE = lowercase(
-    get(
-        ENV,
-        "AGATE_DOCS_BUILD_COLUMN",
-        get(ENV, "CI", "false") == "true" ? "false" : "true",
-    ),
-) in ("1", "true", "yes")
+const BUILD_COLUMN_EXAMPLE =
+    lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
 
 configuration_examples = [
     "Size structure" => "size_structure",

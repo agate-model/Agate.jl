@@ -6,6 +6,8 @@ docs/build/
 docs/build-*/
 docs/Manifest.toml
 docs/src/generated
+# Generated from the root CONTRIBUTING.md during the docs build.
+docs/src/contributing.md
 
 # Model output
 *.jld
