@@ -18,6 +18,7 @@ M(R) = \\frac{R}{K + R}.
 `R` is the resource concentration and `K` is its half-saturation concentration.
 The indeterminate `R == K == 0` case returns zero.
 
+The saturation response follows [Monod (1949)](@cite Monod1949).
 """
 @inline function monod_limitation(R, K)
     K == zero(K) && R == zero(R) && return zero(R)
@@ -37,6 +38,8 @@ M(R, I) = \\frac{R}{K_R + R}\\exp(-\\psi I).
 `K_R` is the resource half-saturation concentration, and ``\\psi`` is the
 inhibition coefficient.
 
+The resource-saturation term follows [Monod (1949)](@cite Monod1949); exponential
+inhibition is an additional multiplicative response.
 """
 @inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
@@ -53,6 +56,7 @@ M(R, I) = \\frac{R}{K_R + R}\\frac{K_I}{K_I + I}.
 `R` and `I` are resource and inhibitor concentrations, and `K_R` and `K_I`
 are their respective half-saturation concentrations.
 
+The inhibited uptake response follows [Parker (1993)](@cite Parker1993).
 """
 @inline function parker1993_limitation(
     resource, inhibitor, half_saturation, inhibitor_half_saturation
@@ -72,6 +76,9 @@ L(f_1, \\ldots, f_n) = \\min(f_1, \\ldots, f_n).
 ```
 
 NaN propagation is preserved.
+
+For the historical attribution of Liebig's law of the minimum, see
+[van der Ploeg et al. (1999)](@cite VanDerPloeg1999).
 """
 @inline function liebig_minimum(a, b)
     minimum_value = ifelse(a < b, a, b)
@@ -126,6 +133,8 @@ successively. One is the neutral element and zero is absorbing. Finite
 sharpness smooths the minimum; combining several similar factors can produce
 a value below their hard minimum.
 
+The Frank t-norm family is described by [Frank (1979)](@cite Frank1979).
+
 !!! note "Domain"
     The inputs are normalized limitation factors in ``[0,1]``. The sharpness
     parameter must satisfy ``s>0``.
@@ -166,6 +175,8 @@ D(q) =
 ``q_{\\min}`` and ``q_{\\max}`` are the minimum and maximum quotas.
 The response is zero when the reference biomass is zero.
 
+The normalized quota-growth response is adapted from [Droop (1973)](@cite Droop1973).
+
 !!! note "Domain"
     The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}``, as validated
     during model construction.
@@ -202,6 +213,9 @@ U(q) =
 ``Q`` is `internal`, ``B`` is the reference biomass,
 ``q_{\\min}`` and ``q_{\\max}`` are the quota bounds, and ``h`` is `hill`.
 The response is zero when the reference biomass is zero.
+
+This uptake-capacity response complements the cellular-quota framework of
+[Droop (1973)](@cite Droop1973).
 
 !!! note "Domain"
     The quota bounds must satisfy ``0<q_{\\min}<q_{\\max}`` and the Hill

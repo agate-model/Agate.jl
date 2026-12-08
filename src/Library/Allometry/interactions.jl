@@ -104,6 +104,9 @@ r &= \\frac{d_{\\mathrm{pred}}}{d_{\\mathrm{prey}}}, \\\\
 ``\\sigma`` is specificity, and ``p`` is `prey.protection`.
 Zero protection leaves palatability unchanged; ``p=1`` gives zero palatability.
 
+The size-preference response is an Agate-specific simplification of the
+size-dependent grazing formulation used in Darwin3.
+
 !!! note "Domain"
     Protection ``p`` is a fraction in ``[0,1]``, the preferred size ratio
     ``\\rho^*`` is positive, and specificity ``\\sigma`` is nonnegative.

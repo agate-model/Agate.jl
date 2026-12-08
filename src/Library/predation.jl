@@ -7,7 +7,7 @@ export holling_type_ii,
 """
     holling_type_ii(P, K)
 
-Return the Holling (1959) type-II saturating response:
+Return the Holling type-II saturating response [Holling (1959)](@cite Holling1959):
 
 ```math
 H(P) = \\frac{P}{K + P}.
@@ -56,6 +56,11 @@ A &= \\sum_j p_jR_j.
 ``R_i`` is `inventory`, ``Z`` is `consumer`, ``p_i`` is `palatability`,
 ``K`` is `half_saturation`, and ``g_{\\max}`` is `maximum_grazing_rate`.
 `total_palatable_biomass` supplies ``A`` across all eligible prey.
+
+The response combines Holling type-II saturation
+[Holling (1959)](@cite Holling1959) with preference-weighted prey allocation.
+For an early quantitative treatment of selective predation among multiple prey,
+see [Chesson (1978)](@cite Chesson1978).
 """
 @inline function proportional_predation_loss(
     inventory,
@@ -98,6 +103,10 @@ concentration. `total_palatable_biomass` supplies ``A`` and
 The rate is zero when ``R_i=0`` or ``W=0``. The switching exponent ``n``
 is a positive integer. Palatability ``p_i`` is a nonnegative weight, rather
 than a probability, so it need not lie in ``[0,1]``.
+
+The nonlinear allocation represents prey switching towards more abundant prey.
+Early treatments include [Murdoch (1969)](@cite Murdoch1969) and the
+mathematical predator-prey model of [Tansky (1978)](@cite Tansky1978).
 """
 @inline function switching_predation_loss(
     inventory,

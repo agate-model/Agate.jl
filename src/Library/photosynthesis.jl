@@ -17,6 +17,9 @@ L_{\\mathrm{S}}(I) =
 ``\\mu_{\\max}`` is `maximum_rate`, the growth-process rate scale.
 
 The response is zero when ``\\alpha=0`` or ``\\mu_{\\max}=0``.
+
+This modified rectangular-hyperbola response follows
+[Smith (1936)](@cite Smith1936) and [Smith (1937)](@cite Smith1937).
 """
 @inline function smith_light_limitation(PAR, alpha, maximum_rate)
     if alpha == zero(alpha) || maximum_rate == zero(maximum_rate)
@@ -36,9 +39,8 @@ L_I(I) = 1 - \\exp\\left(-\\frac{I}{K_I}\\right)
 ```
 
 `PAR` is photosynthetically active radiation and `light_scale` is the positive
-irradiance scale ``K_I``. A documented ocean-biogeochemical use of this response is
-Lévy, Klein & Tréguier (2001), Eq. (A7), *Journal of Marine Research* 59, 535-565,
-doi:10.1357/002224001762842181.
+irradiance scale ``K_I``. This response is used in Eq. (A7) of
+[Lévy, Klein & Tréguier (2001)](@cite Levy2001).
 
 """
 @inline exponential_light_limitation(PAR, light_scale) =
@@ -60,6 +62,9 @@ initial slope), ``\\theta^{\\mathrm{C}}`` is `chlorophyll_to_carbon_ratio`, and
 `maximum_rate` gives the light-dependent growth scale.
 
 The response is zero when ``\\mu_{\\max}=0``.
+
+The light response follows the phytoplankton growth and acclimation model of
+[Geider et al. (1997)](@cite Geider1997).
 """
 @inline function geider_light_response(
     PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio
