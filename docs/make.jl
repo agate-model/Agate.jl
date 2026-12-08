@@ -26,6 +26,9 @@ using Oceananigans
 using Oceananigans.Units
 using CairoMakie
 
+# Save Literate figures as separate PNGs rather than embedding them in HTML.
+CairoMakie.enable_only_mime!("png")
+
 # Examples
 
 const EXAMPLES_DIR = joinpath(@__DIR__, "..", "examples")
