@@ -39,6 +39,13 @@ state. See [`Plankton`](api.md) for the declaration and conservation rules.
 
 ### PFTs and size classes
 
+Trait-based modelling represents ecological differences through properties such
+as resource use, temperature response, and cell size
+[LitchmanKlausmeier2008, FollowsDutkiewicz2011](@cite). Size-dependent growth
+and grazing can shape plankton food webs [Ward2012](@cite), while models with
+many plankton types can explore diversity across size, biogeochemical function,
+and thermal tolerance [Dutkiewicz2020](@cite).
+
 A plankton component can contain named plankton functional types (PFTs), each
 with one or more size classes. **A PFT is a scientific identity; a size class
 specifies its diameter.** Diameters are positive equivalent spherical diameters

@@ -3,6 +3,12 @@
 Agate.jl is a Julia package for modelling aquatic ecosystems, such as how
 plankton grow, consume nutrients, and interact with one another.
 
+Agate supports **trait-based, size-structured models**: properties such as
+plankton cell size can influence growth and feeding [LitchmanKlausmeier2008](@cite).
+Models can represent one or many plankton types, each with a configurable number
+of size classes, enabling studies of communities with different physiological
+and ecological traits [FollowsDutkiewicz2011, Dutkiewicz2020](@cite).
+
 You can start with an existing model and adjust it to explore different
 scientific questions, or build your own model using reusable building blocks.
 Agate models can be run on their own or as part of larger ocean simulations.
