@@ -9,7 +9,8 @@ different ecosystems.
 ## Get started
 
 FrankenLOBSTER defines the living plankton community. Pass that component to
-`LOBSTER` to connect it to OceanBioME's nutrient and detritus model:
+`LOBSTER` to connect it to OceanBioME's nutrient and detritus model. The
+following constructs the ecosystem for a single well-mixed water parcel:
 
 ```@example frankenlobster_model
 using Agate, FrankenLOBSTER, OceanBioME, Oceananigans
@@ -17,7 +18,7 @@ using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
 using Oceananigans.Fields: ConstantField
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
-grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40));
+grid = BoxModelGrid();
 plankton = FrankenLOBSTER.construct(; grid);
 light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0));
 bgc = LOBSTER(grid; plankton, light_attenuation);
@@ -26,7 +27,7 @@ required_biogeochemical_tracers(plankton)
 ```
 
 The returned tracers are the living phytoplankton, zooplankton and bacteria.
-The [complete simulation example](@ref frankenlobster_example) shows how to
+The [one-year box-model example](@ref frankenlobster_example) shows how to
 initialize and run the coupled model.
 
 ## Change the model
@@ -103,17 +104,17 @@ conversion settings.
 
 ## Temperature and light
 
-Temperature (`T`) is read from the Oceananigans model's tracer fields.
+Temperature (`T`) is supplied as a tracer in the coupled model.
 Photosynthetically active radiation (`PAR`) comes from the chosen
 light-attenuation model. For example, with `bgc` from above:
 
 ```julia
-model = NonhydrostaticModel(grid; biogeochemistry=bgc)
+model = BoxModel(; grid, biogeochemistry=bgc)
 set!(model; NO₃=7.0, NH₄=0.1, DOM=0.1, P_1=0.01, H_1=0.01, T=20.0)
 ```
 
-The [complete simulation example](@ref frankenlobster_example) initializes all
-default tracers and runs a simulation.
+The [one-year box-model example](@ref frankenlobster_example) initializes the
+plankton, nutrient and detritus tracers and runs a simulation.
 
 ### When does simulation time matter?
 
@@ -144,9 +145,9 @@ seasonal_factor(t) = 1 + 0.2sin(2π * t / (365day))
 (seasonal_factor(0.0), seasonal_factor(365day / 4))
 ```
 
-This is an illustrative function, rather than an existing FrankenLOBSTER
-formulation. Such rates would require the current simulation time in the
-nutrient and waste-flux evaluations too.
+A biological formulation with this explicit dependence on `t` would also
+require the current simulation time when evaluating nutrient uptake and waste
+production.
 
 ## Save a configuration
 

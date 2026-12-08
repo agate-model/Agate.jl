@@ -1,8 +1,8 @@
 # # [FrankenLOBSTER with OceanBioME](@id frankenlobster_example)
 
-# FrankenLOBSTER is a richer P/Z/H model built with Agate. Agate represents the living
-# phytoplankton, zooplankton, and heterotrophic-bacterioplankton ecology; OceanBioME's
-# `LOBSTER` supplies the surrounding nutrient and detritus model.
+# FrankenLOBSTER combines plankton processes modelled by Agate with nutrient and
+# detritus cycling from OceanBioME's [`LOBSTER`](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/LOBSTER/).
+# A box model follows the ecosystem in one well-mixed water parcel.
 
 using Agate
 using FrankenLOBSTER
@@ -11,31 +11,26 @@ using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
 using Oceananigans
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Fields: ConstantField
-using Oceananigans.Units: minutes, hours
+using Oceananigans.Units: day, hours
 
-# ## Construct and compose the ecosystem
+# ## Construct the coupled ecosystem
 
-# The public constructor returns an OceanBioME-compatible plankton component backed by a
-# compiled Agate runtime. Model-family parameters are overridden through `parameters`, while
-# model-level conversion/diagnostic properties use `settings`.
-
-grid = RectilinearGrid(CPU(); size=(1, 1, 4), extent=(1, 1, 40))
+# Agate provides the living plankton, while LOBSTER supplies nutrients and detritus.
+grid = BoxModelGrid()
 plankton = FrankenLOBSTER.construct(; grid)
 nothing #hide
 
-# Constant PAR keeps this short example focused on biological composition rather than physical
-# forcing.
+# Photosynthetically active radiation (PAR) is held at 100 W m⁻².
 light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0))
 bgc = LOBSTER(grid; plankton, light_attenuation)
 nothing #hide
 
-# The coupled tracer set combines Agate's living community with OceanBioME-owned nutrient,
-# detritus, and temperature state.
 required_biogeochemical_tracers(bgc.underlying_biogeochemistry)
 
-# ## Run a short water-column experiment
+# ## Run the box model for one year
 
-model = NonhydrostaticModel(grid; biogeochemistry=bgc)
+model = BoxModel(; grid, biogeochemistry=bgc)
+nothing #hide
 set!(
     model;
     NO₃=7.0,
@@ -51,22 +46,25 @@ set!(
     H_1=0.01,
 )
 
-simulation = Simulation(model; Δt=5minutes, stop_time=12hours)
+simulation = Simulation(model; Δt=1hours, stop_time=365day, verbose=false)
+nothing #hide
 run!(simulation)
+nothing #hide
 
-# The example is intentionally short: it demonstrates end-to-end construction and execution,
-# rather than serving as a calibrated ecological experiment.
+# ## Inspect the plankton community
+
+# Final concentrations of the five living plankton tracers (mmol N m⁻³).
 living_tracers = (:P_1, :P_2, :Z_1, :Z_2, :H_1)
 final_living = NamedTuple{living_tracers}(
-    Tuple(getproperty(model.tracers, tracer)[1, 1, 1] for tracer in living_tracers)
+    Tuple(getproperty(model.fields, tracer)[1, 1, 1] for tracer in living_tracers)
 )
 final_living
 
-# ## Capture and replay the scientific realization
+# ## Save and reconstruct the model configuration
 
-# Recipe replay uses the same `construct` function. Julia dispatch distinguishes a new authored
-# construction from a replay based on the `ModelRecipe` argument.
+# A recipe records the plankton formulation, sizes, parameters and settings.
 _, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
 replayed = FrankenLOBSTER.construct(recipe; grid)
+nothing #hide
 
 required_biogeochemical_tracers(replayed)
