@@ -22,9 +22,9 @@ DocumenterCitations = "1.5"
 ForwardDiff = "1"
 OrdinaryDiffEq = "7"
 OceanBioME = "0.21"
-Onyx = "0.1.1"
+Onyx = "0.2"
 Oceananigans = "0.114, 0.115, 0.116, 0.117, 0.118"
-julia = "1.10"
+julia = "1.11"
 ADTypes = "1"
 DifferentiationInterface = "0.7"
 DiffEqBase = "7.21.6"
@@ -33,3 +33,4 @@ SciMLBase = "3"
 SciMLSensitivity = "7.105"
 [sources]
 Agate = { path = ".." }
+Onyx = { url = "https://github.com/agate-model/Onyx.jl", rev = "ccec7c35b699bda8f0c98b8d81528d2f26dee165" }
