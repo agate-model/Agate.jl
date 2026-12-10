@@ -2,7 +2,10 @@
 module Predation
 
 export holling_type_ii,
-    linear_predation_loss, proportional_predation_loss, switching_predation_loss
+    linear_predation_loss,
+    ivlev_predation_loss,
+    proportional_predation_loss,
+    switching_predation_loss
 
 """
     holling_type_ii(P, K)
@@ -36,6 +39,40 @@ and `p` is prey palatability.
 """
 @inline linear_predation_loss(inventory, consumer, grazing_rate, palatability) =
     grazing_rate * palatability * inventory * consumer
+
+"""
+    ivlev_predation_loss(inventory, consumer, maximum_rate, ivlev_coefficient,
+                         palatability, total_palatable_biomass)
+
+Ivlev grazing distributed among eligible living prey:
+
+```math
+C_i = g_{\\max} Z\\,p_i R_i\\,
+      \\frac{1 - \\exp(-\\lambda A)}{A},
+\\qquad A = \\sum_j p_j R_j.
+```
+
+The ratio has the continuous limit ``\\lambda`` at ``A=0``. `expm1`
+preserves precision at low prey abundance. For a single prey with unit
+palatability, the formula reduces to ``g_{\\max} Z (1 - e^{-\\lambda P})``.
+"""
+@inline _ivlev_saturation_ratio(total, coefficient) =
+    iszero(total) ? coefficient : -expm1(-coefficient * total) / total
+
+@inline function ivlev_predation_loss(
+    inventory,
+    consumer,
+    maximum_rate,
+    ivlev_coefficient,
+    palatability,
+    total_palatable_biomass,
+)
+    return maximum_rate *
+           consumer *
+           palatability *
+           inventory *
+           _ivlev_saturation_ratio(total_palatable_biomass, ivlev_coefficient)
+end
 
 """
     proportional_predation_loss(

@@ -5,7 +5,7 @@
 # part of the [SciML ecosystem](https://sciml.ai/).
 # Here we run the default Onyx ecosystem in a well-mixed box.
 
-using Onyx
+using Agate: Onyx
 using Agate.Runtime: ode_problem
 using Agate.Introspection: tracer_names, tracer_indices
 using OrdinaryDiffEq: Tsit5, solve

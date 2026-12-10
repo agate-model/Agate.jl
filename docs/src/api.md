@@ -89,6 +89,7 @@ Agate.Processes.Liebig
 Agate.Processes.FrankTNorm
 Agate.Processes.Q10
 Agate.Processes.PreferentialGrazing
+Agate.Processes.IvlevGrazing
 Agate.Processes.LinearGrazing
 Agate.Processes.LinearMortality
 Agate.Processes.LinearRemineralization
@@ -240,7 +241,7 @@ Agate.Introspection.realized_rates
 
 ```julia
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Introspection
 
 bgc = Onyx.construct()

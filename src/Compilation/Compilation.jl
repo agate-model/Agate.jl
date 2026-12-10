@@ -31,6 +31,7 @@ using ..Processes:
     CanonicalProcess,
     process_id,
     PreferentialGrazing,
+    IvlevGrazing,
     LinearGrazing,
     Products,
     CanonicalModelDefinition,

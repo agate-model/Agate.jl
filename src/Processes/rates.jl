@@ -69,6 +69,24 @@ end
 @inline process_rate(::LinearGrazing, inventory, consumer, rate, palatability) =
     linear_predation_loss(inventory, consumer, rate, palatability)
 
+"""Evaluate one Ivlev-grazing loss through the shared living-prey routing contract."""
+@inline process_rate(
+    ::IvlevGrazing,
+    inventory,
+    consumer,
+    maximum_rate,
+    ivlev_coefficient,
+    palatability,
+    total_palatable_biomass,
+) = ivlev_predation_loss(
+    inventory,
+    consumer,
+    maximum_rate,
+    ivlev_coefficient,
+    palatability,
+    total_palatable_biomass,
+)
+
 """Evaluate one substrate uptake rate from a shared heterotrophic consumer capacity."""
 @inline function process_rate(
     ::HeterotrophicConsumption,

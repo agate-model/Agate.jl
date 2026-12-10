@@ -1,13 +1,13 @@
-# [Onyx.jl](@id Onyx)
+# [Onyx](@id Onyx)
 
-[Onyx.jl](https://github.com/agate-model/Onyx.jl) is a ready-to-use model of
-plankton, nutrients and detritus built with Agate.jl. You can run it as a simple
-box model or include it in an ocean simulation.
+Onyx is Agate's built-in, size-structured reference ecosystem model of
+plankton, nutrients and detritus. Use it directly in an ODE, an OceanBioME box
+model or an Oceananigans simulation.
 
 ## Get started
 
 ```julia
-using Onyx
+using Agate: Onyx
 bgc = Onyx.construct()
 ```
 

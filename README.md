@@ -33,6 +33,12 @@ Then load Agate with:
 using Agate
 ```
 
+Agate includes the size-structured Onyx reference ecosystem model:
+
+```julia
+bgc = Agate.Onyx.construct()
+```
+
 ## Examples
 
 The documentation includes examples covering:
@@ -58,7 +64,7 @@ Useful starting points include:
   - [Quick start](https://agate-model.github.io/Agate.jl/dev/quick_start/)
   - [Configuring existing models](https://agate-model.github.io/Agate.jl/dev/configuring_models/)
   - [Defining models](https://agate-model.github.io/Agate.jl/dev/defining_models/)
-  - [Onyx.jl](https://agate-model.github.io/Agate.jl/dev/onyx/)
+  - [Onyx](https://agate-model.github.io/Agate.jl/dev/onyx/)
   - [FrankenLOBSTER.jl](https://agate-model.github.io/Agate.jl/dev/frankenlobster/)
   - [Defining a model with mixotrophy](https://agate-model.github.io/Agate.jl/dev/generated/mixotrophy/)
   - [API reference](https://agate-model.github.io/Agate.jl/dev/api/)

@@ -1,0 +1,121 @@
+using Agate: Onyx
+using Agate.Introspection: interaction_matrix, plankton_diameters
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Construction: export_recipe, import_recipe
+using ForwardDiff
+using OceanBioME: BoxModelGrid
+using Oceananigans.Biogeochemistry:
+    required_biogeochemical_tracers,
+    required_biogeochemical_auxiliary_fields,
+    biogeochemical_drift_velocity
+using Oceananigans.Fields: ZeroField
+using Oceananigans.Units: day
+
+@testset "Bundled Onyx model" begin
+    family = Onyx.OnyxFamily()
+    @test family isa Agate.ModelFamilies.AbstractModelFamily
+    @test Agate.Construction.family_id(family) == :Onyx
+
+    bgc = Onyx.construct(; grid=dummy_grid(Float32))
+    @test required_biogeochemical_tracers(bgc) == (:N, :D, :P_1, :P_2, :Z_1, :Z_2)
+    @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR,)
+    @test plankton_diameters(bgc) == Float32[2, 10, 20, 100]
+    args = (0, 0, 0, 0, 7.0f0, 1.0f0, 0.01f0, 0.01f0, 0.05f0, 0.05f0, 100.0f0)
+    @test isfinite(bgc(Val(:P_1), args...))
+    @test iszero(bgc(Val(:T), args...))
+
+    reordered = Onyx.construct(;
+        grid=dummy_grid(Float32),
+        size_structure=(phytoplankton=(P=[10.0, 2.0],), zooplankton=(Z=[100.0, 20.0],)),
+    )
+    @test reordered.parameters == bgc.parameters
+
+    phyto_only = Onyx.construct(; size_structure=(zooplankton=0,))
+    @test required_biogeochemical_tracers(phyto_only) == (:N, :D, :P_1, :P_2)
+
+    named = Onyx.construct(;
+        grid=dummy_grid(Float32),
+        size_structure=(
+            phytoplankton=(diat=[2.0, 5.0], dino=[8.0]),
+            zooplankton=(microzoo=[30.0, 60.0],),
+        ),
+    )
+    @test required_biogeochemical_tracers(named) ==
+        (:N, :D, :diat_1, :diat_2, :dino_1, :microzoo_1, :microzoo_2)
+    @test size(named.parameters.palatability_matrix) == (2, 3)
+    @test named.parameters.assimilation_matrix == fill(0.32f0, 2, 3)
+
+    specific = Onyx.construct(; parameters=(specificity=(Z_1=2.0,),))
+    @test specific.parameters.palatability_matrix !=
+        Onyx.construct().parameters.palatability_matrix
+    interaction = interaction_matrix(bgc, :palatability_matrix)
+    shape = size(interaction.matrix)
+    explicit = fill(Float32(0.5), shape)
+    overridden = Onyx.construct(;
+        grid=dummy_grid(Float32), parameters=(palatability_matrix=explicit,)
+    )
+    @test overridden.parameters.palatability_matrix == explicit
+    @test_throws ArgumentError Onyx.construct(;
+        grid=dummy_grid(Float32), parameters=(palatability_matrix=zeros(4, 4),)
+    )
+
+    allometry = AllometricParam(PowerLaw(); prefactor=2 / day, exponent=-0.15)
+    resolved = Onyx.construct(; parameters=(maximum_growth_rate=allometry,))
+    @test resolved.parameters.maximum_growth_rate ≈
+        Onyx.construct().parameters.maximum_growth_rate
+
+    sinking = Onyx.construct(; sinking_tracers=(P_1=0.1 / day, D=2 / day))
+    @test biogeochemical_drift_velocity(sinking, Val(:P_1)).w.data[1, 1, 1] == -0.1 / day
+    @test biogeochemical_drift_velocity(sinking, Val(:Z_1)).w == ZeroField()
+    @test_throws ArgumentError Onyx.construct(; sinking_tracers=(D=-1.0,))
+
+    overrides = (detritus_remineralization=1e-5,)
+    constructed, recipe = Onyx.construct_plus_recipe(;
+        grid=BoxModelGrid(Float32),
+        size_structure=(phytoplankton=(P=[2.0, 8.0],),),
+        parameters=overrides,
+    )
+    @test recipe.family == :Onyx
+    @test recipe.formulation == :default
+    mktemp() do path, io
+        close(io)
+        export_recipe(path, recipe)
+        imported = import_recipe(path)
+        @test imported == recipe
+        replayed = Onyx.construct(imported; grid=BoxModelGrid(Float32))
+        @test required_biogeochemical_tracers(replayed) ==
+            required_biogeochemical_tracers(constructed)
+        @test replayed.parameters == constructed.parameters
+    end
+end
+
+@testset "Bundled Onyx ForwardDiff" begin
+    mu0 = 0.7 / day
+    function tendency(mu)
+        T = typeof(mu)
+        bgc = Onyx.construct(;
+            scalar_type=T, parameters=(maximum_growth_rate=[mu, T(0.7 / day)],)
+        )
+        return bgc(
+            Val(:P_1), 0, 0, 0, 0, T(7), T(1), T(0.01), T(0.01), T(0.05), T(0.05), T(100)
+        )
+    end
+    derivative = ForwardDiff.derivative(tendency, mu0)
+    delta = mu0 * 1e-6
+    finite_difference = (tendency(mu0 + delta) - tendency(mu0 - delta)) / (2delta)
+    @test isfinite(derivative)
+    @test isapprox(derivative, finite_difference; rtol=1e-4, atol=1e-10)
+end
+
+@testset "Bundled Onyx scientific rates" begin
+    bgc = Onyx.construct()
+    state = (0, 0, 0, 0, 7.0, 0.2, 0.01, 0.1, 0.01, 0.02, 100.0)
+    tendencies = values(model_tendencies(bgc, state))
+    @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
+
+    # With plankton absent, detritus remineralization is the only active process.
+    detritus_only = (0, 0, 0, 0, 7.0, 0.2, 0.0, 0.0, 0.0, 0.0, 100.0)
+    expected = bgc.parameters.detritus_remineralization * 0.2
+    @test bgc(Val(:N), detritus_only...) ≈ expected
+    @test bgc(Val(:D), detritus_only...) ≈ -expected
+end

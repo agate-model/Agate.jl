@@ -9,7 +9,7 @@ specific_rate_roles(::Any) = ()
 specific_rate_roles(::Union{FactorizedGrowth,QuotaRegulatedMonod}) = (:plankton,)
 specific_rate_roles(::Union{LinearMortality,QuadraticMortality}) = (:inventory,)
 function specific_rate_roles(
-    ::Union{LinearGrazing,PreferentialGrazing,HeterotrophicConsumption}
+    ::Union{LinearGrazing,PreferentialGrazing,IvlevGrazing,HeterotrophicConsumption}
 )
     return (:inventory, :consumer)
 end
@@ -47,12 +47,28 @@ function process_specific_rate end
     args...,
 ) = process_rate(f, one(inventory), consumer, args...)
 @inline process_specific_rate(
-    f::Union{LinearGrazing,PreferentialGrazing,HeterotrophicConsumption},
+    f::Union{LinearGrazing,PreferentialGrazing,IvlevGrazing,HeterotrophicConsumption},
     ::Val{:consumer},
     inventory,
     consumer,
     args...,
 ) = process_rate(f, inventory, one(consumer), args...)
+
+@inline function process_specific_rate(
+    f::IvlevGrazing,
+    ::Val{:inventory},
+    inventory,
+    consumer,
+    maximum_rate,
+    ivlev_coefficient,
+    palatability,
+    total_palatable_biomass,
+)
+    return maximum_rate *
+           consumer *
+           palatability *
+           _ivlev_saturation_ratio(total_palatable_biomass, ivlev_coefficient)
+end
 
 @inline function process_specific_rate(
     f::PreferentialGrazing,
