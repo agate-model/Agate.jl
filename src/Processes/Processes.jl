@@ -56,7 +56,7 @@ export ParameterSlot
 export process_id, formulation, factors
 export authored_parameter_bindings
 export participants
-export parameter_slots
+export parameter_slots, parameter_ordered_slots
 
 include("factor_vocabulary.jl")
 include("process_declarations.jl")

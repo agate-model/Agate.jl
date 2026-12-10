@@ -1,6 +1,6 @@
 function _mortality_rate(
     named::CanonicalProcess,
-    rate_ref::Int,
+    slot_refs::NamedTuple,
     context::CompileContext,
     participant,
     tracer::Symbol,
@@ -9,7 +9,7 @@ function _mortality_rate(
     operands = (
         input_operand(context.layout, tracer),
         input_operand(context.layout, participant.tracer),
-        parameter_operand(rate_ref, context, axis_positions),
+        (parameter_operand(ref, context, axis_positions) for ref in values(slot_refs))...,
     )
     rate_factors = _factor_ops(context, named, axis_positions)
     return RateOp(formulation(named), operands; factors=rate_factors)
@@ -28,7 +28,7 @@ function process_rates(
         for participant in _realize_participants((reference,), layout)
             for state_ref in state_refs
                 tracer = state_tracer(layout, state_ref, participant.component_index)
-                rate = _mortality_rate(named, slots.rate, context, participant, tracer)
+                rate = _mortality_rate(named, slots, context, participant, tracer)
                 participants = (; plankton=participant.tracer, inventory=tracer)
                 routes = Pair[tracer => Weight{-1}()]
                 if !isnothing(named.semantic_facts.product_targets)

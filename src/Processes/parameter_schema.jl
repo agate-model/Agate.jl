@@ -42,6 +42,15 @@ end
 
 """Return semantic parameter slots declared by a slot-owning scientific node."""
 parameter_slots(::AbstractFormulation) = ()
+
+"""Ordered parameter-slot pairs required by a scientific formulation, lower => upper.
+
+The two slots must resolve to the same realized one-dimensional participant axis.
+"""
+parameter_ordered_slots(::AbstractFormulation) = ()
+function parameter_ordered_slots(::Union{NormalizedDroop,QuotaRegulatedMonod})
+    return (:minimum_quota => :maximum_quota,)
+end
 function parameter_slots(::FactorizedGrowth)
     return (ParameterSlot(:maximum_rate, (:plankton,); domain=:nonnegative),)
 end

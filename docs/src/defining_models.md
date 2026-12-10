@@ -55,27 +55,27 @@ using Agate.Construction: construct
 using Agate.Introspection: tracer_names
 using Oceananigans.Units: day
 
-components = (
+components = (;
     N=Pool(:nitrogen),
     P=Plankton(;
-        states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
+        states=(; nitrogen=:nitrogen), reference_state=:nitrogen, size_structure=[1.0]
     ),
 )
 
-processes = (
+processes = (;
     growth=Growth(;
         plankton=:P,
         reference_resource=:N,
-        bindings=(maximum_rate=:growth_rate,),
-        factors=(
+        bindings=(; maximum_rate=:growth_rate),
+        factors=(;
             nutrients=NutrientResponse(
-                Monod(); resource=:N, bindings=(half_saturation=:half_saturation,)
+                Monod(); resource=:N, bindings=(; half_saturation=:half_saturation)
             ),
         ),
     ),
 )
 
-parameters = (growth_rate=Parameter(0.5 / day), half_saturation=Parameter(0.2))
+parameters = (; growth_rate=Parameter(0.5 / day), half_saturation=Parameter(0.2))
 
 model = construct(ModelDefinition(; components, processes, parameters))
 tracer_names(model)
@@ -119,7 +119,7 @@ nitrate_response = NutrientResponse(
     Parker1993();
     resource=:NO3,
     inhibitor=:NH4,
-    bindings=(
+    bindings=(;
         half_saturation=:nitrate_half_saturation,
         inhibitor_half_saturation=:ammonium_inhibition_scale,
     ),
@@ -128,7 +128,29 @@ nitrate_response = NutrientResponse(
 
 This example defines a **factor** to use inside a growth process; it does not
 by itself transfer nutrients. The model must also define the named pools and
-parameters. See the [formulation reference](api.md) for the available choices.
+parameters. See the [scientific formulation library](library.md) for the
+available responses.
+
+### Implementing custom formulations
+
+New scientific responses can be introduced without defining a new growth
+process. A formulation provides the mathematical response, while a factor
+declares its environmental inputs and parameter bindings. The existing
+`Growth` process applies that response to biological uptake and biomass
+production.
+
+The following standalone examples define custom factors, construct a
+nutrient-phytoplankton model and simulate the effects of environmental conditions:
+
+  - [Implementing a custom light response](@ref custom_photoinhibition_example)
+    adds photoinhibition and compares three irradiance treatments.
+  - [Implementing a custom temperature response](@ref custom_temperature_response_example)
+    adds a peaked thermal response, enforces ordered temperature limits and
+    compares four temperature treatments.
+
+Each example includes its complete Julia implementation and the resulting
+simulation figure. The [API reference](api.md) documents the factor and
+formulation extension methods.
 
 ## States, products, and model families
 

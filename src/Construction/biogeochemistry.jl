@@ -81,13 +81,10 @@ end
 
 @inline function biogeochemical_drift_velocity(bgc::AgateBGC, ::Val{Tracer}) where {Tracer}
     sv = bgc.sinking_velocities
-    if sv === nothing
-        return (u=ZeroField(), v=ZeroField(), w=ZeroField())
+    w = if sv !== nothing && hasproperty(sv, Tracer)
+        getproperty(sv, Tracer)
+    else
+        ZeroField()
     end
-
-    if hasproperty(sv, Tracer)
-        return (u=ZeroField(), v=ZeroField(), w=getproperty(sv, Tracer))
-    end
-
-    return (u=ZeroField(), v=ZeroField(), w=ZeroField())
+    return (u=ZeroField(), v=ZeroField(), w)
 end

@@ -362,7 +362,7 @@ function factor_inputs(factor::NutrientResponse{<:Union{InhibitedMonod,Parker199
 end
 factor_inputs(::QuotaResponse) = ()
 
-"""Return named child factors composed by a factor."""
+"""Return the named factors contained in a composite factor."""
 factor_subfactors(::AbstractFactor) = NamedTuple()
 factor_subfactors(factor::NutrientLimitation) = factor.responses
 

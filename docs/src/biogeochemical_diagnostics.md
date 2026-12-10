@@ -43,7 +43,10 @@ biogeochemical_diagnostics(bgc, Grazing; tracer=:P_1)
 ```
 
 Process names and types select signed contributions including their factors.
-Factor selectors instead return dimensionless growth factors. `Tendency` returns
+Factor selectors instead return dimensionless growth factors; composite factors
+can expose individually selectable subfactors. The
+[custom temperature-response tutorial](@ref custom_temperature_response_example)
+evaluates a user-defined factor used in a box simulation. `Tendency` returns
 the net biological contribution in tracer order, including zero for tracers without routes.
 
 ### Specific rates
