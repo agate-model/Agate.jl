@@ -73,10 +73,10 @@ function multi_nutrient_test_model(grid; nutrient_formulation=Liebig())
         (
             nitrogen_to_carbon=Parameter(ConstantDefault(16 / 106)),
             phosphorus_to_carbon=Parameter(ConstantDefault(1 / 106)),
-            maximum_growth_rate=Parameter(ConstantDefault(2 / 86400)),
+            maximum_growth_rate=Parameter(ConstantDefault(2 / day)),
             half_saturation_DIN=Parameter(ConstantDefault(0.5)),
             half_saturation_PO4=Parameter(ConstantDefault(0.5)),
-            photosynthetic_slope=Parameter(ConstantDefault(0.1 / 86400)),
+            photosynthetic_slope=Parameter(ConstantDefault(0.1 / day)),
             chlorophyll_to_carbon_ratio=Parameter(ConstantDefault(0.02)),
         ),
         frank_tnorm_parameters,
@@ -175,11 +175,11 @@ end
                         Agate.Processes.factor_value(Monod(), state.PO4, 0.5),
                     )
                     light = Agate.Processes.factor_value(
-                        Geider(), 100.0, 2 / 86400, 0.1 / 86400, 0.02
+                        Geider(), 100.0, 2 / day, 0.1 / day, 0.02
                     )
                     nutrients = Agate.Processes.factor_value(FrankTNorm(), limitations, 25)
                     @test bgc_instance(Val(:P_1), args...) ≈
-                        state.P_1 * (2 / 86400) * light * nutrients
+                        state.P_1 * (2 / day) * light * nutrients
                 end
                 box_model = build_box_model(bgc_instance, grid)
                 set!(box_model; DIC=2.0, DIN=7.0, PO4=3.0, P_1=0.01)

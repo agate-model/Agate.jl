@@ -10,6 +10,7 @@ using Agate.Construction:
 using Agate.Library.Allometry: AllometricParam, SplitPowerLaw
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
+using Oceananigans.Units: day
 using Test
 
 struct AlternativeTestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
@@ -96,7 +97,7 @@ end
             maximum_growth_rate=(diat_2=1.25e-5,),
             palatability_matrix=Float32[0.8 0.2; 0.3 0.7],
         ),
-        sinking_tracers=(D=2.5 / 86400,),
+        sinking_tracers=(D=2.5 / day,),
         open_bottom=false,
     )
     original, recipe = construct_plus_recipe(family; inputs..., grid)

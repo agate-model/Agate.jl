@@ -89,6 +89,7 @@ Agate.Processes.Liebig
 Agate.Processes.FrankTNorm
 Agate.Processes.Q10
 Agate.Processes.PreferentialGrazing
+Agate.Processes.IvlevGrazing
 Agate.Processes.LinearGrazing
 Agate.Processes.LinearMortality
 Agate.Processes.LinearRemineralization

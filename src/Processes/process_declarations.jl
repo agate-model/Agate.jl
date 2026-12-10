@@ -175,15 +175,17 @@ authored_parameter_bindings(process::NutrientUptake) = process.bindings
 
 """Consumer-resource process with optional factors and unassimilated products.
 
-For `PreferentialGrazing`, `maximum_rate` is one consumer-level ingestion capacity shared across
-all declared prey. `LinearGrazing` instead applies an independent linear grazing `rate` to each
-consumer-resource link. For `HeterotrophicConsumption`, `maximum_rate` is likewise one
+For `PreferentialGrazing` and `IvlevGrazing`, `maximum_rate` is one consumer-level ingestion
+capacity shared across all declared prey. `LinearGrazing` instead applies an independent linear
+grazing `rate` to each consumer-resource link. For `HeterotrophicConsumption`, `maximum_rate` is likewise one
 consumer-level uptake capacity shared across substitutable substrates. When one living-prey
 consumption process routes multi-element unassimilated products from multiple resources,
 its destinations cover the union of their represented Elements.
 """
 struct Consumption{
-    Formulation<:Union{PreferentialGrazing,LinearGrazing,HeterotrophicConsumption},
+    Formulation<:Union{
+        PreferentialGrazing,IvlevGrazing,LinearGrazing,HeterotrophicConsumption
+    },
     Factors<:NamedTuple,
     ProductRouting,
 } <: AbstractProcess
@@ -196,7 +198,9 @@ struct Consumption{
 end
 
 function Consumption(
-    formulation::Union{PreferentialGrazing,LinearGrazing,HeterotrophicConsumption};
+    formulation::Union{
+        PreferentialGrazing,IvlevGrazing,LinearGrazing,HeterotrophicConsumption
+    };
     consumers,
     resources,
     factors::NamedTuple=NamedTuple(),
@@ -220,7 +224,7 @@ end
 authored_parameter_bindings(process::Consumption) = process.bindings
 
 """Type alias for living-prey consumption (linear or preferential grazing)."""
-const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing}}
+const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing,IvlevGrazing}}
 
 """Plankton mortality process with optional multiplicative factors and products.
 
@@ -311,6 +315,7 @@ product_path(::Consumption) = (:unassimilated_products,)
 """Whether a consumer-resource formulation uses living consumer-prey interaction matrices."""
 uses_living_interactions(::AbstractFormulation) = false
 uses_living_interactions(::PreferentialGrazing) = true
+uses_living_interactions(::IvlevGrazing) = true
 uses_living_interactions(::LinearGrazing) = true
 
 """Return canonical participant roles for an authored scientific process."""

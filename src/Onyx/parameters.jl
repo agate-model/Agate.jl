@@ -12,11 +12,12 @@ import ..Parameters:
     DiameterIndexedVectorDefault
 
 using ..Library.Allometry: AllometricParam, PowerLaw
+using Oceananigans.Units: day
 
 using ..Parameters: AllometricPalatability, BroadcastConsumerAcrossResources
 
 function parameter_definitions(::OnyxFamily)
-    detritus_remin = 0.1213 / 86400
+    detritus_remin = 0.1213 / day
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
     diameter_default(value; default=0) = DiameterIndexedVectorDefault(value; default)
 
@@ -25,10 +26,10 @@ function parameter_definitions(::OnyxFamily)
         mortality_export_fraction=Parameter(0.2),
         linear_mortality=Parameter(diameter_default(8e-7)),
         quadratic_mortality=Parameter(diameter_default(1e-6)),
-        maximum_growth_rate=Parameter(diameter_default(law(2 / 86400, -0.15))),
+        maximum_growth_rate=Parameter(diameter_default(law(2 / day, -0.15))),
         nutrient_half_saturation=Parameter(diameter_default(law(0.17, 0.27))),
-        alpha=Parameter(diameter_default(0.1953 / 86400)),
-        maximum_predation_rate=Parameter(diameter_default(law(30.84 / 86400, -0.16))),
+        alpha=Parameter(diameter_default(0.1953 / day)),
+        maximum_predation_rate=Parameter(diameter_default(law(30.84 / day, -0.16))),
         holling_half_saturation=Parameter(diameter_default(5.0)),
         palatability_matrix=Parameter(
             DerivedDefault(
