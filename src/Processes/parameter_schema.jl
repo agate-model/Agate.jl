@@ -114,6 +114,14 @@ function parameter_slots(::PreferentialGrazing)
         ParameterSlot(:assimilation, (:consumer, :resource); domain=:unit_interval),
     )
 end
+function parameter_slots(::IvlevGrazing)
+    return (
+        ParameterSlot(:maximum_rate, (:consumer,); domain=:nonnegative),
+        ParameterSlot(:ivlev_coefficient, (:consumer,); domain=:nonnegative),
+        ParameterSlot(:palatability, (:consumer, :resource); domain=:nonnegative),
+        ParameterSlot(:assimilation, (:consumer, :resource); domain=:unit_interval),
+    )
+end
 function parameter_slots(::LinearGrazing)
     return (
         ParameterSlot(:rate, (:consumer,); domain=:nonnegative),

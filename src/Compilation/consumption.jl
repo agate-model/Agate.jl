@@ -28,6 +28,30 @@ function _consumption_rate(
 end
 
 function _consumption_rate(
+    formulation::IvlevGrazing,
+    slots,
+    context::CompileContext,
+    named::CanonicalProcess,
+    inventory::Symbol,
+    _reference_resource::Symbol,
+    consumer::Symbol,
+    axis_positions::NamedTuple,
+    shared_operands::Tuple,
+)
+    operands = (
+        input_operand(context.layout, inventory),
+        input_operand(context.layout, consumer),
+        parameter_operand(slots.maximum_rate, context, axis_positions),
+        parameter_operand(slots.ivlev_coefficient, context, axis_positions),
+        parameter_operand(slots.palatability, context, axis_positions),
+        shared_operands...,
+    )
+    return RateOp(
+        formulation, operands; factors=_factor_ops(context, named, axis_positions)
+    )
+end
+
+function _consumption_rate(
     formulation::LinearGrazing,
     slots,
     context::CompileContext,
@@ -192,7 +216,11 @@ function _heterotrophic_consumption_rates!(
 end
 
 function _shared_consumption_operands(
-    formulation::PreferentialGrazing, consumer, resources, slots, context::CompileContext
+    formulation::Union{PreferentialGrazing,IvlevGrazing},
+    consumer,
+    resources,
+    slots,
+    context::CompileContext,
 )
     layout = context.layout
     reference_resources = Tuple(
@@ -209,7 +237,8 @@ function _shared_consumption_operands(
     # evaluated prey/palatability tuples in every edge rate causes generated-code
     # growth to become pathological for richer food webs.
     total_palatable_biomass = ProductPowerSumOp{1}(reference_resources, palatabilities)
-    formulation.switching_exponent == 1 && return (total_palatable_biomass,)
+    (formulation isa IvlevGrazing || formulation.switching_exponent == 1) &&
+        return (total_palatable_biomass,)
     switching_weight_sum = ProductPowerSumOp{formulation.switching_exponent}(
         reference_resources, palatabilities
     )
@@ -245,6 +274,7 @@ function _shared_consumption_operands(
 end
 
 _consumption_rate_appender(::PreferentialGrazing) = _living_consumption_rates!
+_consumption_rate_appender(::IvlevGrazing) = _living_consumption_rates!
 _consumption_rate_appender(::LinearGrazing) = _living_consumption_rates!
 _consumption_rate_appender(::HeterotrophicConsumption) = _heterotrophic_consumption_rates!
 

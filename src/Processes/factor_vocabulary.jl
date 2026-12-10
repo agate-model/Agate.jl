@@ -83,6 +83,19 @@ function PreferentialGrazing(; switching_exponent=1)
     return PreferentialGrazing(switching_exponent)
 end
 
+"""Ivlev saturating grazing with one consumer-level ingestion capacity.
+
+For one prey with biomass ``P`` and consumer biomass ``Z``, ingestion is
+``g_{\\max} Z (1 - \\exp(-\\lambda P))``, where ``\\lambda`` is the
+nonnegative `ivlev_coefficient` (inverse prey concentration). For multiple
+prey, the response saturates in total palatable biomass, and ingestion is
+allocated in proportion to palatable prey abundance. `palatability` is a
+nonnegative interaction weight.
+
+This form is used in the NPZ model of [Franks et al. (1986)](https://doi.org/10.1007/BF00397577).
+"""
+struct IvlevGrazing <: AbstractFormulation end
+
 """Linear grazing with prey consumption proportional to prey and consumer biomass.
 
 The `rate` parameter is consumer-indexed and has inverse-concentration inverse-time units.

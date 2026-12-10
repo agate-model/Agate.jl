@@ -12,6 +12,7 @@ using Oceananigans.Architectures: GPU, array_type
 using Oceananigans.Biogeochemistry: biogeochemical_drift_velocity
 using Oceananigans.Fields: FunctionField, ZeroField, interior
 using Oceananigans.Grids: Periodic, Bounded
+using Oceananigans.Units: day
 
 isdefined(@__MODULE__, :DiagnosticMetrics) ||
     include(joinpath(@__DIR__, "..", "diagnostic_extension_helpers.jl"))
@@ -135,7 +136,7 @@ using .DiagnosticMetrics
             processes=grazing_processes,
             parameters=grazing_parameters,
         )
-        sinking_rate = 2.5f0 / 86400.0f0
+        sinking_rate = 2.5f0 / Float32(day)
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
         )

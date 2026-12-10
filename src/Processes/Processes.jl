@@ -16,7 +16,11 @@ using ..ModelFamilies: AbstractModelFamily, default_components, default_processe
 using ..Parameters: Parameter, ConstructionParameter, DerivedDefault, parameter_definitions
 using ..Library.Mortality: linear_loss
 using ..Library.Predation:
-    linear_predation_loss, proportional_predation_loss, switching_predation_loss
+    linear_predation_loss,
+    ivlev_predation_loss,
+    _ivlev_saturation_ratio,
+    proportional_predation_loss,
+    switching_predation_loss
 using ..Library.Photosynthesis:
     exponential_light_limitation, geider_light_response, smith_light_limitation
 using ..Library.Nutrients:
@@ -42,7 +46,7 @@ export Smith,
     Liebig,
     FrankTNorm,
     Q10
-export PreferentialGrazing, LinearGrazing, HeterotrophicConsumption
+export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
 export LinearMortality, QuadraticMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
 export Growth, NutrientResponse, QuotaResponse, NutrientUptake
