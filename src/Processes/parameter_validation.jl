@@ -268,23 +268,17 @@ function parameter_constraints(
             )
         end
         refs = named.binding_refs.process
-        if all(ref -> ref isa Int, values(refs))
+        for group_refs in (all(ref -> ref isa Int, values(refs)) ? (refs,) : values(refs))
             _append_ordered_constraints!(
-                constraints, definition, layout, plan, named, (), refs, formulation(named)
+                constraints,
+                definition,
+                layout,
+                plan,
+                named,
+                (),
+                group_refs,
+                formulation(named),
             )
-        else
-            for qualified_refs in values(refs)
-                _append_ordered_constraints!(
-                    constraints,
-                    definition,
-                    layout,
-                    plan,
-                    named,
-                    (),
-                    qualified_refs,
-                    formulation(named),
-                )
-            end
         end
         _append_product_constraints!(constraints, definition, named)
         _append_matching_composition_constraints!(

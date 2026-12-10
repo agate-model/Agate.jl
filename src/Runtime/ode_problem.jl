@@ -63,26 +63,42 @@ function ode_problem(
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
 
-    rhs! = function (du, u, parameters_vector, t)
-        parameters = if isempty(active_map)
-            bgc.parameters
-        else
-            ActiveParameters(bgc.parameters, parameters_vector, active_map)
+    if isempty(active_map)
+        parameterized_bgc = ParameterizedBGC(bgc, bgc.parameters)
+
+        rhs! = function (du, u, parameters_vector, t)
+            aux_values = ode_auxiliary_values(aux_source, t)
+            ode_tendencies!(
+                du,
+                parameterized_bgc,
+                tracer_tags,
+                coordinates,
+                u,
+                aux_values,
+                t,
+                selected_diagnostics,
+            )
+            zero_fixed_tendencies!(du, fixed_indices)
+            return nothing
         end
-        parameterized_bgc = ParameterizedBGC(bgc, parameters)
-        aux_values = ode_auxiliary_values(aux_source, t)
-        ode_tendencies!(
-            du,
-            parameterized_bgc,
-            tracer_tags,
-            coordinates,
-            u,
-            aux_values,
-            t,
-            selected_diagnostics,
-        )
-        zero_fixed_tendencies!(du, fixed_indices)
-        return nothing
+    else
+        rhs! = function (du, u, parameters_vector, t)
+            parameters = ActiveParameters(bgc.parameters, parameters_vector, active_map)
+            parameterized_bgc = ParameterizedBGC(bgc, parameters)
+            aux_values = ode_auxiliary_values(aux_source, t)
+            ode_tendencies!(
+                du,
+                parameterized_bgc,
+                tracer_tags,
+                coordinates,
+                u,
+                aux_values,
+                t,
+                selected_diagnostics,
+            )
+            zero_fixed_tendencies!(du, fixed_indices)
+            return nothing
+        end
     end
 
     return if p === nothing
