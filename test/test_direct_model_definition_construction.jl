@@ -24,7 +24,9 @@ using Agate.Processes:
     Products,
     Smith,
     Monod,
-    PreferentialGrazing
+    PreferentialGrazing,
+    Q10,
+    Temperature
 
 @testset "Direct construction from ModelDefinition" begin
     definition = direct_npz_definition()
@@ -83,6 +85,39 @@ end
         @test tendencies.D < 0
         @test isapprox(sum(values(tendencies)), 0; atol=1e-12)
     end
+end
+
+@testset "Pruned drivers preserve surviving input positions" begin
+    plankton = Plankton(;
+        states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
+    )
+    components = (N=Pool(:nitrogen), P=plankton, Z=plankton)
+    processes = (
+        growth_P=Growth(;
+            plankton=:P,
+            reference_resource=:N,
+            factors=(light=Light(Smith(); driver=:PAR),),
+            bindings=(maximum_rate=:maximum_rate_P,),
+        ),
+        growth_Z=Growth(;
+            plankton=:Z,
+            reference_resource=:N,
+            factors=(temperature=Temperature(Q10(); driver=:T),),
+            bindings=(maximum_rate=:maximum_rate_Z,),
+        ),
+    )
+    parameters = (
+        maximum_rate_P=Parameter(1.0),
+        maximum_rate_Z=Parameter(1.0),
+        alpha=Parameter(0.1),
+        q10=Parameter(2.0),
+        reference_temperature=Parameter(20.0),
+    )
+    bgc = construct(
+        ModelDefinition(; components, processes, parameters); plankton_pfts=(P=0,)
+    )
+    @test required_biogeochemical_auxiliary_fields(bgc) == (:T,)
+    @test bgc(Val(:Z_1), 0, 0, 0, 0, 4.0, 1.0, 30.0) ≈ 2.0
 end
 
 @testset "Partial PFT overrides inherit unspecified groups" begin

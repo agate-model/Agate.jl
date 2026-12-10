@@ -227,12 +227,12 @@ const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing}}
 Factors modify the shared specific loss intensity, including all state losses and product fluxes.
 When one mortality process routes multi-element products from multiple plankton, its
 destinations cover the union of their represented Elements.
+An external formulation defines `parameter_slots` and a
+`process_rate(formulation, inventory, reference, slot_values...)` method; the
+process retains the same conservative routing across all formulations.
 """
-struct Mortality{
-    Formulation<:Union{LinearMortality,QuadraticMortality},
-    Factors<:NamedTuple,
-    ProductRouting,
-} <: AbstractProcess
+struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRouting} <:
+       AbstractProcess
     formulation::Formulation
     plankton::Tuple
     factors::Factors
@@ -241,7 +241,7 @@ struct Mortality{
 end
 
 function Mortality(
-    formulation::Union{LinearMortality,QuadraticMortality};
+    formulation::AbstractFormulation;
     plankton,
     factors::NamedTuple=NamedTuple(),
     products=nothing,
@@ -260,10 +260,7 @@ end
 
 # Preserve the original positional constructor for factor-free mortality.
 function Mortality(
-    formulation::Union{LinearMortality,QuadraticMortality},
-    plankton::Tuple,
-    products,
-    bindings::NamedTuple,
+    formulation::AbstractFormulation, plankton::Tuple, products, bindings::NamedTuple
 )
     return Mortality(formulation, plankton, NamedTuple(), products, bindings)
 end

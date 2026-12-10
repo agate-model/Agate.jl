@@ -95,8 +95,10 @@ function _factor_op(
     )
 end
 
-# Combined nutrient limitation has no direct input or process-owned operands.
-compiled_subfactors(op::FactorOp, ::NutrientLimitation) = first(op.operands).operands
+# The compiled children occupy the sole TupleOp, after any direct factor inputs.
+function compiled_subfactors(op::FactorOp, ::AbstractFactor)
+    return only(operand.operands for operand in op.operands if operand isa TupleOp)
+end
 
 function _factor_ops(
     context::CompileContext, named::CanonicalProcess, axis_positions::NamedTuple

@@ -14,7 +14,8 @@ using ..Compilation:
     _sum_fluxes,
     factor_op_value,
     compiled_subfactors
-using ..Processes: specific_rate_roles, process_specific_rate
+using ..Processes:
+    specific_rate_roles, process_specific_rate, AbstractFactor, factor_subfactors
 using ..Processes: Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
 using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
 using ..Construction: AgateBGC

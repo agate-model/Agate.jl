@@ -245,19 +245,17 @@ function _factor_terms!(
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
             push!(terms, (DiagnosticFactor(op),))
         end
-        if definition isa NutrientLimitation
-            # Combined nutrient limitation takes a TupleOp of compiled responses.
-            _factor_terms!(
-                labels,
-                terms,
-                process,
-                tracer,
-                selector,
-                definition.responses,
-                compiled_subfactors(op, definition),
-                factor_path,
-            )
-        end
+        children = factor_subfactors(definition)
+        isempty(children) || _factor_terms!(
+            labels,
+            terms,
+            process,
+            tracer,
+            selector,
+            children,
+            compiled_subfactors(op, definition),
+            factor_path,
+        )
     end
     return nothing
 end

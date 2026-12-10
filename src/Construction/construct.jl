@@ -214,10 +214,10 @@ function _construct_process_definition(
         auxiliary_fields,
     )
     parameter_plan = build_parameter_plan(canonical, layout)
-    # A declared factor requires its driver only when its process realizes rates.
-    # Determine this through the same generic lowering hook used for compilation.
-    provisional = model_process_rates(CompileContext(canonical, layout, parameter_plan))
-    active = Tuple(entry.name for entry in provisional if !isempty(entry.rates))
+    # A declared factor needs its driver only when its process realizes rates.
+    # Reuse this lowering unless pruning inactive drivers changes input positions.
+    process_rates = model_process_rates(CompileContext(canonical, layout, parameter_plan))
+    active = Tuple(entry.name for entry in process_rates if !isempty(entry.rates))
     active_processes = NamedTuple{active}(
         Tuple(getproperty(canonical.processes, name) for name in active)
     )
@@ -233,6 +233,9 @@ function _construct_process_definition(
             auxiliary_fields,
         )
         parameter_plan = build_parameter_plan(canonical, layout)
+        process_rates = model_process_rates(
+            CompileContext(canonical, layout, parameter_plan)
+        )
     end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
@@ -246,8 +249,6 @@ function _construct_process_definition(
     explicit_override_keys = prepared.explicit_override_keys
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
-    compile_context = CompileContext(canonical, layout, parameter_plan)
-    process_rates = model_process_rates(compile_context)
     equations = compile_model_tendencies(process_rates; target_order=tracer_names)
     metadata = merge(
         model_metadata(

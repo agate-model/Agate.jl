@@ -96,6 +96,61 @@ end
     @test occursin(":not_a_realized_tracer", message)
 end
 
+# An external mortality law shares the built-in conservative routing and analytic diagnostics.
+struct SaturatingMortality <: Agate.Processes.AbstractFormulation end
+function Agate.Processes.parameter_slots(::SaturatingMortality)
+    return (
+        Agate.Processes.ParameterSlot(
+            :rate, (:plankton,); qualify=:plankton, domain=:nonnegative
+        ),
+        Agate.Processes.ParameterSlot(
+            :half, (:plankton,); qualify=:plankton, domain=:positive
+        ),
+    )
+end
+function Agate.Processes.process_rate(
+    ::SaturatingMortality, inventory, reference, rate, half
+)
+    return rate * inventory * reference / (half + reference)
+end
+Agate.Processes.specific_rate_roles(::SaturatingMortality) = (:inventory,)
+function Agate.Processes.process_specific_rate(
+    ::SaturatingMortality, ::Val{:inventory}, inventory, reference, rate, half
+)
+    return rate * reference / (half + reference)
+end
+
+@testset "External mortality formulation" begin
+    components = (
+        P=Agate.Components.Plankton(;
+            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
+        ),
+        D=Agate.Components.Pool(:nitrogen),
+    )
+    process = Agate.Processes.Mortality(
+        SaturatingMortality(); plankton=:P, products=Agate.Processes.Products(:D)
+    )
+    definition = ModelDefinition(;
+        components,
+        processes=(mortality=process,),
+        parameters=(rate=Parameter(0.2), half=Parameter(0.5)),
+    )
+    bgc = Agate.Construction.construct(definition)
+    state = (P_1=2.0, D=0.0)
+    test_tendencies(bgc, state, (P_1=-0.32, D=0.32))
+    @test only(
+        values(
+            diagnostic_at(
+                bgc, state, Agate.Diagnostics.MortalityLoss; tracer=:P_1, specific=true
+            ),
+        ),
+    ) ≈ 0.16
+    test_tendencies(bgc, (P_1=0.0, D=0.0), (P_1=0.0, D=0.0))
+    @test_throws ArgumentError Agate.Construction.construct(
+        definition; parameter_overrides=(half=0.0,)
+    )
+end
+
 @testset "Growth product routing" begin
     components = (
         N=Agate.Components.Pool(:nitrogen),

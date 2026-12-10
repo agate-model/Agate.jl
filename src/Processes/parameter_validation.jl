@@ -118,51 +118,54 @@ function validate_parameter_constraints(parameters, constraints::Tuple)
     return nothing
 end
 
-function _append_quota_constraints!(
-    constraints,
-    definition::CanonicalModelDefinition,
-    layout::ModelLayout,
-    plan::ParameterPlan,
-    named::CanonicalProcess,
-    path::Tuple,
-    slot_refs::NamedTuple,
+function _append_ordered_constraints!(
+    constraints, definition, layout, plan, named, path, refs, formulation
 )
-    slots = _resolved_slot_bindings(definition, slot_refs)
-    minimum_binding = slots.minimum_quota
-    maximum_binding = slots.maximum_quota
-    minimum_entities = _layout_axis_entities(layout, only(minimum_binding.axis_components))
-    maximum_entities = _layout_axis_entities(layout, only(maximum_binding.axis_components))
-    minimum_entities == maximum_entities || throw(
-        ArgumentError(
-            "quota bounds for process :$(process_id(named)) path $path resolve to different plankton entities",
-        ),
-    )
-
-    for entity in minimum_entities
-        minimum = ParameterValueRef(
-            minimum_binding.parameter,
-            (parameter_storage_index(plan, minimum_binding.parameter, 1, entity),),
+    rules = parameter_ordered_slots(formulation)
+    isempty(rules) && return nothing
+    slots = _resolved_slot_bindings(definition, refs)
+    for (lower, upper) in rules
+        minimum_binding = getproperty(slots, lower)
+        maximum_binding = getproperty(slots, upper)
+        minimum_entities = _layout_axis_entities(
+            layout, only(minimum_binding.axis_components)
         )
-        maximum = ParameterValueRef(
-            maximum_binding.parameter,
-            (parameter_storage_index(plan, maximum_binding.parameter, 1, entity),),
+        maximum_entities = _layout_axis_entities(
+            layout, only(maximum_binding.axis_components)
         )
-        push!(
-            constraints,
-            OrderedParameterConstraint(minimum, maximum, process_id(named), path, entity),
+        minimum_entities == maximum_entities || throw(
+            ArgumentError(
+                "ordered parameter slots :$lower and :$upper for process :$(process_id(named)) path $path resolve to different entities",
+            ),
         )
+        for entity in minimum_entities
+            minimum = ParameterValueRef(
+                minimum_binding.parameter,
+                (parameter_storage_index(plan, minimum_binding.parameter, 1, entity),),
+            )
+            maximum = ParameterValueRef(
+                maximum_binding.parameter,
+                (parameter_storage_index(plan, maximum_binding.parameter, 1, entity),),
+            )
+            push!(
+                constraints,
+                OrderedParameterConstraint(
+                    minimum, maximum, process_id(named), path, entity
+                ),
+            )
+        end
     end
     return nothing
 end
 
-function _append_quota_factor_constraints!(
+function _append_factor_constraints!(
     constraints, definition, layout, plan, named, path, factor, refs
 )
-    factor isa QuotaResponse && _append_quota_constraints!(
-        constraints, definition, layout, plan, named, path, refs.slots
+    _append_ordered_constraints!(
+        constraints, definition, layout, plan, named, path, refs.slots, formulation(factor)
     )
     for (name, subfactor) in pairs(factor_subfactors(factor))
-        _append_quota_factor_constraints!(
+        _append_factor_constraints!(
             constraints,
             definition,
             layout,
@@ -253,7 +256,7 @@ function parameter_constraints(
     constraints = Any[]
     for named in values(definition.processes)
         for (name, factor) in pairs(factors(named))
-            _append_quota_factor_constraints!(
+            _append_factor_constraints!(
                 constraints,
                 definition,
                 layout,
@@ -264,9 +267,25 @@ function parameter_constraints(
                 getproperty(named.binding_refs.factors, name),
             )
         end
-        named.process isa NutrientUptake && _append_quota_constraints!(
-            constraints, definition, layout, plan, named, (), named.binding_refs.process
-        )
+        refs = named.binding_refs.process
+        if all(ref -> ref isa Int, values(refs))
+            _append_ordered_constraints!(
+                constraints, definition, layout, plan, named, (), refs, formulation(named)
+            )
+        else
+            for qualified_refs in values(refs)
+                _append_ordered_constraints!(
+                    constraints,
+                    definition,
+                    layout,
+                    plan,
+                    named,
+                    (),
+                    qualified_refs,
+                    formulation(named),
+                )
+            end
+        end
         _append_product_constraints!(constraints, definition, named)
         _append_matching_composition_constraints!(
             constraints, definition, layout, plan, named

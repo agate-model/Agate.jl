@@ -119,7 +119,7 @@ function diagnostic_terms(
     ::Nothing, bgc, selector; tracer=nothing, specific=false, normalize_by=nothing
 )
     _validate_normalization(bgc, specific, normalize_by)
-    if selector in (Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse)
+    if selector isa Type && selector <: AbstractFactor
         return _factor_evaluator(
             bgc, selector, tracer, specific || !isnothing(normalize_by)
         )

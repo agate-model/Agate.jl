@@ -39,7 +39,7 @@ using Agate.Processes:
     parameter_slots,
     FactorPlanktonState
 
-import Agate.Processes: factor_inputs
+import Agate.Processes: factor_inputs, factor_subfactors
 
 struct ExternalTestFormulation <: AbstractFormulation end
 
@@ -68,6 +68,31 @@ function Agate.Processes.factor_value(
     ::ExternalTestFormulation, wind, temperature, biomass, state, scale
 )
     return scale * (wind + 2temperature + 2biomass + state)
+end
+
+# Custom nested factors exercise the same compilation and diagnostic contracts as built-ins.
+struct ExternalCompositeFormulation <: AbstractFormulation end
+struct ExternalCompositeFactor <: AbstractFactor
+    formulation::ExternalCompositeFormulation
+    children::NamedTuple
+    bindings::NamedTuple
+end
+Agate.Processes.authored_parameter_bindings(f::ExternalCompositeFactor) = f.bindings
+factor_inputs(::ExternalCompositeFactor) = (Agate.Processes.FactorDriver(:PAR),)
+factor_subfactors(f::ExternalCompositeFactor) = f.children
+function Agate.Processes.parameter_slots(::ExternalCompositeFormulation)
+    return (
+        Agate.Processes.ParameterSlot(:minimum_scale, (:plankton,); domain=:positive),
+        Agate.Processes.ParameterSlot(:maximum_scale, (:plankton,); domain=:positive),
+    )
+end
+function Agate.Processes.parameter_ordered_slots(::ExternalCompositeFormulation)
+    return (:minimum_scale => :maximum_scale,)
+end
+function Agate.Processes.factor_value(
+    ::ExternalCompositeFormulation, light, children, low, high
+)
+    return (low + (high - low) * light / (1 + light)) * only(children)
 end
 
 @testset "Process authoring and canonicalization" begin
@@ -166,6 +191,43 @@ end
         ),
     )
 
+    composite = ExternalCompositeFactor(
+        ExternalCompositeFormulation(),
+        (
+            nutrient=NutrientResponse(
+                Monod(); resource=:N, bindings=(half_saturation=:half,)
+            ),
+        ),
+        (minimum_scale=:minimum_scale, maximum_scale=:maximum_scale),
+    )
+    definition = ModelDefinition(;
+        components=multi_driver_definition.components,
+        processes=(
+            growth=Growth(;
+                plankton=:P, reference_resource=:N, factors=(environment=composite,)
+            ),
+        ),
+        parameters=(
+            maximum_rate=Parameter(2.0),
+            half=Parameter(1.0),
+            minimum_scale=Parameter(0.2),
+            maximum_scale=Parameter(0.8),
+        ),
+    )
+    bgc = Agate.Construction.construct(definition)
+    state, auxiliary = (N=4.0, P_1=3.0), (PAR=2.0,)
+    factor = diagnostic_at(bgc, state, ExternalCompositeFactor; auxiliary)
+    @test only(values(factor)) ≈ 0.48
+    @test only(diagnostic_at(bgc, state, NutrientResponse; auxiliary)) ≈ 0.8
+    @test length(Agate.Diagnostics.biogeochemical_diagnostics(bgc, AbstractFactor)) == 2
+    @test_throws ArgumentError Agate.Construction.construct(
+        definition; parameter_overrides=(minimum_scale=0.9,)
+    )
+    active = Agate.Runtime.active_parameters(bgc; minimum_scale=(:P_1,))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        bgc, [0.9]; active_parameters=active
+    )
+
     invalid_growth = ModelDefinition(;
         components=(
             P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
@@ -258,7 +320,6 @@ end
         ((:P,), (;), products, bindings)
 
     # Invalid built-in formulation combinations are rejected by their concrete objects or factor contract.
-    @test_throws MethodError Mortality(Monod(), (:P,), nothing, NamedTuple())
     @test_throws ArgumentError canonicalize_model(
         ModelDefinition(;
             components=(
