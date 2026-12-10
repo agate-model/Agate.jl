@@ -1,5 +1,5 @@
 using Agate
-using Onyx
+using Agate: Onyx
 using BenchmarkTools
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans

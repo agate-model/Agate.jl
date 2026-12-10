@@ -3,7 +3,7 @@
 # Recipes record model construction inputs for export and replay.
 
 using Agate.Construction: export_recipe, import_recipe
-using Onyx
+using Agate: Onyx
 using OceanBioME: BoxModelGrid
 
 nothing #hide

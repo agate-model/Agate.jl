@@ -7,7 +7,7 @@
 # ForwardDiff.jl for the derivative, and CairoMakie.jl for plotting.
 
 using Agate
-using Onyx
+using Agate: Onyx
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
 using CairoMakie

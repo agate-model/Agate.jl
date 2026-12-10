@@ -17,7 +17,7 @@ push!(LOAD_PATH, "../src/")
 using Documenter, Literate
 using DocumenterCitations
 using Agate
-using Onyx
+using Agate: Onyx
 using FrankenLOBSTER
 using Agate.Library.Light
 using OceanBioME
@@ -143,7 +143,7 @@ makedocs(;
         "Using models" => [
             "Quick start" => "quick_start.md",
             "Available models" =>
-                ["Onyx.jl" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+                ["Onyx" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
             "Running simulations" => generated_pages(simulation_examples),
             "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(

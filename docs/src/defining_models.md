@@ -140,6 +140,6 @@ When sharing a model as a Julia package, a model author can define an
 `AbstractModelFamily` with reusable default components, processes, and
 parameters. Optional family hooks provide default PFTs, settings, and named
 formulation choices. These are documented in the
-[model-family API](api.md); the [Onyx.jl](@ref Onyx) and
+[model-family API](api.md); the [Onyx](@ref Onyx) and
 [FrankenLOBSTER.jl](@ref FrankenLOBSTER) packages illustrate the resulting
 constructor-based experience for model users.

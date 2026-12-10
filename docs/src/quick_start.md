@@ -3,7 +3,7 @@
 This tutorial runs a plankton ecosystem model for three years and plots how
 the plankton and nutrients change over time.
 
-We use [Onyx.jl](@ref Onyx) for the biological model, and
+We use [Onyx](@ref Onyx) for the biological model, and
 [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/) with
 [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/)
 to run the simulation.
@@ -13,7 +13,7 @@ Install the packages needed to run the simulation in your Julia environment
 
 ```julia
 using Pkg
-Pkg.add(["Agate", "Onyx", "OceanBioME", "Oceananigans"])
+Pkg.add(["Agate", "OceanBioME", "Oceananigans"])
 ```
 
 For a standalone ODE without OceanBioME, see
@@ -24,7 +24,7 @@ For a standalone ODE without OceanBioME, see
 ```@example quickstart
 
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Introspection: tracer_names
 using Agate.Library.Light
 using OceanBioME

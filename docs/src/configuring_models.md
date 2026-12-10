@@ -1,13 +1,13 @@
 # [Configuring existing models](@id configuring_models_guide)
 
 You can start with an existing model and change its parameters, plankton sizes,
-or interactions. The examples below use [Onyx.jl](@ref Onyx), a model of plankton,
+or interactions. The examples below use [Onyx](@ref Onyx), a model of plankton,
 nutrients and detritus.
 
 ## Start with the default model
 
 ```julia
-using Onyx
+using Agate: Onyx
 bgc = Onyx.construct()
 ```
 

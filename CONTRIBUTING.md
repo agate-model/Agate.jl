@@ -109,9 +109,8 @@ parameters by their role, such as `Name`, `Index` or `Sign`.
 
 ## Benchmarks
 
-The grazing-scaling benchmark uses the external Onyx model provider. Its setup
-script develops the local Agate checkout and installs the Onyx revision recorded
-in `benchmark/setup.jl`:
+The grazing-scaling benchmark uses Agate's bundled Onyx reference model. Its
+setup script develops the local Agate checkout:
 
 ```bash
 julia --project=benchmark benchmark/setup.jl
@@ -121,7 +120,7 @@ julia --project=benchmark benchmark/grazing_scaling.jl --quick
 ## Documentation
 
 The documentation runs the examples in `examples/` with Literate.jl and builds
-the site with Documenter.jl. Onyx is resolved through `docs/Project.toml`;
+the site with Documenter.jl. The bundled Onyx model is available through `Agate.Onyx`;
 FrankenLOBSTER is pinned to the Git revision recorded in `docs/make.jl`.
 
 Build from the repository root:

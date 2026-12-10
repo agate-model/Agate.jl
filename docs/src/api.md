@@ -241,7 +241,7 @@ Agate.Introspection.realized_rates
 
 ```julia
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Introspection
 
 bgc = Onyx.construct()

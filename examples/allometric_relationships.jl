@@ -3,7 +3,7 @@
 # Many plankton traits depend on organism size (allometry). Agate uses this to calculate the parameter
 # values of relevant parameters for each plankton size in the model.
 #
-# We will first look at the  default [Agate.jl-Onyx](@ref Onyx) relationship for maximum growth rate. We change
+# We will first look at the  default [Onyx](@ref Onyx) relationship for maximum growth rate. We change
 # only its exponent, compare the growth rates that Agate assigns to each phytoplankton
 # size, and then run the two versions in the same simple box model. We then replace the
 # built-in relationship with one based on [Ward et al. (2017)](https://doi.org/10.1086/689992)
@@ -18,7 +18,7 @@
 # ## Loading dependencies
 
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Introspection: pfts
 using Agate.Library.Allometry: AllometricParam, PowerLaw
 using OceanBioME
