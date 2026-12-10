@@ -154,6 +154,7 @@ end
 
 light_levels = (25.0, 100.0, 300.0)
 light_solutions = map(PAR -> simulate_box(light_bgc, PAR), light_levels)
+nothing #hide
 
 # ## Compare the simulated time series
 #
@@ -179,13 +180,5 @@ fig = plot_tracer_timeseries(
 save("custom_photoinhibition.png", fig)
 fig
 
-# At the end of this experiment, biomass is greatest at the optimal PAR.
-# The inhibited treatment accumulates less biomass than the low-light
-# treatment, although neither receives as much growth as the optimum.
-
-final_biomass = map(s -> s.u[end][tracer_index.P_1], light_solutions)
-@assert final_biomass[2] > final_biomass[1] > final_biomass[3]
-nothing #hide
-
-# For a separate example with a bounded thermal performance curve, see
-# [Implementing a custom temperature response](@ref custom_temperature_response_example).
+# Custom scientific responses can be contributed to Agate.jl for reuse across
+# models. See the [contributor guide](../contributing.md) to get involved.

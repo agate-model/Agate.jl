@@ -137,7 +137,7 @@ parameters = (;
 
 bgc = construct(ModelDefinition(; components, processes, parameters))
 initial_conditions = (; N=5.0, P_1=0.1)
-plankton_index = tracer_indices(bgc).P_1
+tracer_index = tracer_indices(bgc)
 nothing #hide
 
 # ## Simulate different temperatures
@@ -156,31 +156,34 @@ end
 
 temperatures = (8.0, 15.0, 20.0, 28.0)
 solutions = map(T -> simulate_temperature(bgc, T), temperatures)
+nothing #hide
 
-# ## Compare phytoplankton growth
+# ## Compare the simulated time series
 #
-# The custom thermal response controls the growth rate while the underlying
-# nitrogen uptake remains handled by the same `Growth` process. The warm and
-# cold treatments accumulate less biomass than the optimum-temperature case.
+# The temperature response changes the phytoplankton growth rate while the
+# `Growth` process transfers nitrogen from the nutrient pool into biomass.
+# The two panels show the resulting phytoplankton and dissolved nitrogen
+# concentrations across all four temperature treatments.
 
 runs = [
-    "T = $(Int(T)) degrees C" => (; P_1=solution[plankton_index, :]) for
+    "T = $(Int(T)) degrees C" =>
+        (; P_1=solution[tracer_index.P_1, :], N=solution[tracer_index.N, :]) for
     (T, solution) in zip(temperatures, solutions)
 ]
 
 fig = plot_tracer_timeseries(
     first(solutions).t ./ day,
     runs;
-    tracers=(:P_1,),
-    titles=("Phytoplankton",),
-    columns=1,
-    size=(820, 440),
+    tracers=(:P_1, :N),
+    titles=("Phytoplankton", "Dissolved nitrogen"),
+    columns=2,
+    size=(900, 400),
     legend_position=:lt,
 )
 save("custom_temperature_response.png", fig)
 fig
 
-final_biomass = map(s -> s.u[end][plankton_index], solutions)
+final_biomass = map(s -> s.u[end][tracer_index.P_1], solutions)
 @assert final_biomass[3] > final_biomass[2] > final_biomass[4] > final_biomass[1]
 nothing #hide
 
@@ -201,3 +204,6 @@ response_at_28
 
 # The [biogeochemical diagnostics guide](@ref biogeochemical_diagnostics_guide)
 # describes the other process and factor selectors.
+
+# Custom scientific responses can be contributed to Agate.jl for reuse across
+# models. See the [contributor guide](../contributing.md) to get involved.
