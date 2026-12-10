@@ -1,7 +1,7 @@
 # # [Predator-prey palatability](@id predator_prey_palatability_example)
 
 # This example compares two ways of configuring predator-prey palatability in
-# the [Agate.jl-Onyx](@ref Onyx) model. By default, the model computes the palatability matrix
+# the [Onyx](@ref Onyx) model. By default, the model computes the palatability matrix
 # from allometric traits based on the preferred predator:prey size ratio
 # (`optimum_predator_prey_ratio`, abbreviated here as `Vopt`). We will change
 # this default value to use a different optimum. Additionally, we will show how
@@ -16,7 +16,7 @@
 # CairoMakie.jl is used for plotting.
 
 using Agate
-using Onyx
+using Agate: Onyx
 
 using Agate.Introspection: interaction_matrix, tracer_names
 using Agate.Library.Light
