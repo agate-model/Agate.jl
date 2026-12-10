@@ -318,8 +318,11 @@ Agate.Construction.realize_trait_parameters
 Extend [`process_facts`](@ref Agate.Processes.process_facts) and
 [`process_rates`](@ref Agate.Compilation.process_rates) to define a custom process.
 Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
-Parameterized processes use `process_parameter_operands` to resolve their operands.
-Custom factors declare their inputs and evaluate them with `factor_value`.
+Parameterized processes use `process_parameter_operands` to resolve their
+operands. Custom factors declare their inputs and evaluate them with
+`factor_value`. See [Implementing a custom light response](@ref custom_photoinhibition_example)
+for a new formulation, and [Implementing a custom temperature response](@ref custom_temperature_response_example)
+for coupled parameter bounds in a runnable model.
 The following docstrings describe the extension contracts, including analytical
 specific rates for custom formulations.
 
@@ -328,6 +331,7 @@ Agate.Processes.CanonicalProcess
 Agate.Processes.process_id
 Agate.Processes.ParameterSlot
 Agate.Processes.parameter_slots
+Agate.Processes.parameter_ordered_slots
 Agate.Processes.process_facts
 Agate.Processes.FactorDriver
 Agate.Processes.FactorComponent

@@ -95,7 +95,7 @@ function _factor_op(
     )
 end
 
-# The compiled children occupy the sole TupleOp, after any direct factor inputs.
+# Compiled subfactors occupy the sole TupleOp, after any direct factor inputs.
 function compiled_subfactors(op::FactorOp, ::AbstractFactor)
     return only(operand.operands for operand in op.operands if operand isa TupleOp)
 end

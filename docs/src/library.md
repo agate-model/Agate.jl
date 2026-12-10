@@ -13,6 +13,9 @@ Agate.Library.Photosynthesis.exponential_light_limitation
 Agate.Library.Photosynthesis.geider_light_response
 ```
 
+The [custom light-response tutorial](@ref custom_photoinhibition_example)
+implements photoinhibition and compares growth under different irradiances.
+
 ## Nutrient responses
 
 ```@docs
@@ -35,6 +38,9 @@ Agate.Library.Nutrients.frank_tnorm
 ```@docs
 Agate.Library.Temperature.q10_temperature_factor
 ```
+
+The [custom temperature-response tutorial](@ref custom_temperature_response_example)
+implements a peaked thermal response with ordered physiological limits.
 
 ## Grazing and consumption
 

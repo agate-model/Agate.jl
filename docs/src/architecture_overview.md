@@ -18,21 +18,22 @@ A model passes through five stages during construction and simulation.
     canonical process identities, and realizes plankton functional types (PFTs)
     and their SizeClasses. It then determines tracer layout, process participants
     and required environmental drivers.
- 3. **Flux compilation** (`Compilation/`). Each biological rate and its
-    contributions to tracers are represented by a `RateSpec`. For example,
-    grazing can remove prey biomass, retain part in the consumer and route the
-    remainder to a material pool. Rates are collected into tracer tendencies;
-    tracer and parameter names are resolved to indices at construction time.
- 4. **Construction and replay** (`Construction/`). Parameter defaults and
-    overrides are realized independently of flux compilation. Direct
-    `ModelDefinition` construction and named model-family constructors share
-    the same scientific compilation path. Recipes record the inputs needed to
-    select and reconstruct a family configuration; the Julia environment
-    identifies the implementation.
+ 3. **Parameter planning** (`Processes/`, `Construction/`). `ParameterPlan`
+    assigns each parameter slot its realized axes, storage layout and
+    validation domain. Construction resolves numerical defaults and overrides
+    using this plan.
+ 4. **Rate and flux compilation** (`Compilation/`). A `RateSpec` associates
+    each biological rate with signed contributions to its destination tracers.
+    Tracer, driver and parameter references become indexed numerical operands;
+    the compiled flux terms form one equation per tracer.
  5. **Runtime and inspection** (`Runtime/`, `Diagnostics/`, `Introspection.jl`).
-    Compiled numerical terms evaluate biological tendencies. Diagnostics and
-    introspection use the realized model and retained host-side rate metadata.
-    Device kernels evaluate only the numerical terms needed at runtime.
+    The compiled equations evaluate biological tendencies. Diagnostics reuse
+    compiled rates and retained host-side metadata. Numerical kernels use the
+    indices and values needed at runtime.
+
+Named model families and direct `ModelDefinition` construction use this same
+path. Recipes record the configuration needed to reconstruct a model family;
+the Julia environment determines its implementation.
 
 The central data flow is:
 
@@ -74,6 +75,82 @@ process bindings and the realized layout to compile rates. Both branches meet
 when the runtime is assembled. Runtime indices implement the named tracer and
 parameter structure without repeated lookups.
 
+## From biological rates to tracer tendencies
+
+Consider a mortality process transferring nitrogen from a plankton tracer
+`P_1` to a detrital pool `D`. With linear mortality coefficient `m`, the
+positive loss rate is `r = m P_1`. The process routes that rate with opposite
+signs:
+
+```math
+\frac{\mathrm{d}P_1}{\mathrm{d}t} = -mP_1, \qquad
+\frac{\mathrm{d}D}{\mathrm{d}t} = +mP_1.
+```
+
+The two fluxes sum to zero, preserving the represented nitrogen inventory.
+Compilation separates three operations:
+
+ 1. `RateOp` reads indexed inputs and parameter values, calls the formulation's
+    `process_rate` method and evaluates any multiplicative factors.
+ 2. `FluxTerm` combines that rate with a signed, potentially parameter-dependent
+    routing weight.
+ 3. `StaticFluxEquation` sums the flux terms contributing to a tracer.
+
+A `RateSpec` retains each realized rate's participants and routes during model
+construction. That information also supports process-level introspection and
+diagnostics, while the runtime equations contain the compact numerical terms.
+This is how prognostic tendencies and diagnostic rates share the same scientific
+calculations. The [custom light-response example](@ref custom_photoinhibition_example)
+shows how a user-defined factor enters an existing growth process.
+
+### Optional plankton types and driver layout
+
+The realized plankton functional types determine which processes have active
+rates. When removing a PFT also removes its last use of an environmental
+driver, construction re-lowers the remaining rates against the reduced input
+layout. Otherwise, the first compiled rates are reused. The resulting
+`InputOp` indices always refer to the final tracer and auxiliary-field order.
+
+### Using Agate in your own model
+
+Agate calculates biological changes in tracer concentrations from processes
+such as plankton growth, grazing and mortality. You can use these calculations
+to build your own model: simulate a well-mixed water parcel, add them to a
+spatial ocean model, or combine Agate's plankton with nutrient and detritus
+processes from another biogeochemical model. The surrounding model advances
+tracer concentrations through time and, where relevant, transports them
+through space.
+
+| Example                        | Agate calculates                                        | The rest of your model supplies                                                                                  |
+|:------------------------------ |:------------------------------------------------------- |:---------------------------------------------------------------------------------------------------------------- |
+| Onyx in a SciML box model      | Biological changes in tracer concentrations.            | SciML integrates the ODEs with the chosen forcing.                                                               |
+| Agate with Oceananigans        | Biological tracer tendencies and sinking properties.    | Oceananigans handles spatial fields, transport and time stepping.                                                |
+| FrankenLOBSTER with OceanBioME | Size-structured plankton growth, grazing and mortality. | OceanBioME's LOBSTER provides the nutrient and detritus processes; Oceananigans advances the spatial simulation. |
+
+For example, `FrankenLOBSTER.construct(; grid)` creates an Agate-based
+plankton component. Passing that component as `plankton` to OceanBioME's
+`LOBSTER(grid; plankton, ...)` includes its growth, grazing and mortality in
+the larger nutrient--plankton--detritus model. The `NPDPlankton` adapter maps
+plankton uptake and waste exchanges to the pools owned by OceanBioME, while
+Agate continues to calculate the plankton process rates. See the
+[Onyx SciML box model](@ref sciml_box_model_example) and
+[FrankenLOBSTER OceanBioME box model](@ref frankenlobster_example).
+
+### Active parameters and differentiation
+
+An active-parameter selection changes numerical values while retaining the
+compiled model structure. The ordinary SciML RHS captures its parameterized
+model before stepping; active-parameter evaluation uses the selected values
+through `ParameterizedBGC`. Both paths evaluate the same compiled equations.
+
+The [forward-mode](@ref forward_mode_ad_onyx_sensitivity_example) and
+[reverse-mode](@ref reverse_mode_ad_onyx_sensitivity_example) examples compare
+sensitivities of specified Onyx objectives against numerical differences.
+The test suite also exercises a spatial OceanBioME/Oceananigans sensitivity.
+Such comparisons verify derivatives for the tested objectives and simulation
+setups; scientific equations are checked independently against their
+intended formulations.
+
 ## Scientific definitions and runtime layout
 
 The [scientific model concepts](scientific_model_concepts.md) explain biological
@@ -100,8 +177,11 @@ They participate in the same validation, canonicalization, parameter planning
 and compilation pipeline as built-in processes. Formulations and factors can be
 extended through the corresponding method-based slot and evaluation protocols.
 
-See the [extension interfaces](api.md) for method documentation and
-[scientific model concepts](scientific_model_concepts.md) for authoring examples.
+The [custom light-response example](@ref custom_photoinhibition_example) and
+[custom temperature-response example](@ref custom_temperature_response_example)
+show how to define and use new factors within an existing growth process.
+The [extension interfaces](api.md) document the methods for factors and
+custom process topologies.
 
 ## Biogeochemical diagnostics
 

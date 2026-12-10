@@ -74,12 +74,12 @@ end
 struct ExternalCompositeFormulation <: AbstractFormulation end
 struct ExternalCompositeFactor <: AbstractFactor
     formulation::ExternalCompositeFormulation
-    children::NamedTuple
+    factors::NamedTuple
     bindings::NamedTuple
 end
 Agate.Processes.authored_parameter_bindings(f::ExternalCompositeFactor) = f.bindings
 factor_inputs(::ExternalCompositeFactor) = (Agate.Processes.FactorDriver(:PAR),)
-factor_subfactors(f::ExternalCompositeFactor) = f.children
+factor_subfactors(f::ExternalCompositeFactor) = f.factors
 function Agate.Processes.parameter_slots(::ExternalCompositeFormulation)
     return (
         Agate.Processes.ParameterSlot(:minimum_scale, (:plankton,); domain=:positive),
@@ -90,9 +90,9 @@ function Agate.Processes.parameter_ordered_slots(::ExternalCompositeFormulation)
     return (:minimum_scale => :maximum_scale,)
 end
 function Agate.Processes.factor_value(
-    ::ExternalCompositeFormulation, light, children, low, high
+    ::ExternalCompositeFormulation, light, responses, low, high
 )
-    return (low + (high - low) * light / (1 + light)) * only(children)
+    return (low + (high - low) * light / (1 + light)) * only(responses)
 end
 
 @testset "Process authoring and canonicalization" begin

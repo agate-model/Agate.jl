@@ -67,6 +67,8 @@ sensitivity_examples = [
     "Reverse-mode AD sensitivity" => "reverse_mode_ad_onyx_sensitivity",
 ]
 model_definition_examples = [
+    "Implementing a custom light response" => "custom_photoinhibition",
+    "Implementing a custom temperature response" => "custom_temperature_response",
     "Model with mixotrophy" => "mixotrophy",
     "Model with bacterioplankton" => "detritus_bacteria",
 ]

@@ -245,14 +245,14 @@ function _factor_terms!(
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
             push!(terms, (DiagnosticFactor(op),))
         end
-        children = factor_subfactors(definition)
-        isempty(children) || _factor_terms!(
+        subfactors = factor_subfactors(definition)
+        isempty(subfactors) || _factor_terms!(
             labels,
             terms,
             process,
             tracer,
             selector,
-            children,
+            subfactors,
             compiled_subfactors(op, definition),
             factor_path,
         )
