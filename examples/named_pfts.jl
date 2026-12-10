@@ -21,7 +21,7 @@
 # CairoMakie.jl is used for plotting.
 
 using Agate
-using Onyx
+using Agate: Onyx
 
 using Agate.Introspection: tracer_names
 using OceanBioME

@@ -4,7 +4,7 @@
 # plankton community and the rates that drive it.
 
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Diagnostics
 using Agate.Introspection: tracer_names
 using OceanBioME

@@ -5,14 +5,14 @@
 #     We recommend familiarizing yourself with their user interface if you intend to make changes to the physical model setup.
 
 # This example changes the number of plankton size classes in the
-# [Onyx.jl](@ref Onyx) model.
+# [Onyx](@ref Onyx) model.
 
 # ## Loading dependencies
 # The example uses Agate.jl, Oceananigans.jl, and OceanBioME.jl for the ecosystem simulation.
 # CairoMakie.jl is used for plotting.
 
 using Agate
-using Onyx
+using Agate: Onyx
 
 using Agate.Introspection: tracer_names, plankton_tracers, plankton_diameters
 using Agate.Library.Light

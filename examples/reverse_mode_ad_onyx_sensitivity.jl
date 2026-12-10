@@ -8,7 +8,7 @@
 # jointly determine the palatability matrix.
 
 using Agate
-using Onyx
+using Agate: Onyx
 using Agate.Construction: active_traits, realize_trait_parameters
 using Agate.Library.Light: CyclicalPAR
 using ADTypes: AutoEnzyme

@@ -52,7 +52,7 @@ The resulting outputs share the local, SciML and field evaluation paths.
 For example, define total production across selected phytoplankton classes:
 
 ```julia
-using Onyx
+using Agate: Onyx
 using Agate.Diagnostics: NPP, biogeochemical_diagnostics
 import Agate.Diagnostics: diagnostic_terms
 
