@@ -13,9 +13,6 @@ using ..Components:
 using ..Processes:
     AbstractFactor,
     Growth,
-    Light,
-    Smith,
-    Geider,
     QuotaResponse,
     NutrientLimitation,
     Consumption,
@@ -25,6 +22,7 @@ using ..Processes:
     FactorDriver,
     FactorComponent,
     FactorPlanktonState,
+    FactorProcessParameter,
     factor_inputs,
     factor_subfactors,
     HeterotrophicConsumption,

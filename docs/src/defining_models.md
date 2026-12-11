@@ -152,6 +152,12 @@ declares its environmental inputs and parameter bindings. The existing
 `Growth` process applies that response to biological uptake and biomass
 production.
 
+A custom factor can also depend on a parameter of its enclosing process.
+For example, `FactorProcessParameter(:maximum_rate)` in `factor_inputs` reads
+Growth's rate scale, including its authored parameter binding. The factor's
+`factor_value` method receives that value in the declared input order, allowing
+light responses to depend on the potential growth rate.
+
 The following standalone examples define custom factors, construct a
 nutrient-phytoplankton model and simulate the effects of environmental conditions:
 

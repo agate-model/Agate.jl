@@ -52,7 +52,7 @@ export Light, NutrientLimitation, Temperature
 export Growth, NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
-export ParameterSlot
+export ParameterSlot, FactorProcessParameter
 export process_id, formulation, factors
 export authored_parameter_bindings
 export participants

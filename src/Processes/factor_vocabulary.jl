@@ -346,9 +346,26 @@ struct FactorPlanktonState <: AbstractFactorInput
     reference::PlanktonStateRef
 end
 
-"""Return the ordered semantic inputs read by a factor before its parameter slots."""
+"""Read one unqualified parameter slot from the enclosing scientific process.
+
+The name identifies a *process slot*, not a model parameter: authored bindings on the
+process resolve its actual parameter name and participant indices. For example,
+`FactorProcessParameter(:maximum_rate)` reads the current Growth rate scale.
+"""
+struct FactorProcessParameter <: AbstractFactorInput
+    slot::Symbol
+end
+
+"""Return the ordered semantic inputs passed to `factor_value`.
+
+Inputs are evaluated in declaration order, followed by the single tuple of nested
+`factor_subfactors` (if present) and then factor-owned `parameter_slots` in schema order.
+"""
 factor_inputs(::AbstractFactor) = ()
 factor_inputs(factor::Light) = (FactorDriver(factor.driver),)
+function factor_inputs(factor::Light{<:Union{Smith,Geider}})
+    return (FactorDriver(factor.driver), FactorProcessParameter(:maximum_rate))
+end
 function factor_inputs(factor::Temperature)
     return if isnothing(factor.component)
         (FactorDriver(factor.driver),)

@@ -325,7 +325,11 @@ Extend [`process_facts`](@ref Agate.Processes.process_facts) and
 Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
 Parameterized processes use `process_parameter_operands` to resolve their
 operands. Custom factors declare their inputs and evaluate them with
-`factor_value`. See [Implementing a custom light response](@ref custom_photoinhibition_example)
+`factor_value`. A `FactorProcessParameter(:maximum_rate)` input reads the enclosing
+process's `maximum_rate` slot, respecting the process's authored parameter binding.
+Inputs are supplied in `factor_inputs` tuple order, followed by a tuple of nested
+factors when present, then the factor's own parameter slots in declaration order.
+See [Implementing a custom light response](@ref custom_photoinhibition_example)
 for a new formulation, and [Implementing a custom temperature response](@ref custom_temperature_response_example)
 for coupled parameter bounds in a runnable model.
 The following docstrings describe the extension contracts, including analytical
@@ -341,6 +345,7 @@ Agate.Processes.process_facts
 Agate.Processes.FactorDriver
 Agate.Processes.FactorComponent
 Agate.Processes.FactorPlanktonState
+Agate.Processes.FactorProcessParameter
 Agate.Processes.factor_inputs
 Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
