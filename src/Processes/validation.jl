@@ -115,6 +115,18 @@ function _validate_factor_for_process(
             "process :$id factor path $path $(nameof(typeof(factor))) is not applicable to $(nameof(typeof(process)))",
         ),
     )
+    # Process parameter inputs refer to slots on the enclosing process, independently
+    # of the model parameter names chosen by its authored bindings.
+    for input in _resolve_factor_inputs(factor)
+        input isa FactorProcessParameter || continue
+        slots = parameter_slots(_parameter_slot_source(process))
+        any(slot -> slot.name === input.slot && isnothing(slot.qualify), slots) || throw(
+            ArgumentError(
+                "process :$id factor path $path requires unqualified process parameter " *
+                "slot :$(input.slot), which is not declared by $(nameof(typeof(process)))",
+            ),
+        )
+    end
     subfactors = _resolve_factor_subfactors(factor)
     if factor isa Union{NutrientResponse,QuotaResponse}
         factor_element = _factor_element(id, process, factor, components, path)

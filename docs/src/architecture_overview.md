@@ -101,7 +101,8 @@ construction. That information also supports process-level introspection and
 diagnostics, while the runtime equations contain the compact numerical terms.
 This is how prognostic tendencies and diagnostic rates share the same scientific
 calculations. The [custom light-response example](@ref custom_photoinhibition_example)
-shows how a user-defined factor enters an existing growth process.
+shows how a user-defined formulation is evaluated through the `Light` factor
+in an existing growth process.
 
 ### Optional plankton types and driver layout
 
@@ -179,9 +180,10 @@ extended through the corresponding method-based slot and evaluation protocols.
 
 The [custom light-response example](@ref custom_photoinhibition_example) and
 [custom temperature-response example](@ref custom_temperature_response_example)
-show how to define and use new factors within an existing growth process.
-The [extension interfaces](api.md) document the methods for factors and
-custom process topologies.
+show how to define new formulations and use them through the `Light` and
+`Temperature` factors in an existing growth process. The
+[extension interfaces](api.md) document the methods for custom factors and
+process topologies.
 
 ## Biogeochemical diagnostics
 

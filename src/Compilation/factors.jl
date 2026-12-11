@@ -1,19 +1,23 @@
 function _factor_input_operand(
-    input::FactorDriver, layout::ModelLayout, axis_positions::NamedTuple
+    input::FactorDriver, context::CompileContext, ::CanonicalProcess, ::NamedTuple
 )
-    return input_operand(layout, input.identity)
+    return input_operand(context.layout, input.identity)
 end
 
 function _factor_input_operand(
-    input::FactorComponent, layout::ModelLayout, axis_positions::NamedTuple
+    input::FactorComponent, context::CompileContext, ::CanonicalProcess, ::NamedTuple
 )
-    target = _scalar_component_target(layout, input.component)
-    return input_operand(layout, target)
+    target = _scalar_component_target(context.layout, input.component)
+    return input_operand(context.layout, target)
 end
 
 function _factor_input_operand(
-    input::FactorPlanktonState, layout::ModelLayout, axis_positions::NamedTuple
+    input::FactorPlanktonState,
+    context::CompileContext,
+    ::CanonicalProcess,
+    axis_positions::NamedTuple,
 )
+    layout = context.layout
     hasproperty(axis_positions, :plankton) || throw(
         ArgumentError(
             "plankton-state factor input requires a realized :plankton axis position"
@@ -30,10 +34,14 @@ function _factor_input_operand(
     return input_operand(layout, tracer)
 end
 
-function _factor_process_operands(
-    ::AbstractFactor, ::CompileContext, ::CanonicalProcess, ::NamedTuple
+function _factor_input_operand(
+    input::FactorProcessParameter,
+    context::CompileContext,
+    named::CanonicalProcess,
+    axis_positions::NamedTuple,
 )
-    return ()
+    ref = getproperty(named.binding_refs.process, input.slot)
+    return parameter_operand(ref, context, axis_positions)
 end
 
 _factor_inputs(factor::AbstractFactor, ::CanonicalProcess) = factor_inputs(factor)
@@ -43,16 +51,6 @@ function _factor_inputs(factor::QuotaResponse, named::CanonicalProcess)
     return (FactorPlanktonState(variable), FactorPlanktonState(reference))
 end
 
-function _factor_process_operands(
-    ::Light{Formulation},
-    context::CompileContext,
-    named::CanonicalProcess,
-    axis_positions::NamedTuple,
-) where {Formulation<:Union{Smith,Geider}}
-    ref = named.binding_refs.process.maximum_rate
-    return (parameter_operand(ref, context, axis_positions),)
-end
-
 function _factor_op(
     context::CompileContext,
     named::CanonicalProcess,
@@ -60,12 +58,10 @@ function _factor_op(
     refs,
     axis_positions::NamedTuple,
 )
-    layout = context.layout
     input_operands = Tuple(
-        _factor_input_operand(input, layout, axis_positions) for
+        _factor_input_operand(input, context, named, axis_positions) for
         input in _factor_inputs(factor, named)
     )
-    process_operands = _factor_process_operands(factor, context, named, axis_positions)
     subfactors = factor_subfactors(factor)
     subfactor_operands = if isempty(subfactors)
         ()
@@ -86,12 +82,7 @@ function _factor_op(
     )
     return FactorOp(
         formulation(factor),
-        (
-            input_operands...,
-            process_operands...,
-            subfactor_operands...,
-            parameter_operands...,
-        ),
+        (input_operands..., subfactor_operands..., parameter_operands...),
     )
 end
 

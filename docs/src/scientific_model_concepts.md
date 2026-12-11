@@ -136,10 +136,16 @@ how a value is stored from the participating organisms and interactions;
 model authors do not need to prescribe the array layout.
 
 `ConstructionParameter` and `DerivedDefault` support parameters calculated
-from other values during construction, for example an allometric interaction
-matrix. `ModelSetting` describes a model-family property that affects the
-constructed model but is not a parameter of an individual process, such as
-a carbon-to-nitrogen conversion ratio.
+from other values during construction, such as size-dependent predator–prey
+interaction matrices. Model authors can implement simple numerical derivations
+or prepare structural information for repeated evaluation. The
+[Derived interaction parameters](@ref derived_interaction_parameters_example)
+example demonstrates a custom derivation, its realized interaction matrix, and
+its effect on a simulated food web.
+
+`ModelSetting` describes a model-family property that affects the constructed
+model but is not a parameter of an individual process, such as a
+carbon-to-nitrogen conversion ratio.
 
 The [API reference](api.md) documents numerical parameter domains and
 advanced authoring methods. Compiler representation and parameter planning

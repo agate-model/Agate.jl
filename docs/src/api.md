@@ -67,8 +67,14 @@ Numerical parameters are defined in the model parameter system. For example,
 kernel. Parameterized nodes bind their formulation-local slots directly to model-level parameter
 names with `bindings=(...)`. Omitted slots bind by the same name; a `Symbol` explicitly renames
 or shares one parameter, while a one-level qualifier map handles repeated slots such as
-source-specific remineralization. Formulations and factors are extended
-through Julia methods. Custom process topologies use
+source-specific remineralization. Formulations and factors are extended through Julia methods.
+`Light` and `Temperature` accept custom `AbstractFormulation` subtypes with declared
+`parameter_slots` and a `factor_value` method. The wrappers resolve the
+environmental inputs and model parameter bindings. The
+[custom light](@ref custom_photoinhibition_example) and
+[custom temperature](@ref custom_temperature_response_example) examples demonstrate
+this interface with runnable box models. Use `AbstractFactor` when an additional
+input or nested factor contract is needed. Custom process topologies use
 `Processes.process_facts` and `Compilation.process_rates` to participate in
 the same validation, canonicalization and construction pipeline as built-in
 processes.
@@ -136,11 +142,16 @@ Agate.Parameters.ConstructionParameter
 Agate.Parameters.AbstractDefaultProvider
 Agate.Parameters.DerivedDefault
 Agate.Parameters.derive_default
+Agate.Parameters.prepare_default
 Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
 ```
+
+The [Derived interaction parameters](@ref derived_interaction_parameters_example)
+example uses `prepare_default` to implement a size-selective matrix in a
+complete grazing model.
 
 ## Model families and reproducible configurations
 
@@ -320,7 +331,11 @@ Extend [`process_facts`](@ref Agate.Processes.process_facts) and
 Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
 Parameterized processes use `process_parameter_operands` to resolve their
 operands. Custom factors declare their inputs and evaluate them with
-`factor_value`. See [Implementing a custom light response](@ref custom_photoinhibition_example)
+`factor_value`. A `FactorProcessParameter(:maximum_rate)` input reads the enclosing
+process's `maximum_rate` slot, respecting the process's authored parameter binding.
+Inputs are supplied in `factor_inputs` tuple order, followed by a tuple of nested
+factors when present, then the factor's own parameter slots in declaration order.
+See [Implementing a custom light response](@ref custom_photoinhibition_example)
 for a new formulation, and [Implementing a custom temperature response](@ref custom_temperature_response_example)
 for coupled parameter bounds in a runnable model.
 The following docstrings describe the extension contracts, including analytical
@@ -336,6 +351,7 @@ Agate.Processes.process_facts
 Agate.Processes.FactorDriver
 Agate.Processes.FactorComponent
 Agate.Processes.FactorPlanktonState
+Agate.Processes.FactorProcessParameter
 Agate.Processes.factor_inputs
 Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable

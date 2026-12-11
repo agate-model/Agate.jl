@@ -36,10 +36,9 @@ using Agate.Diagnostics: biogeochemical_diagnostics
 using Agate.Introspection: tracer_indices
 using Agate.Parameters: Parameter
 using Agate.Processes:
-    AbstractFactor,
     AbstractFormulation,
-    FactorDriver,
     Growth,
+    Temperature,
     ModelDefinition,
     Monod,
     NutrientResponse,
@@ -57,25 +56,14 @@ nothing #hide
 
 # ## Define the formulation
 #
-# `PeakedTemperature` identifies the equation. A separate factor type holds
-# its parameter bindings, allowing Agate to use the response in `Growth`.
+# `PeakedTemperature` identifies the equation. Its two parameter slots
+# are realized for each plankton class. The ordered-slot declaration enforces
+# `minimum_temperature < maximum_temperature` during construction and parameter
+# updates, keeping the physiological temperature interval meaningful.
+# The `Temperature` wrapper below reads the prescribed `temperature` driver.
 
 struct PeakedTemperature <: AbstractFormulation end
 
-struct PeakedTemperatureFactor <: AbstractFactor
-    formulation::PeakedTemperature
-    bindings::NamedTuple
-end
-nothing #hide
-
-# The factor reads the prescribed `temperature` driver. Its two parameter
-# slots are realized for each plankton class. The ordered-slot declaration
-# enforces `minimum_temperature < maximum_temperature` during model
-# construction and subsequent parameter updates, keeping the thermal interval
-# physically meaningful.
-
-Agate.Processes.authored_parameter_bindings(f::PeakedTemperatureFactor) = f.bindings
-Agate.Processes.factor_inputs(::PeakedTemperatureFactor) = (FactorDriver(:temperature),)
 function Agate.Processes.parameter_slots(::PeakedTemperature)
     return (
         ParameterSlot(:minimum_temperature, (:plankton,)),
@@ -109,9 +97,11 @@ components = (;
     ),
 )
 
-temperature_factor = PeakedTemperatureFactor(
-    PeakedTemperature(),
-    (; minimum_temperature=:minimum_temperature, maximum_temperature=:maximum_temperature),
+temperature_factor = Temperature(
+    PeakedTemperature();
+    bindings=(;
+        minimum_temperature=:minimum_temperature, maximum_temperature=:maximum_temperature
+    ),
 )
 
 processes = (;
@@ -189,13 +179,11 @@ nothing #hide
 
 # ## Inspect the compiled temperature response
 #
-# Diagnostics can evaluate the same temperature factor used in the simulated
-# growth rate. At 28 degrees Celsius, the illustrative curve has a value of
-# 0.36, compared with 1 at the 20-degree optimum.
+# Diagnostics evaluate the same compiled `Temperature` factor used in the
+# simulated growth rate. At 28 degrees Celsius, the curve evaluates to 0.36,
+# compared with 1 at the 20-degree optimum.
 
-temperature_diagnostic = biogeochemical_diagnostics(
-    bgc, PeakedTemperatureFactor; tracer=:P_1
-)
+temperature_diagnostic = biogeochemical_diagnostics(bgc, Temperature; tracer=:P_1)
 response_at_28 = only(
     temperature_diagnostic(bgc, initial_conditions; auxiliary=(; temperature=28.0))
 )

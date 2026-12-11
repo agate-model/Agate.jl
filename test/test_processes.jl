@@ -1,4 +1,6 @@
 using Test
+using ForwardDiff
+using Enzyme
 using Agate.Components: Plankton, Pool, PlanktonStateRef
 using Agate.Parameters: ConstantDefault, DerivedDefault, ConstructionParameter, Parameter
 using Agate.Processes:
@@ -37,7 +39,8 @@ using Agate.Processes:
     participants,
     PreferentialGrazing,
     parameter_slots,
-    FactorPlanktonState
+    FactorPlanktonState,
+    FactorProcessParameter
 
 import Agate.Processes: factor_inputs, factor_subfactors
 
@@ -72,13 +75,17 @@ end
 
 # Custom nested factors exercise the same compilation and diagnostic contracts as built-ins.
 struct ExternalCompositeFormulation <: AbstractFormulation end
+struct MissingProcessSlotFactor <: AbstractFactor end
+factor_inputs(::MissingProcessSlotFactor) = (FactorProcessParameter(:unavailable_rate),)
 struct ExternalCompositeFactor <: AbstractFactor
     formulation::ExternalCompositeFormulation
     factors::NamedTuple
     bindings::NamedTuple
 end
 Agate.Processes.authored_parameter_bindings(f::ExternalCompositeFactor) = f.bindings
-factor_inputs(::ExternalCompositeFactor) = (Agate.Processes.FactorDriver(:PAR),)
+function factor_inputs(::ExternalCompositeFactor)
+    return (Agate.Processes.FactorDriver(:PAR), FactorProcessParameter(:maximum_rate))
+end
 factor_subfactors(f::ExternalCompositeFactor) = f.factors
 function Agate.Processes.parameter_slots(::ExternalCompositeFormulation)
     return (
@@ -90,9 +97,31 @@ function Agate.Processes.parameter_ordered_slots(::ExternalCompositeFormulation)
     return (:minimum_scale => :maximum_scale,)
 end
 function Agate.Processes.factor_value(
-    ::ExternalCompositeFormulation, light, responses, low, high
+    ::ExternalCompositeFormulation, light, maximum_rate, responses, low, high
 )
-    return (low + (high - low) * light / (1 + light)) * only(responses)
+    return (low + (high - low) * light / (maximum_rate + light)) * only(responses)
+end
+
+# External formulations use the same compiled wrappers as Agate's built-in responses.
+struct TestPhotoinhibition <: AbstractFormulation end
+function Agate.Processes.parameter_slots(::TestPhotoinhibition)
+    return (Agate.Processes.ParameterSlot(:optimum, (:plankton,); domain=:positive),)
+end
+function Agate.Processes.factor_value(::TestPhotoinhibition, irradiance, optimum)
+    return (irradiance / optimum) * exp(1 - irradiance / optimum)
+end
+
+struct TestPeakedTemperature <: AbstractFormulation end
+function Agate.Processes.parameter_slots(::TestPeakedTemperature)
+    return (
+        Agate.Processes.ParameterSlot(:minimum, (:plankton,)),
+        Agate.Processes.ParameterSlot(:maximum, (:plankton,)),
+    )
+end
+Agate.Processes.parameter_ordered_slots(::TestPeakedTemperature) = (:minimum => :maximum,)
+function Agate.Processes.factor_value(::TestPeakedTemperature, T, minimum, maximum)
+    minimum < T < maximum || return zero(T)
+    return 4 * (T - minimum) * (maximum - T) / (maximum - minimum)^2
 end
 
 @testset "Process authoring and canonicalization" begin
@@ -106,6 +135,8 @@ end
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
     )
     @test formulation(light) isa Smith
+    @test last(factor_inputs(light)).slot === :maximum_rate
+    @test last(factor_inputs(Light(Geider(); driver=:PAR))).slot === :maximum_rate
     @test formulation(response) isa Monod
     @test formulation(inhibited) isa InhibitedMonod
     @test formulation(parker) isa Parker1993
@@ -173,6 +204,63 @@ end
     multi_driver_bgc = Agate.Construction.construct(multi_driver_definition)
     @test multi_driver_bgc(Val(:P_1), 0, 0, 0, 0, 2.0, 1.0, 2.0, 3.0) == 5.0
 
+    @testset "Custom Light and Temperature formulations" begin
+        light = Light(
+            TestPhotoinhibition(); driver=:PAR, bindings=(; optimum=:light_optimum)
+        )
+        temperature = Temperature(
+            TestPeakedTemperature(); bindings=(; minimum=:cold_limit, maximum=:warm_limit)
+        )
+        component_input = only(
+            factor_inputs(Temperature(TestPeakedTemperature(); component=:T))
+        )
+        @test component_input.component === :T
+
+        definition = ModelDefinition(;
+            components=multi_driver_definition.components,
+            processes=(;
+                growth=Growth(;
+                    plankton=:P, reference_resource=:N, factors=(; light, temperature)
+                ),
+            ),
+            parameters=(;
+                maximum_rate=Parameter(0.8),
+                light_optimum=Parameter(100.0),
+                cold_limit=Parameter(10.0),
+                warm_limit=Parameter(30.0),
+            ),
+        )
+        bgc = Agate.Construction.construct(definition)
+        state, auxiliary = (; N=4.0, P_1=0.1), (; PAR=50.0, temperature=25.0)
+        light_response = 0.5exp(0.5)
+        @test only(diagnostic_at(bgc, state, Light; auxiliary)) ≈ light_response
+        @test only(diagnostic_at(bgc, state, Temperature; auxiliary)) ≈ 0.75
+
+        args = (0, 0, 0, 0, values(state)..., values(auxiliary)...)
+        @test bgc(Val(:P_1), args...) ≈ 0.8 * state.P_1 * light_response * 0.75
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(; light_optimum=0.0)
+        )
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(; cold_limit=31.0)
+        )
+
+        active = Agate.Runtime.active_parameters(bgc; light_optimum=(:P_1,))
+        tendency(p) = Agate.Runtime.parameterized(bgc, p; active_parameters=active)(
+            Val(:P_1), args...
+        )
+        reference = -0.8 * state.P_1 * 0.75 * light_response / 200
+        @test ForwardDiff.derivative(p -> tendency([p]), 100.0) ≈ reference
+        gradient = zeros(1)
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Reverse),
+            Enzyme.Const(tendency),
+            Enzyme.Active,
+            Enzyme.Duplicated([100.0], gradient),
+        )
+        @test isapprox(only(gradient), reference; rtol=1e-5)
+    end
+
     @test_throws ArgumentError Agate.Construction.construct(
         ModelDefinition(;
             components=shared_driver_model.components,
@@ -204,11 +292,14 @@ end
         components=multi_driver_definition.components,
         processes=(
             growth=Growth(;
-                plankton=:P, reference_resource=:N, factors=(environment=composite,)
+                plankton=:P,
+                reference_resource=:N,
+                factors=(; environment=composite),
+                bindings=(; maximum_rate=:growth_capacity),
             ),
         ),
         parameters=(
-            maximum_rate=Parameter(2.0),
+            growth_capacity=Parameter(2.0),
             half=Parameter(1.0),
             minimum_scale=Parameter(0.2),
             maximum_scale=Parameter(0.8),
@@ -217,8 +308,26 @@ end
     bgc = Agate.Construction.construct(definition)
     state, auxiliary = (N=4.0, P_1=3.0), (PAR=2.0,)
     factor = diagnostic_at(bgc, state, ExternalCompositeFactor; auxiliary)
-    @test only(values(factor)) ≈ 0.48
+    @test only(values(factor)) ≈ 0.4
     @test only(diagnostic_at(bgc, state, NutrientResponse; auxiliary)) ≈ 0.8
+    modified = Agate.Construction.construct(
+        definition; parameter_overrides=(; growth_capacity=4.0)
+    )
+    @test only(values(diagnostic_at(modified, state, ExternalCompositeFactor; auxiliary))) ≈
+        0.32
+
+    active_rate = Agate.Runtime.active_parameters(bgc; growth_capacity=(:P_1,))
+    composite_response(rate) = only(
+        values(
+            diagnostic_at(
+                Agate.Runtime.parameterized(bgc, [rate]; active_parameters=active_rate),
+                state,
+                ExternalCompositeFactor;
+                auxiliary,
+            ),
+        ),
+    )
+    @test ForwardDiff.derivative(composite_response, 2.0) ≈ -0.06
     @test length(Agate.Diagnostics.biogeochemical_diagnostics(bgc, AbstractFactor)) == 2
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(minimum_scale=0.9,)
@@ -226,6 +335,21 @@ end
     active = Agate.Runtime.active_parameters(bgc; minimum_scale=(:P_1,))
     @test_throws ArgumentError Agate.Runtime.parameterized(
         bgc, [0.9]; active_parameters=active
+    )
+
+    invalid_slot = ModelDefinition(;
+        components=multi_driver_definition.components,
+        processes=(
+            growth=Growth(;
+                plankton=:P,
+                reference_resource=:N,
+                factors=(; bad=MissingProcessSlotFactor()),
+            ),
+        ),
+    )
+    @test occursin(
+        "unqualified process parameter slot :unavailable_rate",
+        canonicalization_error_message(invalid_slot),
     )
 
     invalid_growth = ModelDefinition(;

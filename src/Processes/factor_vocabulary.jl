@@ -187,17 +187,20 @@ function _canonical_participants(role::Symbol, values)
     return values
 end
 
-"""Light-dependent multiplicative Growth factor using the Growth rate scale."""
-struct Light{Formulation<:Union{Smith,Geider,ExponentialSaturation,Monod}} <: AbstractFactor
+"""Light-dependent multiplicative Growth factor.
+
+Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
+`driver` identifies the environmental irradiance field; `bindings` maps formulation
+slots to model parameters. Smith and Geider also read the enclosing Growth rate scale.
+"""
+struct Light{Formulation<:AbstractFormulation} <: AbstractFactor
     formulation::Formulation
     driver::Symbol
     bindings::NamedTuple
 end
 
 function Light(
-    formulation::Union{Smith,Geider,ExponentialSaturation,Monod};
-    driver::Symbol,
-    bindings::NamedTuple=NamedTuple(),
+    formulation::AbstractFormulation; driver::Symbol, bindings::NamedTuple=NamedTuple()
 )
     return Light(formulation, driver, _canonical_bindings(bindings))
 end
@@ -254,10 +257,11 @@ authored_parameter_bindings(factor::QuotaResponse) = factor.bindings
 
 """Temperature-dependent multiplicative process-rate factor.
 
+Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
 By default temperature is read from an external driver named `:temperature`. Pass `component`
 instead to read a scalar model component such as an Oceananigans temperature tracer.
 """
-struct Temperature{Formulation<:Q10,Driver,Component} <: AbstractFactor
+struct Temperature{Formulation<:AbstractFormulation,Driver,Component} <: AbstractFactor
     formulation::Formulation
     driver::Driver
     component::Component
@@ -265,7 +269,7 @@ struct Temperature{Formulation<:Q10,Driver,Component} <: AbstractFactor
 end
 
 function Temperature(
-    formulation::Q10;
+    formulation::AbstractFormulation;
     driver::Union{Nothing,Symbol}=nothing,
     component::Union{Nothing,Symbol}=nothing,
     bindings::NamedTuple=NamedTuple(),
@@ -346,9 +350,26 @@ struct FactorPlanktonState <: AbstractFactorInput
     reference::PlanktonStateRef
 end
 
-"""Return the ordered semantic inputs read by a factor before its parameter slots."""
+"""Read one unqualified parameter slot from the enclosing scientific process.
+
+The name identifies a *process slot*, not a model parameter: authored bindings on the
+process resolve its actual parameter name and participant indices. For example,
+`FactorProcessParameter(:maximum_rate)` reads the current Growth rate scale.
+"""
+struct FactorProcessParameter <: AbstractFactorInput
+    slot::Symbol
+end
+
+"""Return the ordered semantic inputs passed to `factor_value`.
+
+Inputs are evaluated in declaration order, followed by the single tuple of nested
+`factor_subfactors` (if present) and then factor-owned `parameter_slots` in schema order.
+"""
 factor_inputs(::AbstractFactor) = ()
 factor_inputs(factor::Light) = (FactorDriver(factor.driver),)
+function factor_inputs(factor::Light{<:Union{Smith,Geider}})
+    return (FactorDriver(factor.driver), FactorProcessParameter(:maximum_rate))
+end
 function factor_inputs(factor::Temperature)
     return if isnothing(factor.component)
         (FactorDriver(factor.driver),)

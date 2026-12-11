@@ -31,6 +31,7 @@ start with [Configuring existing models](@ref configuring_models_guide) instead.
 |:----------------------- |:-------------------------------------------- |
 | `NutrientResponse(...)` | How nutrient availability affects a process. |
 | `Light(...)`            | How light availability affects a process.    |
+| `Temperature(...)`      | How temperature affects a process.           |
 
 **`Parameter(...)`** defines numerical values controlling model behaviour,
 such as growth rates, nutrient affinities, and efficiencies.
@@ -105,6 +106,19 @@ nonliving organic matter, grazing of bacteria by zooplankton, and a temperature
 factor. These examples include their complete definitions and can be run as
 standalone Julia scripts.
 
+## Deriving interaction parameters
+
+Some process parameters depend on biological traits rather than being supplied
+individually. `ConstructionParameter` defines an input to a derivation, while
+`DerivedDefault` calculates the corresponding process parameter. For
+size-dependent matrices, `prepare_default` can calculate the fixed predator and
+prey mappings once, leaving a numerical function to evaluate as traits change.
+
+The [Derived interaction parameters](@ref derived_interaction_parameters_example)
+example implements a size-selective predator–prey preference, visualizes its
+realized matrices, and compares two closed food-web simulations. It also shows
+how construction traits can update the matrix without rebuilding the model.
+
 ## Choosing scientific formulations
 
 A *formulation* specifies how a process or factor responds to its inputs. In the
@@ -133,14 +147,24 @@ available responses.
 
 ### Implementing custom formulations
 
-New scientific responses can be introduced without defining a new growth
-process. A formulation provides the mathematical response, while a factor
-declares its environmental inputs and parameter bindings. The existing
-`Growth` process applies that response to biological uptake and biomass
-production.
+New light and temperature responses can be defined with an
+`AbstractFormulation`, its `parameter_slots`, and a numerical `factor_value`
+method. Pass the formulation to `Light(...; driver=:PAR, bindings=(; ...))` or
+`Temperature(...; bindings=(; ...))` to use it in a process. `Light` supplies the
+named irradiance driver; `Temperature` reads `:temperature` by default and can
+instead read a scalar model component. Formulation slots specify the parameter
+axes and numerical domains; `parameter_ordered_slots` can enforce ordered
+physiological limits.
 
-The following standalone examples define custom factors, construct a
-nutrient-phytoplankton model and simulate the effects of environmental conditions:
+For factors requiring additional environmental inputs, prognostic states, or
+nested responses, authors can define an `AbstractFactor` with `factor_inputs`
+and `factor_subfactors`. An input such as `FactorProcessParameter(:maximum_rate)`
+reads the enclosing Growth process's rate scale through its authored binding.
+The corresponding `factor_value` method receives operands in the declared
+order, followed by nested responses and factor-owned parameter slots.
+
+These standalone examples use the `Light` and `Temperature` wrappers, construct
+a nutrient-phytoplankton model, and simulate environmental responses:
 
   - [Implementing a custom light response](@ref custom_photoinhibition_example)
     adds photoinhibition and compares three irradiance treatments.

@@ -63,9 +63,7 @@ function _prepare_palatability(::Type{T}, diameters, consumers, prey) where {T<:
     end
 end
 
-function _prepare_parameter_default(
-    ::AllometricPalatability, ::Any, layout::ModelLayout, parameter
-)
+function prepare_default(::AllometricPalatability, ::Any, layout::ModelLayout, parameter)
     consumer_labels, prey_labels = parameter.storage_labels
     consumers = _plankton_entity_indices(layout, consumer_labels, parameter.name, :consumer)
     prey = _plankton_entity_indices(layout, prey_labels, parameter.name, :prey)
@@ -86,7 +84,7 @@ function _prepare_consumer_broadcast(::Type{T}, consumers, nresources) where {T<
     end
 end
 
-function _prepare_parameter_default(
+function prepare_default(
     ::BroadcastConsumerAcrossResources, ::Any, layout::ModelLayout, parameter
 )
     consumer_labels, resource_labels = parameter.storage_labels
