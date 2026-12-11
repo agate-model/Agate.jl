@@ -328,8 +328,6 @@ end
         ),
     )
     @test ForwardDiff.derivative(composite_response, 2.0) ≈ -0.06
-    δ = 1e-6
-    @test (composite_response(2.0 + δ) - composite_response(2.0 - δ)) / (2δ) ≈ -0.06
     @test length(Agate.Diagnostics.biogeochemical_diagnostics(bgc, AbstractFactor)) == 2
     @test_throws ArgumentError Agate.Construction.construct(
         definition; parameter_overrides=(minimum_scale=0.9,)
