@@ -3,7 +3,7 @@ using ..Parameters:
     DerivedDefault,
     NoDefault,
     DiameterIndexedVectorDefault,
-    _prepare_parameter_default
+    prepare_default
 
 using ..Processes:
     planned_parameter,
@@ -343,9 +343,12 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
                     join(string.(missing_deps), ", "),
                 ),
             )
-            kernel = _prepare_parameter_default(
-                provider.deriver, derivation_owner, layout, parameter
+            metadata = (;
+                name=parameter.name,
+                storage_shape=parameter.storage_shape,
+                storage_labels=parameter.storage_labels,
             )
+            kernel = prepare_default(provider.deriver, derivation_owner, layout, metadata)
             return _derived_evaluator(kernel, Val(provider.deps))
         end,
     )

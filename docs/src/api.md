@@ -136,6 +136,7 @@ Agate.Parameters.ConstructionParameter
 Agate.Parameters.AbstractDefaultProvider
 Agate.Parameters.DerivedDefault
 Agate.Parameters.derive_default
+Agate.Parameters.prepare_default
 Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability

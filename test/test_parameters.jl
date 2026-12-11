@@ -5,7 +5,8 @@ using Agate.Construction: active_traits, realize_trait_parameters
 using Test
 using Oceananigans.Architectures: GPU
 
-import Agate.Parameters: DerivedDefault, ConstructionParameter, Parameter, derive_default
+import Agate.Parameters:
+    DerivedDefault, ConstructionParameter, Parameter, derive_default, prepare_default
 
 struct AddOneDefault end
 
@@ -289,21 +290,83 @@ end
     end
 end
 
+# An external deriver prepares consumer indices and resource weights once.
+# Its numerical kernel retains only immutable numeric data, not ModelLayout.
+struct AsymmetricPalatability end
+
+function prepare_default(::AsymmetricPalatability, _owner, layout, parameter)
+    consumers, resources = parameter.storage_labels
+    entity_indices(labels) =
+        map(name -> something(findfirst(==(name), layout.size_classes)), labels)
+    consumer_indices = entity_indices(consumers)
+    resource_indices = entity_indices(resources)
+    T = layout.scalar_type
+    weights = T.(1:length(resources)) ./ T(100)
+    unit = one(T)
+    return params -> [
+        params.specificity[i] *
+        (unit + params.optimum_predator_prey_ratio[i] * weights[j]) *
+        (unit - params.protection[resource_indices[j]]) for
+        i in consumer_indices, j in eachindex(weights)
+    ]
+end
+
 # Exercise mixed scalar/matrix outputs and enough runtime entries to expose
 # boxing from a long tuple map; two selected traits share the matrix output.
 @testset "Enzyme trait map with mixed parameter storage" begin
     npz, scalar = direct_npz_definition(), derived_default_definition()
+    parameters = merge(
+        npz.parameters,
+        scalar.parameters,
+        (;
+            palatability_matrix=Parameter(
+                DerivedDefault(
+                    AsymmetricPalatability();
+                    deps=(:specificity, :optimum_predator_prey_ratio, :protection),
+                ),
+            ),
+        ),
+    )
     definition = Agate.Processes.ModelDefinition(;
         components=merge(npz.components, scalar.components),
         processes=merge(npz.processes, scalar.processes),
-        parameters=merge(npz.parameters, scalar.parameters),
+        parameters,
     )
+    pfts = (
+        P=(P=[1.0, 1.5, 2.0, 3.0, 4.0, 6.0],), Z=(Z=[10.0, 15.0, 20.0, 30.0, 40.0, 60.0],)
+    )
+    for T in (Float32, Float64)
+        bgc = Agate.Construction.construct(
+            definition;
+            plankton_pfts=pfts,
+            scalar_type=T,
+            parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
+        )
+        matrix = bgc.parameters.palatability_matrix
+        @test eltype(matrix) === T
+        @test matrix[1, 1] ≈ T(0.324)
+        @test matrix[1, 6] ≈ T(0.444)
+        protected = Agate.Construction.construct(
+            definition;
+            plankton_pfts=pfts,
+            scalar_type=T,
+            parameter_overrides=(
+                optimum_predator_prey_ratio=(Z_1=8.0,), protection=(P_1=0.25,)
+            ),
+        ).parameters.palatability_matrix
+        @test protected[1, 1] ≈ T(0.243)
+        @test protected[1, 2] ≈ matrix[1, 2]
+        overridden = Agate.Construction.construct(
+            definition;
+            plankton_pfts=pfts,
+            scalar_type=T,
+            parameter_overrides=(palatability_matrix=T(0.2),),
+        )
+        @test all(==(T(0.2)), overridden.parameters.palatability_matrix)
+    end
     traits = active_traits(
         definition;
-        plankton_pfts=(
-            P=(P=[1.0, 1.5, 2.0, 3.0, 4.0, 6.0],),
-            Z=(Z=[10.0, 15.0, 20.0, 30.0, 40.0, 60.0],),
-        ),
+        plankton_pfts=pfts,
         parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
         trait_selection=(
             base=true, specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)
@@ -313,6 +376,14 @@ end
     f = traits.parameter_map
     @test f(tau) == realize_trait_parameters(traits, tau) == traits.active_parameters.values
     @test length(traits.active_parameters) == 38 # two scalars and a 6×6 matrix
+    palatability = traits.bgc.parameters.palatability_matrix
+    @test size(palatability) == (6, 6)
+    @test palatability[1, 1] ≈ 0.324
+    @test palatability[1, 6] ≈ 0.444
+    @test palatability[6, 1] ≈ 0.33
+    changed = copy(tau)
+    changed[findfirst(==("specificity.Z_1"), traits.labels)] = 0.5
+    @test traits.parameter_map(changed) != f(tau)
     weights = collect(range(1.0, 2.0; length=length(traits.active_parameters)))
     gradient = trait_map_gradient(tau, f, weights)
     fd = map(eachindex(tau)) do i

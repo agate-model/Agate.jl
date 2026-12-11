@@ -6,6 +6,7 @@ export DerivedDefault
 export NoDefault
 export DiameterIndexedVectorDefault
 export derive_default
+export prepare_default
 
 """Abstract supertype for construction-time default providers.
 
@@ -64,10 +65,10 @@ end
 
 """Derive a parameter default from other resolved parameters.
 
-`deriver` is a setup-time strategy object. Custom derivers implement [`derive_default`](@ref);
-built-in context-sensitive providers may also use realized parameter metadata. `deps` names ordinary
-runtime parameters and/or construction-only [`ConstructionParameter`](@ref)
-values available to the derivation. Dependencies must be non-derived parameters.
+`deriver` is a setup-time strategy object. Custom derivers implement [`derive_default`](@ref)
+or [`prepare_default`](@ref) when the derivation uses realized storage metadata.
+`deps` names ordinary runtime parameters and/or construction-only
+[`ConstructionParameter`](@ref) values available to the derivation. Dependencies must be non-derived parameters.
 Evaluation follows materialization of direct defaults and explicit overrides.
 Construction-trait evaluation recomputes affected derived defaults at fixed model
 structure; explicitly overridden outputs stay fixed.
@@ -100,13 +101,21 @@ function derive_default(deriver, owner, context, params::NamedTuple)
     return throw(ArgumentError("derive_default is not implemented for $(typeof(deriver))."))
 end
 
-@inline _derive_parameter_default(deriver, owner, context, parameter, params::NamedTuple) =
-    derive_default(deriver, owner, context, params)
+"""Prepare a numerical kernel for a [`DerivedDefault`](@ref) provider.
 
-# Built-in context-sensitive derivations specialize preparation to resolve structural
-# indices once. Custom derivers retain the existing scientific extension hook.
-function _prepare_parameter_default(deriver, owner, context, parameter)
-    return params -> _derive_parameter_default(deriver, owner, context, parameter, params)
+Called once after realization of the model structure. `owner` is the model family or
+`ModelDefinition`, `layout` is the fixed realized layout, and `parameter` is a
+`NamedTuple` with `name`, `storage_shape` and `storage_labels` from the parameter
+plan. Return a callable `kernel(params::NamedTuple)` where `params` contains exactly
+the dependencies declared by `deps` in their declared order.
+
+Specialize this method to resolve structural axes and indices once, and capture only
+those prepared constants in the kernel. This keeps subsequent active-trait updates
+and differentiation focused on numerical operations. Simple providers can implement
+[`derive_default`](@ref) instead; the fallback below invokes it for each evaluation.
+"""
+function prepare_default(deriver, owner, layout, parameter)
+    return params -> derive_default(deriver, owner, layout, params)
 end
 
 """Indicates that a parameter has no default value.
