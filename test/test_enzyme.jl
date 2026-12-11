@@ -181,5 +181,13 @@ end
         @test length(gradient) == length(p0) == 3 && all(isfinite, gradient)
         @test all(x -> !iszero(x), fd)
         @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
+
+        # Check the reference derivative remains stable with a smaller perturbation.
+        delta = max(abs(p0[1]), 1e-5) * 5e-4
+        p_plus, p_minus = copy(p0), copy(p0)
+        p_plus[1] += delta
+        p_minus[1] -= delta
+        fd_half = (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
+        @test isapprox(fd[1], fd_half; rtol=1e-2, atol=1e-6)
     end
 end
