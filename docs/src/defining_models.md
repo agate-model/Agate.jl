@@ -105,6 +105,19 @@ nonliving organic matter, grazing of bacteria by zooplankton, and a temperature
 factor. These examples include their complete definitions and can be run as
 standalone Julia scripts.
 
+## Deriving interaction parameters
+
+Some process parameters depend on biological traits rather than being supplied
+individually. `ConstructionParameter` defines an input to a derivation, while
+`DerivedDefault` calculates the corresponding process parameter. For
+size-dependent matrices, `prepare_default` can calculate the fixed predator and
+prey mappings once, leaving a numerical function to evaluate as traits change.
+
+The [Derived interaction parameters](@ref derived_interaction_parameters_example)
+example implements a size-selective predator–prey preference, visualizes its
+realized matrices, and compares two closed food-web simulations. It also shows
+how construction traits can update the matrix without rebuilding the model.
+
 ## Choosing scientific formulations
 
 A *formulation* specifies how a process or factor responds to its inputs. In the

@@ -143,6 +143,10 @@ Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
 ```
 
+The [Derived interaction parameters](@ref derived_interaction_parameters_example)
+example uses `prepare_default` to implement a size-selective matrix in a
+complete grazing model.
+
 ## Model families and reproducible configurations
 
 Named model families use the same process compiler as direct definitions. A `ModelRecipe`
