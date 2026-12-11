@@ -31,6 +31,7 @@ start with [Configuring existing models](@ref configuring_models_guide) instead.
 |:----------------------- |:-------------------------------------------- |
 | `NutrientResponse(...)` | How nutrient availability affects a process. |
 | `Light(...)`            | How light availability affects a process.    |
+| `Temperature(...)`      | How temperature affects a process.           |
 
 **`Parameter(...)`** defines numerical values controlling model behaviour,
 such as growth rates, nutrient affinities, and efficiencies.
@@ -146,20 +147,24 @@ available responses.
 
 ### Implementing custom formulations
 
-New scientific responses can be introduced without defining a new growth
-process. A formulation provides the mathematical response, while a factor
-declares its environmental inputs and parameter bindings. The existing
-`Growth` process applies that response to biological uptake and biomass
-production.
+New light and temperature responses can be defined with an
+`AbstractFormulation`, its `parameter_slots`, and a numerical `factor_value`
+method. Pass the formulation to `Light(...; driver=:PAR, bindings=(; ...))` or
+`Temperature(...; bindings=(; ...))` to use it in a process. `Light` supplies the
+named irradiance driver; `Temperature` reads `:temperature` by default and can
+instead read a scalar model component. Formulation slots specify the parameter
+axes and numerical domains; `parameter_ordered_slots` can enforce ordered
+physiological limits.
 
-A custom factor can also depend on a parameter of its enclosing process.
-For example, `FactorProcessParameter(:maximum_rate)` in `factor_inputs` reads
-Growth's rate scale, including its authored parameter binding. The factor's
-`factor_value` method receives that value in the declared input order, allowing
-light responses to depend on the potential growth rate.
+For factors requiring additional environmental inputs, prognostic states, or
+nested responses, authors can define an `AbstractFactor` with `factor_inputs`
+and `factor_subfactors`. An input such as `FactorProcessParameter(:maximum_rate)`
+reads the enclosing Growth process's rate scale through its authored binding.
+The corresponding `factor_value` method receives operands in the declared
+order, followed by nested responses and factor-owned parameter slots.
 
-The following standalone examples define custom factors, construct a
-nutrient-phytoplankton model and simulate the effects of environmental conditions:
+These standalone examples use the `Light` and `Temperature` wrappers, construct
+a nutrient-phytoplankton model, and simulate environmental responses:
 
   - [Implementing a custom light response](@ref custom_photoinhibition_example)
     adds photoinhibition and compares three irradiance treatments.

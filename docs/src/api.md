@@ -67,8 +67,14 @@ Numerical parameters are defined in the model parameter system. For example,
 kernel. Parameterized nodes bind their formulation-local slots directly to model-level parameter
 names with `bindings=(...)`. Omitted slots bind by the same name; a `Symbol` explicitly renames
 or shares one parameter, while a one-level qualifier map handles repeated slots such as
-source-specific remineralization. Formulations and factors are extended
-through Julia methods. Custom process topologies use
+source-specific remineralization. Formulations and factors are extended through Julia methods.
+`Light` and `Temperature` accept custom `AbstractFormulation` subtypes with declared
+`parameter_slots` and a `factor_value` method. The wrappers resolve the
+environmental inputs and model parameter bindings. The
+[custom light](@ref custom_photoinhibition_example) and
+[custom temperature](@ref custom_temperature_response_example) examples demonstrate
+this interface with runnable box models. Use `AbstractFactor` when an additional
+input or nested factor contract is needed. Custom process topologies use
 `Processes.process_facts` and `Compilation.process_rates` to participate in
 the same validation, canonicalization and construction pipeline as built-in
 processes.

@@ -32,10 +32,9 @@ using Agate.Construction: construct
 using Agate.Introspection: tracer_indices
 using Agate.Parameters: Parameter
 using Agate.Processes:
-    AbstractFactor,
     AbstractFormulation,
-    FactorDriver,
     Growth,
+    Light,
     ModelDefinition,
     Monod,
     NutrientResponse,
@@ -56,28 +55,13 @@ nothing #hide
 
 # ## Define the formulation
 #
-# `Photoinhibition` identifies the scientific equation. The separate
-# `PhotoinhibitionFactor` makes that equation available to Agate's processes
-# and stores the names of the parameters used by this particular model.
-# This separation allows the same scientific response to be used with different
-# parameter bindings.
+# `Photoinhibition` identifies the scientific equation. A formulation declares
+# its parameter slots, and the `Light` wrapper supplies the environmental
+# irradiance and the model-specific parameter bindings. The optimal irradiance
+# is strictly positive for every realized plankton class.
 
 struct Photoinhibition <: AbstractFormulation end
 
-struct PhotoinhibitionFactor <: AbstractFactor
-    formulation::Photoinhibition
-    bindings::NamedTuple
-end
-nothing #hide
-
-# To compile the factor, Agate needs an environmental input and a parameter.
-# `factor_inputs` requests PAR from the prescribed conditions, rather than
-# from a model tracer. `parameter_slots` requires a positive optimum irradiance
-# for each realized plankton class. `authored_parameter_bindings` maps that
-# slot to a parameter supplied during model construction.
-
-Agate.Processes.authored_parameter_bindings(f::PhotoinhibitionFactor) = f.bindings
-Agate.Processes.factor_inputs(::PhotoinhibitionFactor) = (FactorDriver(:PAR),)
 function Agate.Processes.parameter_slots(::Photoinhibition)
     return (ParameterSlot(:optimal_irradiance, (:plankton,); domain=:positive),)
 end
@@ -91,12 +75,12 @@ nothing #hide
 Agate.Processes.factor_value(::Photoinhibition, I, I_opt) = (I / I_opt) * exp(1 - I / I_opt)
 nothing #hide
 
-# Finally, create the factor used by the model below. The binding associates
-# the formulation's `optimal_irradiance` slot with the model parameter of the
-# same name; its numerical value is supplied in `parameters` during construction.
+# Use `Light` to read the prescribed PAR driver. Its binding associates
+# the `optimal_irradiance` slot with the model parameter of the same name.
+# The numerical optimum is supplied when the model is constructed.
 
-light_factor = PhotoinhibitionFactor(
-    Photoinhibition(), (; optimal_irradiance=:optimal_irradiance)
+light_factor = Light(
+    Photoinhibition(); driver=:PAR, bindings=(; optimal_irradiance=:optimal_irradiance)
 )
 nothing #hide
 

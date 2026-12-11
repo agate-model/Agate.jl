@@ -1,5 +1,6 @@
 using Test
 using ForwardDiff
+using Enzyme
 using Agate.Components: Plankton, Pool, PlanktonStateRef
 using Agate.Parameters: ConstantDefault, DerivedDefault, ConstructionParameter, Parameter
 using Agate.Processes:
@@ -101,6 +102,28 @@ function Agate.Processes.factor_value(
     return (low + (high - low) * light / (maximum_rate + light)) * only(responses)
 end
 
+# External formulations use the same compiled wrappers as Agate's built-in responses.
+struct TestPhotoinhibition <: AbstractFormulation end
+function Agate.Processes.parameter_slots(::TestPhotoinhibition)
+    return (Agate.Processes.ParameterSlot(:optimum, (:plankton,); domain=:positive),)
+end
+function Agate.Processes.factor_value(::TestPhotoinhibition, irradiance, optimum)
+    return (irradiance / optimum) * exp(1 - irradiance / optimum)
+end
+
+struct TestPeakedTemperature <: AbstractFormulation end
+function Agate.Processes.parameter_slots(::TestPeakedTemperature)
+    return (
+        Agate.Processes.ParameterSlot(:minimum, (:plankton,)),
+        Agate.Processes.ParameterSlot(:maximum, (:plankton,)),
+    )
+end
+Agate.Processes.parameter_ordered_slots(::TestPeakedTemperature) = (:minimum => :maximum,)
+function Agate.Processes.factor_value(::TestPeakedTemperature, T, minimum, maximum)
+    minimum < T < maximum || return zero(T)
+    return 4 * (T - minimum) * (maximum - T) / (maximum - minimum)^2
+end
+
 @testset "Process authoring and canonicalization" begin
     @test Agate.ModelDefinition === ModelDefinition
 
@@ -180,6 +203,63 @@ end
     @test driver_identities(multi_driver_model) == (:temperature, :wind)
     multi_driver_bgc = Agate.Construction.construct(multi_driver_definition)
     @test multi_driver_bgc(Val(:P_1), 0, 0, 0, 0, 2.0, 1.0, 2.0, 3.0) == 5.0
+
+    @testset "Custom Light and Temperature formulations" begin
+        light = Light(
+            TestPhotoinhibition(); driver=:PAR, bindings=(; optimum=:light_optimum)
+        )
+        temperature = Temperature(
+            TestPeakedTemperature(); bindings=(; minimum=:cold_limit, maximum=:warm_limit)
+        )
+        component_input = only(
+            factor_inputs(Temperature(TestPeakedTemperature(); component=:T))
+        )
+        @test component_input.component === :T
+
+        definition = ModelDefinition(;
+            components=multi_driver_definition.components,
+            processes=(;
+                growth=Growth(;
+                    plankton=:P, reference_resource=:N, factors=(; light, temperature)
+                ),
+            ),
+            parameters=(;
+                maximum_rate=Parameter(0.8),
+                light_optimum=Parameter(100.0),
+                cold_limit=Parameter(10.0),
+                warm_limit=Parameter(30.0),
+            ),
+        )
+        bgc = Agate.Construction.construct(definition)
+        state, auxiliary = (; N=4.0, P_1=0.1), (; PAR=50.0, temperature=25.0)
+        light_response = 0.5exp(0.5)
+        @test only(diagnostic_at(bgc, state, Light; auxiliary)) ≈ light_response
+        @test only(diagnostic_at(bgc, state, Temperature; auxiliary)) ≈ 0.75
+
+        args = (0, 0, 0, 0, values(state)..., values(auxiliary)...)
+        @test bgc(Val(:P_1), args...) ≈ 0.8 * state.P_1 * light_response * 0.75
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(; light_optimum=0.0)
+        )
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(; cold_limit=31.0)
+        )
+
+        active = Agate.Runtime.active_parameters(bgc; light_optimum=(:P_1,))
+        tendency(p) = Agate.Runtime.parameterized(bgc, p; active_parameters=active)(
+            Val(:P_1), args...
+        )
+        reference = -0.8 * state.P_1 * 0.75 * light_response / 200
+        @test ForwardDiff.derivative(p -> tendency([p]), 100.0) ≈ reference
+        gradient = zeros(1)
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Reverse),
+            Enzyme.Const(tendency),
+            Enzyme.Active,
+            Enzyme.Duplicated([100.0], gradient),
+        )
+        @test isapprox(only(gradient), reference; rtol=1e-5)
+    end
 
     @test_throws ArgumentError Agate.Construction.construct(
         ModelDefinition(;

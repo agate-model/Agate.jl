@@ -187,17 +187,20 @@ function _canonical_participants(role::Symbol, values)
     return values
 end
 
-"""Light-dependent multiplicative Growth factor using the Growth rate scale."""
-struct Light{Formulation<:Union{Smith,Geider,ExponentialSaturation,Monod}} <: AbstractFactor
+"""Light-dependent multiplicative Growth factor.
+
+Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
+`driver` identifies the environmental irradiance field; `bindings` maps formulation
+slots to model parameters. Smith and Geider also read the enclosing Growth rate scale.
+"""
+struct Light{Formulation<:AbstractFormulation} <: AbstractFactor
     formulation::Formulation
     driver::Symbol
     bindings::NamedTuple
 end
 
 function Light(
-    formulation::Union{Smith,Geider,ExponentialSaturation,Monod};
-    driver::Symbol,
-    bindings::NamedTuple=NamedTuple(),
+    formulation::AbstractFormulation; driver::Symbol, bindings::NamedTuple=NamedTuple()
 )
     return Light(formulation, driver, _canonical_bindings(bindings))
 end
@@ -254,10 +257,11 @@ authored_parameter_bindings(factor::QuotaResponse) = factor.bindings
 
 """Temperature-dependent multiplicative process-rate factor.
 
+Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
 By default temperature is read from an external driver named `:temperature`. Pass `component`
 instead to read a scalar model component such as an Oceananigans temperature tracer.
 """
-struct Temperature{Formulation<:Q10,Driver,Component} <: AbstractFactor
+struct Temperature{Formulation<:AbstractFormulation,Driver,Component} <: AbstractFactor
     formulation::Formulation
     driver::Driver
     component::Component
@@ -265,7 +269,7 @@ struct Temperature{Formulation<:Q10,Driver,Component} <: AbstractFactor
 end
 
 function Temperature(
-    formulation::Q10;
+    formulation::AbstractFormulation;
     driver::Union{Nothing,Symbol}=nothing,
     component::Union{Nothing,Symbol}=nothing,
     bindings::NamedTuple=NamedTuple(),
