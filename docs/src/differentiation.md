@@ -8,7 +8,7 @@ Agate exposes biological parameters as numerical inputs to compiled process equa
 
 **Reverse mode** propagates a scalar objective back to many parameters. An objective such as cumulative particulate export at a specified depth can therefore yield gradients with respect to growth, grazing, nutrient affinity, mortality, remineralization and trait-derived interaction parameters.
 
-The [forward-mode example](@ref forward_mode_ad_onyx_sensitivity_example) follows phytoplankton sensitivity to its growth rate over time. The [reverse-mode 1D column example](@ref reverse_mode_ad_column_example) simulates two size-structured phytoplankton populations over a year, plots their depth–time distributions and particulate export, and differentiates annual export at 100 m. It validates the remineralisation gradient against an independently reconstructed finite-difference experiment.
+The [forward-mode example](@ref forward_mode_ad_onyx_sensitivity_example) follows phytoplankton sensitivity to its growth rate in a SciML box model. The [1D column simulation](@ref 1D_column_example) and [reverse-mode column example](@ref reverse_mode_ad_column_example) share an [idealised seasonal column setup](@ref column_setup_example): a 200 m grid, prescribed irradiance and mixed-layer diffusivity, initial populations and sinking detritus. The reverse-mode example plots depth–time plankton distributions and particulate export, differentiates annual export at 100 m, and checks the remineralisation gradient against independently reconstructed finite differences.
 
 ## Scientific parameters and derived runtime values
 

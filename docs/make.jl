@@ -55,16 +55,12 @@ configuration_examples = [
 simulation_examples = [
     "Onyx in a SciML box model" => "sciml_box_model",
     "FrankenLOBSTER in an OceanBioME box model" => "frankenlobster",
+    "1D water column" => "1D_column",
 ]
-
-if BUILD_COLUMN_EXAMPLE
-    push!(simulation_examples, "1D water column" => "1D_column")
-end
 
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
     "Forward-mode AD sensitivity" => "forward_mode_ad_onyx_sensitivity",
-    "Reverse-mode AD in a SciML box model" => "reverse_mode_ad_onyx_sensitivity",
     "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]
 model_definition_examples = [
@@ -105,11 +101,23 @@ for (_, filename) in example_catalogue
             repo_root_url="https://github.com/agate-model/Agate.jl",
             # Avoid JuliaFormatter rewriting NamedTuple literals like `(; x=1)` into invalid syntax.
             format=false,
-            execute=filename != "reverse_mode_ad_column" || BUILD_COLUMN_EXAMPLE,
+            execute=!(filename in ("1D_column", "reverse_mode_ad_column")) || BUILD_COLUMN_EXAMPLE,
             postprocess=replace_silly_warning,
         )
     end
 end
+
+# Make the shared column configuration available as a reader-facing example.
+Literate.markdown(
+    joinpath(EXAMPLES_DIR, "column_setup.jl"),
+    OUTPUT_DIR;
+    flavor=Literate.DocumenterFlavor(),
+    repo_root_url="https://github.com/agate-model/Agate.jl",
+    format=false,
+    execute=false,
+    codefence="```julia" => "```",
+    credit=false,
+)
 
 # Publish the reusable plotting functions as readable Julia source.
 Literate.markdown(
@@ -149,6 +157,7 @@ makedocs(;
             "Available models" =>
                 ["Onyx" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
             "Running simulations" => generated_pages(simulation_examples),
+            "Idealised 1D column setup" => "generated/column_setup.md",
             "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(
                 ["Overview" => "configuring_models.md"],

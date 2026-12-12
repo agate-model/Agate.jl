@@ -1,169 +1,102 @@
 # # [1D water column example](@id 1D_column_example)
 
-# !!! info
-#     This example uses [Oceananigans.jl](https://clima.github.io/OceananigansDocumentation/stable/) and [OceanBioME.jl](https://oceanbiome.github.io/OceanBioME.jl/stable/).
-#     We recommend familiarizing yourself with their user interface if you intend to make changes to the physical model setup.
-
-# In this example we run a default [Onyx](@ref Onyx) model inside a simple 1D water column model.
-# The physical model setup is based on an example provided in the OceanBioME.jl documentation and represents an idealized 200m deep North Atlantic time series.
-
-# ## Loading dependencies
-# The example uses Agate.jl, Oceananigans.jl, and OceanBioME.jl for the ocean simulations.
-# CairoMakie is used for plotting.
+# We simulate two phytoplankton and two zooplankton size classes in a 200 m
+# North Atlantic water column, with seasonal irradiance and vertical mixing.
+# Oceananigans advances the physical and biological state, while OceanBioME
+# couples the Onyx ecosystem to the column. The shared
+# [column configuration](@ref column_setup_example) also provides the physical
+# setting for the reverse-mode export sensitivity example.
 
 using Agate
 using Agate: Onyx
-
 using Agate.Introspection: tracer_groups
-using OceanBioME
-using OceanBioME: Biogeochemistry
 using Oceananigans
-using Oceananigans.Fields: FunctionField
-using Oceananigans.Units
+using Oceananigans.Units: day
 using CairoMakie
 
-const year = years = 365day
-nothing #hide
+include(pkgdir(Agate, "examples", "column_setup.jl"))
+using .AgateColumn: GRID, NZ, DEPTH, Δz, Δt, YEAR, SINKING_SPEED,
+                    seasonal_PAR, seasonal_diffusivity, make_column
 
-# ## Ecosystem model
+# ## Seasonal light and mixing
 
-# First, we construct our ecosystem model.
-# Here, we use a default 2 phytoplankton, 2 zooplankton `Agate.jl-Onyx` ecosystem model.
+# The prescribed mixed-layer depth produces stronger diffusivity near the
+# surface during the mixing season. Irradiance varies with season and depth.
+# Both forcing functions are evaluated at the column's physical coordinates.
 
-bgc = Onyx.construct()
+times = 0:day:YEAR
+depths = -DEPTH:Δz:0.0
+irradiance = [seasonal_PAR(0, 0, z, t) for t in times, z in depths]
+diffusivity = [seasonal_diffusivity(0, 0, z, t) for t in times, z in depths]
+
+fig = Figure(; size=(900, 620))
+ax = Axis(fig[1, 1]; xlabel="Time (days)", ylabel="Depth (m)", title="Irradiance")
+heatmap!(ax, times ./ day, depths, irradiance)
+ax = Axis(fig[2, 1]; xlabel="Time (days)", ylabel="Depth (m)", title="Vertical diffusivity")
+heat = heatmap!(ax, times ./ day, depths, log10.(diffusivity))
+Colorbar(fig[:, 2], heat; label="log₁₀(κ / m² s⁻¹)")
+fig
+
+# ## Ecosystem and physical model
+
+# The size-structured ecosystem contains two phytoplankton and two
+# zooplankton classes, dissolved nutrient and sinking detritus.
+# Onyx sets the detritus sinking speed; `make_column` supplies the same initial
+# concentrations, seasonal forcings, host model and timestepper used for
+# sensitivity calculations.
+
+bgc = Onyx.construct(; grid=GRID, sinking_tracers=(; D=SINKING_SPEED))
 groups = tracer_groups(bgc)
+model = make_column(bgc)
 nothing #hide
 
-# ## Forcings
+# ## One-year simulation
 
-# Second, we define the model physical forcings. In this example, mixed layer depth (MLD) forces the physical mixing (diffusivity), while PAR influences plankton photosynthesis.
-#diffusivity
-@inline function diffusivity(x, y, z, t)
-    H(t, t₀, t₁) = ifelse(t₀ < t < t₁, 1.0, 0.0)
-    function fmld1(t)
-        return H(t, 50days, year) *
-               (1 / (1 + exp(-(t - 100days) / 5days))) *
-               (1 / (1 + exp((t - 330days) / 25days)))
-    end
-    function MLD(t)
-        return -(
-            10 +
-            340 * (
-                1 - fmld1(year - eps(year)) * exp(-mod(t, year) / 25days) -
-                fmld1(mod(t, year))
-            )
-        )
-    end
-    return 1e-2 * (1 + tanh((z - MLD(t)) / 10)) / 2 + 1e-4
-end
+# Save daily tracer profiles so that the resulting seasonal distributions can
+# be inspected after the simulation.
 
-#irradiance
-@inline function seasonal_PAR(x, y, z, t)
-    PAR⁰ =
-        60 *
-        (1 - cos((t + 15days) * 2π / year)) *
-        (1 / (1 + 0.2 * exp(-((mod(t, year) - 200days) / 50days)^2))) + 2
-    return PAR⁰ * exp(0.2 * z)
-end
-
-#plots
-t_range = 0.0:days:(365.0 * days)  # Time range from 0 to 365 days
-z_range = -200.0:10.0:0.0  # Depth range from -200m to 0m
-x, y, z = 0.0, 0.0, 0.0
-κₜ_values = [diffusivity(x, y, z, t) for t in t_range, z in z_range]
-PAR_values = [seasonal_PAR(x, y, z, t) for t in t_range, z in z_range]
-
-fig_forcing = Figure(; resolution=(800, 600), fontsize=14)
-ax1 = Axis(fig_forcing[1, 1]; xlabel="Time (days)", ylabel="Depth (m)", title="irradiance")
-CairoMakie.heatmap!(ax1, t_range ./ days, z_range, PAR_values; colormap=:viridis)
-
-ax2 = Axis(fig_forcing[2, 1]; xlabel="Time (days)", ylabel="Depth (m)", title="diffusivity")
-CairoMakie.heatmap!(ax2, t_range ./ days, z_range, κₜ_values; colormap=:viridis)
-
-fig_forcing
-
-# ## Physical model
-
-grid = RectilinearGrid(; size=(1, 1, 20), extent=(20meters, 20meters, 200meters))
-clock = Clock(; time=zero(grid))
-PAR = FunctionField{Center,Center,Center}(seasonal_PAR, grid; clock)
-light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
-nothing #hide
-
-bgc_model = Biogeochemistry(bgc; light_attenuation)
-nothing #hide
-
-full_model = NonhydrostaticModel(
-    grid;
-    clock,
-    timestepper=:QuasiAdamsBashforth2,
-    closure=ScalarDiffusivity(
-        VerticallyImplicitTimeDiscretization(); ν=diffusivity, κ=diffusivity
-    ),
-    biogeochemistry=bgc_model,
-)
-nothing #hide
-
-# ## Initial conditions
-
-set!(full_model; N=7.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05, D=0.0) # mmol N / m³
-
-# ## Simulation
 filename = "N2P2ZD_column.jld2"
-
-simulation = Simulation(full_model; Δt=1hours, stop_time=1year)
-
+simulation = Simulation(model; Δt, stop_time=YEAR)
 simulation.output_writers[:profiles] = JLD2Writer(
-    full_model,
-    full_model.tracers;
-    filename=filename,
-    schedule=TimeInterval(1day),
+    model,
+    model.tracers;
+    filename,
+    schedule=TimeInterval(day),
     overwrite_files=true,
 )
-
 run!(simulation)
 nothing #hide
 
-# ## Plotting
+# ## Plankton and nutrient profiles
 
-#Load time series data
-timeseries = NamedTuple{keys(full_model.tracers)}(
-    FieldTimeSeries(filename, "$field") for field in keys(full_model.tracers)
+# Plot each tracer with a separate colour scale to reveal its depth–time
+# structure. Detritus has a downward sinking velocity of 2 m per day.
+
+timeseries = NamedTuple{keys(model.tracers)}(
+    FieldTimeSeries(filename, string(field)) for field in keys(model.tracers)
 )
-nothing #hide
+tracer_names = [groups.plankton..., groups.nonplankton...]
 
-# Use Agate's introspection helpers to recover the structural tracer layout
-all_keys = [groups.plankton..., groups.nonplankton...]
-nothing #hide
-
-#Create figure with appropriate size
 fig = Figure(; size=(800, 1200), fontsize=16)
-
-#Plot all fields
-for (i, key) in enumerate(all_keys)
-    x_nodes, y_nodes, z_nodes = nodes(timeseries[key])
-    z_vals = collect(z_nodes)
-    times = collect(timeseries[key].times / days)
+for (i, tracer) in enumerate(tracer_names)
+    _, _, z_nodes = nodes(timeseries[tracer])
+    saved_days = collect(timeseries[tracer].times ./ day)
 
     ax = Axis(
         fig[i, 1];
-        title="$(key) concentration (mmol N / m³)",
+        title="$(tracer) concentration (mmol N m⁻³)",
         xlabel="Time (days)",
-        ylabel="z (m)",
-        limits=((0, 365), (-200, 0)),
+        ylabel="Depth (m)",
+        limits=((0, YEAR / day), (-DEPTH, 0)),
     )
-    hm = heatmap!(
+    heat = heatmap!(
         ax,
-        times,
-        z_vals,
-        Float32.(interior(timeseries[key], 1, 1, :, :)');
-        colormap=:viridis,
+        saved_days,
+        collect(z_nodes),
+        Float32.(interior(timeseries[tracer], 1, 1, :, :)');
         rasterize=true,
-    )  # Rasterize for smaller output
-    Colorbar(fig[i, 2], hm)
+    )
+    Colorbar(fig[i, 2], heat)
 end
-
-#Save figure
 save("N2P2ZD_column.png", fig)
-
-fig  # Display the figure
+fig
