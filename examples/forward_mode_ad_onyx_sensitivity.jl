@@ -16,9 +16,6 @@ using Printf
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
 
-const TRACERS = (:N, :D, :P_1, :P_2, :Z_1, :Z_2)
-nothing #hide
-
 # ## Static model and active parameter
 
 # We construct the model once and let `Agate.Runtime.ode_problem` read P_1's
@@ -26,8 +23,9 @@ nothing #hide
 # calls only this active entry becomes a dual number; the stored model parameters
 # remain ordinary floating-point values.
 
-const BGC = Onyx.construct()
-const ACTIVE = Agate.Runtime.active_parameters(BGC; maximum_growth_rate=(:P_1,))
+bgc = Onyx.construct()
+active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
+@assert required_biogeochemical_tracers(bgc) == (:N, :D, :P_1, :P_2, :Z_1, :Z_2)
 
 # Here `theta[1]` is the maximum growth rate of `P_1`. The `P_2` growth rate and
 # omitted zooplankton entries are held fixed at the model defaults.
@@ -36,25 +34,15 @@ const ACTIVE = Agate.Runtime.active_parameters(BGC; maximum_growth_rate=(:P_1,))
 
 # We define a small standalone ODE through Agate.jl's SciML problem helper.
 
-function initial_conditions(::Type{T}) where {T}
-    return T[7.0, 1.0, 0.01, 0.01, 0.05, 0.05]
-end
-
-constant_PAR(::Type{T}) where {T} = T(100.0)
-
-function solve_onyx(theta; saveat=range(0.0, 365day; length=366))
+function solve_onyx(theta, bgc, active; saveat)
     T = eltype(theta)
-
-    required_biogeochemical_tracers(BGC) == TRACERS ||
-        error("Unexpected Onyx tracer order: $(required_biogeochemical_tracers(BGC))")
-
     problem = Agate.Runtime.ode_problem(
-        BGC,
-        initial_conditions(T),
+        bgc,
+        T[7.0, 1.0, 0.01, 0.01, 0.05, 0.05],
         (first(saveat), last(saveat));
         p=theta,
-        active_parameters=ACTIVE,
-        auxiliary=(; PAR=t -> constant_PAR(T)),
+        active_parameters=active,
+        auxiliary=(; PAR=t -> T(100.0)),
     )
 
     return solve(problem, Tsit5(); saveat=saveat, abstol=1e-10, reltol=1e-10)
@@ -64,14 +52,8 @@ nothing #hide
 # We expose the `P_1` trajectory (e.g. biomass values over time) as a vector-valued function of one parameter.
 # This is the function that ForwardDiff.jl differentiates.
 
-function p_1_trajectory(theta; saveat=range(0.0, 365day; length=366))
-    sol = solve_onyx(theta; saveat=saveat)
-    values = reduce(hcat, sol.u)
-    return vec(values[3, :])
-end
-
-function p_1_solution(mu; saveat=range(0.0, 365day; length=366))
-    sol = solve_onyx([mu]; saveat=saveat)
+function p_1_trajectory(theta, bgc, active; saveat)
+    sol = solve_onyx(theta, bgc, active; saveat)
     values = reduce(hcat, sol.u)
     return vec(values[3, :])
 end
@@ -82,20 +64,15 @@ nothing #hide
 # We compute the time-dependent sensitivity of `P_1` to its own maximum growth rate.
 # A central finite difference provides a simple independent check.
 
-function finite_difference_p_1_trajectory(mu0, delta; saveat)
-    plus = p_1_trajectory([mu0 + delta]; saveat=saveat)
-    minus = p_1_trajectory([mu0 - delta]; saveat=saveat)
-    return (plus .- minus) ./ (2delta)
-end
-
 saveat = collect(range(0.0, 365day; length=366))
 mu0 = 0.7 / day
 delta = mu0 * 1e-6
 
-baseline = p_1_solution(mu0; saveat=saveat)
-J = ForwardDiff.jacobian(theta -> p_1_trajectory(theta; saveat=saveat), [mu0])
-forwarddiff_sensitivity = J[:, 1]
-finite_difference_sensitivity = finite_difference_p_1_trajectory(mu0, delta; saveat=saveat)
+trajectory = theta -> p_1_trajectory(theta, bgc, active; saveat)
+baseline = trajectory([mu0])
+forwarddiff_sensitivity = ForwardDiff.jacobian(trajectory, [mu0])[:, 1]
+finite_difference_sensitivity =
+    (trajectory([mu0 + delta]) .- trajectory([mu0 - delta])) ./ (2delta)
 
 @printf("Final dP_1/dmu, ForwardDiff:       %.8e\n", forwarddiff_sensitivity[end])
 @printf("Final dP_1/dmu, finite difference: %.8e\n", finite_difference_sensitivity[end])
