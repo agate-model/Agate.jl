@@ -50,10 +50,7 @@ end
 @testset "Reactant GPU: Agate / OceanBioME trajectory gradient" begin
     rate = 1.0f-5
     grid = RectilinearGrid(
-        ReactantState(), Float32;
-        size=4,
-        z=(-4.0f0, 0.0f0),
-        topology=(Flat, Flat, Bounded),
+        ReactantState(), Float32; size=4, z=(-4.0f0, 0.0f0), topology=(Flat, Flat, Bounded)
     )
     bgc = Agate.Construction.construct(growth_definition(rate); grid)
     active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
@@ -69,11 +66,11 @@ end
 
     rates = Reactant.to_rarray(Float32[rate])
     @info "Compiling GPU host trajectory"
-    compiled_endpoint = Reactant.@compile raise=true raise_first=true sync=true endpoint!(
+    compiled_endpoint = Reactant.@compile raise = true raise_first = true sync = true endpoint!(
         rates, model
     )
     @info "Compiling GPU host trajectory gradient"
-    compiled_gradient = Reactant.@compile raise=true raise_first=true sync=true endpoint_and_gradient!(
+    compiled_gradient = Reactant.@compile raise = true raise_first = true sync = true endpoint_and_gradient!(
         rates, model
     )
 
@@ -84,7 +81,7 @@ end
     fd = finite_difference(1.0f-6)
     fd_half = finite_difference(5.0f-7)
 
-    @info "GPU Oceananigans trajectory sensitivity" primal=Float64(result.val) ad fd fd_half
+    @info "GPU Oceananigans trajectory sensitivity" primal = Float64(result.val) ad fd fd_half
     @test ad > 0
     @test isapprox(fd, fd_half; rtol=2e-2)
     @test isapprox(ad, fd_half; rtol=2e-2)

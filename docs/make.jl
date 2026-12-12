@@ -64,7 +64,8 @@ end
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
     "Forward-mode AD sensitivity" => "forward_mode_ad_onyx_sensitivity",
-    "Reverse-mode AD sensitivity" => "reverse_mode_ad_onyx_sensitivity",
+    "Reverse-mode AD in a SciML box model" => "reverse_mode_ad_onyx_sensitivity",
+    "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]
 model_definition_examples = [
     "Derived interaction parameters" => "derived_interaction_parameters",
@@ -104,7 +105,7 @@ for (_, filename) in example_catalogue
             repo_root_url="https://github.com/agate-model/Agate.jl",
             # Avoid JuliaFormatter rewriting NamedTuple literals like `(; x=1)` into invalid syntax.
             format=false,
-            execute=true,
+            execute=filename != "reverse_mode_ad_column" || BUILD_COLUMN_EXAMPLE,
             postprocess=replace_silly_warning,
         )
     end
@@ -157,7 +158,10 @@ makedocs(;
                 ["Biogeochemical diagnostics" => "biogeochemical_diagnostics.md"],
                 generated_pages(diagnostic_examples),
             ),
-            "Sensitivity and differentiation" => generated_pages(sensitivity_examples),
+            "Sensitivity and differentiation" => vcat(
+                ["Differentiable modelling" => "differentiation.md"],
+                generated_pages(sensitivity_examples),
+            ),
         ],
         "Defining models" => vcat(
             [

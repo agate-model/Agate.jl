@@ -41,13 +41,13 @@ end
     function total_rate(mu)
         parameters = CUDA.fill(Float32(mu), n)
         rates = similar(parameters)
-        CUDA.@sync CUDA.@cuda threads=n rate_kernel!(rates, parameters, biomass, PAR)
+        CUDA.@sync CUDA.@cuda threads = n rate_kernel!(rates, parameters, biomass, PAR)
         return sum(Array(rates))
     end
 
     parameters = CUDA.fill(mu0, n)
     derivatives = similar(parameters)
-    CUDA.@sync CUDA.@cuda threads=n derivative_kernel!(
+    CUDA.@sync CUDA.@cuda threads = n derivative_kernel!(
         derivatives, parameters, biomass, PAR
     )
     ad = sum(Array(derivatives))
