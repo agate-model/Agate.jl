@@ -39,9 +39,8 @@ settings = (; Δt, nsteps)
 
 bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
 active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
-τ = copy(active.values)
-ratio = only(τ)
-(; trait=only(active.labels), ratio)
+ratio = only(active.values)
+nothing #hide
 
 # ## Configure the column
 #
@@ -110,17 +109,17 @@ function realize_parameters!(p, tau, parameter_map)
 end
 
 mode = Enzyme.set_runtime_activity(Enzyme.Forward)
-p = realize_parameters(active, τ)
+p = realize_parameters(active, active.values)
 dp = zero(p)
 Enzyme.autodiff(
     mode,
     realize_parameters!,
     Enzyme.Const,
     Enzyme.Duplicated(p, dp),
-    Enzyme.Duplicated(τ, [1.0]),
+    Enzyme.Duplicated(active.values, [1.0]),
     Enzyme.Const(active.parameter_map),
 )
-@assert p ≈ realize_parameters(active, τ)
+@assert p ≈ realize_parameters(active, active.values)
 @assert all(isfinite, dp) && any(!iszero, dp)
 nothing #hide
 
