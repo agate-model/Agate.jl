@@ -122,26 +122,16 @@ end
 end
 
 # Differentiate a weighted runtime vector without compiling an ODE adjoint.
-function weighted_trait_parameters(tau, parameter_map, weights)
-    p = parameter_map(tau)
-    total = zero(eltype(tau))
-    for i in eachindex(p, weights)
-        total += p[i] * weights[i]
-    end
-    return total
-end
+weighted_trait_parameters(tau, parameter_map, weights) = sum(parameter_map(tau) .* weights)
 
 function trait_map_gradient(tau, parameter_map, weights)
-    gradient = zeros(eltype(tau), length(tau))
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(weighted_trait_parameters),
-        Enzyme.Active,
-        Enzyme.Duplicated(copy(tau), gradient),
+    return Enzyme.gradient(
+        Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal),
+        weighted_trait_parameters,
+        copy(tau),
         Enzyme.Const(parameter_map),
         Enzyme.Const(weights),
-    )
-    return gradient
+    ).derivs[1]
 end
 
 function trait_finite_difference(f, tau; h=1e-5)

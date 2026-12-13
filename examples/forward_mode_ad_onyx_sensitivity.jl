@@ -21,7 +21,9 @@ using Oceananigans.Units: day
 # We construct the model once and let `Agate.Runtime.ode_problem` read P_1's
 # maximum growth rate from the ODE parameter vector. During ForwardDiff.jl
 # calls only this active entry becomes a dual number; the stored model parameters
-# remain ordinary floating-point values.
+# remain ordinary floating-point values. For sensitivity to allometric coefficients
+# and construction traits, use the scientific input map in the
+# [reverse-mode column example](@ref reverse_mode_ad_column_example).
 
 bgc = Onyx.construct()
 active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))

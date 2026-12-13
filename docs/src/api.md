@@ -334,9 +334,11 @@ Enzyme differentiates the numerical map with runtime activity enabled.
 `traits.parameter_map` is the numerical map for an already checked, one-based trait
 vector with the same floating-point element type as `traits.values`. Recompute the
 runtime objective gradient at each current `p`, then differentiate the weighted sum
-of `parameter_map(tau)` with those runtime gradient weights held fixed. This applies
-the chain rule without recompiling model equations. Custom numerical derivers must
-support Enzyme differentiation and treat dependency values and retained context as read-only.
+of `parameter_map(tau)` with those runtime gradient weights held fixed. This
+vector-Jacobian product returns a gradient in `traits.labels` order, including
+allometric coefficients and construction traits, without recompiling model equations.
+Custom numerical derivers must support Enzyme differentiation and treat dependency
+values and retained context as read-only.
 The original configuration and recipe retain their baseline scientific meaning;
 updated trait vectors are independent inference inputs.
 See the [reverse-mode column example](@ref reverse_mode_ad_column_example) for

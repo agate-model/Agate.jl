@@ -91,9 +91,10 @@ nothing #hide
 
 # ## Propagate the trait perturbation
 #
-# First compute the directional derivative of the realized runtime parameters
-# with respect to the selected trait. Enzyme propagates ordinary floating-point
-# values and their tangents through the trait map.
+# First compute the directional derivative of the realised runtime parameters
+# with respect to the selected trait. The same scientific input map used for
+# the [reverse-mode column](@ref reverse_mode_ad_column_example) supplies the
+# realised parameters and their tangents.
 #
 # Then pass those parameter tangents through the same Oceananigans time
 # steps used for simulation. If `p(r)` is the realized parameter vector for

@@ -1,4 +1,7 @@
 using Agate
+using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Parameters: DiameterIndexedVectorDefault, Parameter
 using Enzyme
 using OceanBioME
 using Oceananigans
@@ -14,6 +17,10 @@ function _spatial_ad_endpoint!(p, model, dt, nsteps)
         biology
     end
     copyto!(runtime.parameters.p, p)
+    return _spatial_endpoint!(model, dt, nsteps)
+end
+
+function _spatial_endpoint!(model, dt, nsteps)
     for _ in 1:nsteps
         Oceananigans.time_step!(model, dt)
     end
@@ -28,6 +35,7 @@ end
         z=(-1, 0),
         topology=(Oceananigans.Flat, Oceananigans.Flat, Oceananigans.Bounded),
     )
+    law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
     definition = Agate.ModelDefinition(;
         components=(
             N=Agate.Components.Pool(:nitrogen),
@@ -44,14 +52,22 @@ end
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
-        parameters=(maximum_growth_rate=Agate.Parameters.Parameter(mu),),
+        parameters=(;
+            maximum_growth_rate=Parameter(
+                DiameterIndexedVectorDefault(law(mu, 0.0); default=0)
+            ),
+        ),
     )
-    bgc = Agate.Construction.construct(definition; grid)
-    active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
-
-    function make_model(rate, wrapped)
-        runtime = Agate.Runtime.parameterized(bgc, [rate]; active_parameters=active)
-        biology = wrapped ? OceanBioME.Biogeochemistry(runtime) : runtime
+    traits = active_traits(
+        definition;
+        grid,
+        trait_selection=(; maximum_growth_rate=(; prefactor=true, exponent=true)),
+    )
+    (; bgc, active_parameters) = traits
+    p = realize_trait_parameters(traits, traits.values)
+    runtime() = Agate.Runtime.parameterized(bgc, copy(p); active_parameters)
+    function make_model(biology, wrapped)
+        biology = wrapped ? OceanBioME.Biogeochemistry(biology) : biology
         model = Oceananigans.HydrostaticFreeSurfaceModel(
             grid;
             biogeochemistry=biology,
@@ -60,38 +76,74 @@ end
         Oceananigans.set!(model; N=1.0, P_1=0.1)
         return model
     end
-    objective(rate, wrapped) =
-        _spatial_ad_endpoint!([rate], make_model(rate, wrapped), dt, nsteps)
+    function objective(rate, wrapped)
+        ordinary = Agate.Construction.construct(
+            definition; grid, parameter_overrides=(; maximum_growth_rate=rate)
+        )
+        return _spatial_endpoint!(make_model(ordinary, wrapped), dt, nsteps)
+    end
     finite_difference(wrapped, h) =
         (objective(mu + h, wrapped) - objective(mu - h, wrapped)) / (2h)
 
-    wrapped = make_model(mu, true)
-    @test hasproperty(wrapped.biogeochemistry, :underlying_biogeochemistry)
+    wrapped = make_model(runtime(), true)
     mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
     result = Enzyme.gradient(
-        mode, _spatial_ad_endpoint!, [mu], wrapped, Enzyme.Const(dt), Enzyme.Const(nsteps)
+        mode,
+        _spatial_ad_endpoint!,
+        copy(p),
+        wrapped,
+        Enzyme.Const(dt),
+        Enzyme.Const(nsteps),
     )
     gradient = only(result.derivs[1])
 
     wrapped_fd = finite_difference(true, 1e-7)
-    @test isapprox(objective(mu, true), objective(mu, false); rtol=1e-12)
+    @test isapprox(result.val, objective(mu, false); rtol=1e-12)
     @test wrapped_fd > 0 # More growth increases terminal phytoplankton biomass.
     @test isapprox(wrapped_fd, finite_difference(true, 5e-8); rtol=1e-4)
     @test isapprox(wrapped_fd, finite_difference(false, 1e-7); rtol=1e-10)
     @test isapprox(gradient, wrapped_fd; rtol=1e-5)
 
-    # One forward-mode direction through the same host and numerical objective.
-    model = make_model(mu, true)
+    # Propagate one scientific-input direction through the map and the host.
+    function realize_parameters!(p, tau, parameter_map)
+        copyto!(p, parameter_map(tau))
+        return nothing
+    end
+    forward = Enzyme.set_runtime_activity(Enzyme.Forward)
+    dp = zero(p)
+    Enzyme.autodiff(
+        forward,
+        realize_parameters!,
+        Enzyme.Const,
+        Enzyme.Duplicated(p, dp),
+        Enzyme.Duplicated(copy(traits.values), [0.0, 1.0]),
+        Enzyme.Const(traits.parameter_map),
+    )
+    model = make_model(runtime(), true)
     tangent = only(
         Enzyme.autodiff(
-            Enzyme.set_runtime_activity(Enzyme.Forward),
+            forward,
             _spatial_ad_endpoint!,
             Enzyme.Duplicated,
-            Enzyme.Duplicated([mu], [1.0]),
+            Enzyme.Duplicated(copy(p), dp),
             Enzyme.Duplicated(model, Enzyme.make_zero(model)),
             Enzyme.Const(dt),
             Enzyme.Const(nsteps),
         ),
     )
-    @test isapprox(tangent, wrapped_fd; rtol=1e-5)
+
+    # Pull back the same simulation gradient to the scientific inputs.
+    weighted_parameters(tau, parameter_map, weights) = sum(parameter_map(tau) .* weights)
+    scientific_gradient = Enzyme.gradient(
+        mode,
+        weighted_parameters,
+        copy(traits.values),
+        Enzyme.Const(traits.parameter_map),
+        Enzyme.Const(result.derivs[1]),
+    ).derivs[1]
+    h = 1e-4
+    exponent_fd = (objective(law(mu, h), true) - objective(law(mu, -h), true)) / (2h)
+    @test scientific_gradient[1] ≈ gradient
+    @test isapprox(scientific_gradient[2], exponent_fd; rtol=1e-5)
+    @test isapprox(tangent, exponent_fd; rtol=1e-5)
 end
