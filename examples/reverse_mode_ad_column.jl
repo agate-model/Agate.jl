@@ -243,7 +243,8 @@ finite_differences = map(eachindex(θ)) do i
     plus[i] += h
     minus[i] -= h
     derivative =
-        (export_at_inputs(plus, grid, settings) - export_at_inputs(minus, grid, settings)) / (2h)
+        (export_at_inputs(plus, grid, settings) - export_at_inputs(minus, grid, settings)) /
+        (2h)
     return θ[i] * derivative / result.val
 end
 @assert all(isapprox.(elasticities, finite_differences; rtol=1e-3, atol=1e-6))
