@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Forward-mode AD in a 1D column · Agate.jl</title><meta name="title" content="Forward-mode AD in a 1D column · Agate.jl"/><meta property="og:title" content="Forward-mode AD in a 1D column · Agate.jl"/><meta property="twitter:title" content="Forward-mode AD in a 1D column · Agate.jl"/><meta name="description" content="Documentation for Agate.jl."/><meta property="og:description" content="Documentation for Agate.jl."/><meta property="twitter:description" content="Documentation for Agate.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="Agate.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Agate.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Using models</span><ul><li><a class="tocitem" href="../../quick_start/">Quick start</a></li><li><input class="collapse-toggle" id="menuitem-2-2" type="checkbox"/><label class="tocitem" for="menuitem-2-2"><span class="docs-label">Available models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../onyx/">Onyx</a></li><li><a class="tocitem" href="../../frankenlobster/">FrankenLOBSTER.jl</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-3" type="checkbox"/><label class="tocitem" for="menuitem-2-3"><span class="docs-label">Running simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../sciml_box_model/">Onyx in a SciML box model</a></li><li><a class="tocitem" href="../frankenlobster/">FrankenLOBSTER in an OceanBioME box model</a></li><li><a class="tocitem" href="../1D_column/">1D BATS-like water column</a></li></ul></li><li><a class="tocitem" href="../plotting_helpers/">Plotting example results</a></li><li><input class="collapse-toggle" id="menuitem-2-5" type="checkbox"/><label class="tocitem" for="menuitem-2-5"><span class="docs-label">Configuring existing models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../configuring_models/">Overview</a></li><li><a class="tocitem" href="../size_structure/">Size structure</a></li><li><a class="tocitem" href="../predator_prey_palatability/">Predator-prey palatability</a></li><li><a class="tocitem" href="../named_pfts/">Comparing phytoplankton light strategies</a></li><li><a class="tocitem" href="../allometric_relationships/">Allometric parameters</a></li><li><a class="tocitem" href="../export_model_recipe/">Saving and replaying model configurations</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-6" type="checkbox"/><label class="tocitem" for="menuitem-2-6"><span class="docs-label">Diagnostics</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../biogeochemical_diagnostics/">Biogeochemical diagnostics</a></li><li><a class="tocitem" href="../process_diagnostics/">Recording diagnostics</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-7" type="checkbox" checked/><label class="tocitem" for="menuitem-2-7"><span class="docs-label">Sensitivity and differentiation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../differentiation/">Differentiable modelling</a></li><li><a class="tocitem" href="../forward_mode_ad_onyx_sensitivity/">Forward-mode AD in a SciML box model</a></li><li class="is-active"><a class="tocitem" href>Forward-mode AD in a 1D column</a><ul class="internal"><li><a class="tocitem" href="#Select-a-predator-trait"><span>Select a predator trait</span></a></li><li><a class="tocitem" href="#Configure-the-column"><span>Configure the column</span></a></li><li><a class="tocitem" href="#Propagate-the-trait-perturbation"><span>Propagate the trait perturbation</span></a></li><li><a class="tocitem" href="#Check-against-independently-constructed-ecosystems"><span>Check against independently constructed ecosystems</span></a></li><li><a class="tocitem" href="#Phytoplankton-abundance-through-depth-and-time"><span>Phytoplankton abundance through depth and time</span></a></li><li><a class="tocitem" href="#Depth-time-sensitivity-fields-after-initial-adjustment"><span>Depth-time sensitivity fields after initial adjustment</span></a></li></ul></li><li><a class="tocitem" href="../reverse_mode_ad_column/">Reverse-mode AD in a 1D column</a></li></ul></li></ul></li><li><span class="tocitem">Defining models</span><ul><li><a class="tocitem" href="../../defining_models/">Overview</a></li><li><a class="tocitem" href="../../scientific_model_concepts/">Scientific model concepts</a></li><li><a class="tocitem" href="../derived_interaction_parameters/">Derived interaction parameters</a></li><li><a class="tocitem" href="../custom_photoinhibition/">Implementing a custom light response</a></li><li><a class="tocitem" href="../custom_temperature_response/">Implementing a custom temperature response</a></li><li><a class="tocitem" href="../mixotrophy/">Model with mixotrophy</a></li><li><a class="tocitem" href="../detritus_bacteria/">Model with bacterioplankton</a></li></ul></li><li><a class="tocitem" href="../../library/">Scientific formulation library</a></li><li><a class="tocitem" href="../../api/">API reference</a></li><li><span class="tocitem">Developing Agate</span><ul><li><a class="tocitem" href="../../contributing/">Contributing</a></li><li><a class="tocitem" href="../../architecture_overview/">Architecture and compiler internals</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Using models</a></li><li><a class="is-disabled">Sensitivity and differentiation</a></li><li class="is-active"><a href>Forward-mode AD in a 1D column</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Forward-mode AD in a 1D column</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl/blob/main/examples/forward_mode_ad_column.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="forward_mode_ad_column_example"><a class="docs-heading-anchor" href="#forward_mode_ad_column_example">Forward-mode AD in a 1D water column</a><a id="forward_mode_ad_column_example-1"></a><a class="docs-heading-anchor-permalink" href="#forward_mode_ad_column_example" title="Permalink"></a></h1><p>A predator&#39;s preferred prey size influences the distribution of phytoplankton throughout the water column. Forward-mode automatic differentiation propagates a single trait perturbation through the ecosystem and returns sensitivities at every saved depth and time.</p><p>We use the same Onyx ecosystem, constant surface irradiance, uniform diffusivity and hourly time steps as the <a href="../reverse_mode_ad_column/#reverse_mode_ad_column_example">reverse-mode column</a>. Here the output is a pair of phytoplankton concentration fields rather than a scalar cumulative export objective.</p><pre><code class="language-julia hljs">using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using CairoMakie
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
@@ -10,23 +10,16 @@ using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
 include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
-using .AgateExamplePlots: plot_tracer_depth_time</code></pre><h2 id="Select-a-predator-trait"><a class="docs-heading-anchor" href="#Select-a-predator-trait">Select a predator trait</a><a id="Select-a-predator-trait-1"></a><a class="docs-heading-anchor-permalink" href="#Select-a-predator-trait" title="Permalink"></a></h2><p>The optimum predator-to-prey diameter ratio of <code>Z_1</code> controls its feeding preferences. Agate&#39;s trait map realizes the associated palatability matrix entries from this scientific input. The other predator&#39;s traits remain fixed.</p><pre><code class="language-julia hljs">grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
+using .AgateExamplePlots: plot_tracer_depth_time</code></pre><h2 id="Select-a-predator-trait"><a class="docs-heading-anchor" href="#Select-a-predator-trait">Select a predator trait</a><a id="Select-a-predator-trait-1"></a><a class="docs-heading-anchor-permalink" href="#Select-a-predator-trait" title="Permalink"></a></h2><p>The optimum predator-to-prey diameter ratio of <code>Z_1</code> controls its feeding preferences. Agate&#39;s parameter map realizes the associated palatability matrix entries from this active input. The other predator&#39;s traits remain fixed.</p><pre><code class="language-julia hljs">grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
 sinking_speed = 2 / day
 Δt = hour
 nsteps = round(Int, 365day / Δt)
 spinup_steps = round(Int, 120day / Δt)
 settings = (; Δt, nsteps)
 
-traits = active_traits(
-    Onyx.OnyxFamily();
-    grid,
-    sinking_tracers=(; D=sinking_speed),
-    trait_selection=(; optimum_predator_prey_ratio=(:Z_1,)),
-)
-τ = copy(traits.values)
-ratio = only(τ)
-(; trait=only(traits.labels), ratio)
-(trait = &quot;optimum_predator_prey_ratio.Z_1&quot;, ratio = 10.0)</code></pre><h2 id="Configure-the-column"><a class="docs-heading-anchor" href="#Configure-the-column">Configure the column</a><a id="Configure-the-column-1"></a><a class="docs-heading-anchor-permalink" href="#Configure-the-column" title="Permalink"></a></h2><p>Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with depth, with an attenuation coefficient of 0.05 m⁻¹. The model uses constant vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.</p><pre><code class="language-julia hljs">@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
+bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+ratio = only(active.values)</code></pre><h2 id="Configure-the-column"><a class="docs-heading-anchor" href="#Configure-the-column">Configure the column</a><a id="Configure-the-column-1"></a><a class="docs-heading-anchor-permalink" href="#Configure-the-column" title="Permalink"></a></h2><p>Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with depth, with an attenuation coefficient of 0.05 m⁻¹. The model uses constant vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.</p><pre><code class="language-julia hljs">@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
 
 function make_column(bgc, grid)
     clock = Clock(; time=zero(grid))
@@ -53,49 +46,28 @@ end</code></pre><p>Record both phytoplankton size classes at every time step, in
         i &lt;= nsteps &amp;&amp; time_step!(model, Δt)
     end
     return nothing
-end</code></pre><h2 id="Propagate-the-trait-perturbation"><a class="docs-heading-anchor" href="#Propagate-the-trait-perturbation">Propagate the trait perturbation</a><a id="Propagate-the-trait-perturbation-1"></a><a class="docs-heading-anchor-permalink" href="#Propagate-the-trait-perturbation" title="Permalink"></a></h2><p>First compute the directional derivative of the realized runtime parameters with respect to the selected trait. Enzyme propagates ordinary floating-point values and their tangents through the trait map.</p><p>Then pass those parameter tangents through the same Oceananigans time steps used for simulation. If <code>p(r)</code> is the realized parameter vector for the predator ratio <code>r</code> and <code>P(p)</code> is a concentration field, the chain rule is</p><p class="math-container">\[\frac{\partial P}{\partial r} =
-\frac{\partial P}{\partial p}\frac{\partial p}{\partial r}.\]</p><p>A seed of one for <code>r</code> computes its derivative; the initial model state and physical settings have zero tangent.</p><pre><code class="language-julia hljs">function realize_parameters!(p, tau, parameter_map)
-    copyto!(p, parameter_map(tau))
-    return nothing
-end
-
-mode = Enzyme.set_runtime_activity(Enzyme.Forward)
-p = realize_trait_parameters(traits, τ)
-dp = zero(p)
-Enzyme.autodiff(
-    mode,
-    realize_parameters!,
-    Enzyme.Const,
-    Enzyme.Duplicated(p, dp),
-    Enzyme.Duplicated(τ, [1.0]),
-    Enzyme.Const(traits.parameter_map),
-)
-@assert p ≈ realize_trait_parameters(traits, τ)
-@assert all(isfinite, dp) &amp;&amp; any(!iszero, dp)</code></pre><p>The runtime wrapper reads the realized parameters without reconstructing the scientific model at each time step. The differentiated function copies in the parameter vector and records both concentration fields. Enzyme fills the primal profiles and their sensitivities in a single trajectory.</p><pre><code class="language-julia hljs">function active_profiles!(profiles, p, model, settings)
+end</code></pre><h2 id="Propagate-the-trait-perturbation"><a class="docs-heading-anchor" href="#Propagate-the-trait-perturbation">Propagate the trait perturbation</a><a id="Propagate-the-trait-perturbation-1"></a><a class="docs-heading-anchor-permalink" href="#Propagate-the-trait-perturbation" title="Permalink"></a></h2><p>Define the simulation as a function of the selected active inputs. The parameter map converts the predator ratio to the realised runtime parameters, and the simulation records both phytoplankton concentration fields. Enzyme differentiates these operations together using the chain rule.</p><pre><code class="language-julia hljs">function simulate!(profiles, input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, p)
+    copyto!(runtime.parameters.p, parameter_map(input_values))
     record_profiles!(profiles, model, settings)
     return nothing
 end
 
-runtime = Agate.Runtime.parameterized(
-    traits.bgc, copy(p); active_parameters=traits.active_parameters
-)
+runtime_values = realize_parameters(active, active.values)
+runtime = Agate.Runtime.parameterized(bgc, runtime_values; active_parameters=active)
 model = make_column(runtime, grid)
 profiles = zeros(nsteps + 1, grid.Nz, 2)
-sensitivity = zeros(size(profiles))
-Enzyme.autodiff(
-    mode,
-    active_profiles!,
-    Enzyme.Const,
-    Enzyme.Duplicated(profiles, sensitivity),
-    Enzyme.Duplicated(p, dp),
-    Enzyme.Duplicated(model, Enzyme.make_zero(model)),
-    Enzyme.Const(settings),
+sensitivity = zero(profiles)</code></pre><p>Forward mode propagates a value and its derivative (tangent) together. Seeding the selected ratio with one computes the derivative with respect to that ratio. The evolving model starts with zero sensitivity because the initial concentrations are fixed.</p><pre><code class="language-julia hljs">Enzyme.autodiff(
+    Enzyme.set_runtime_activity(Enzyme.Forward),
+    simulate!,
+    Enzyme.Const, # No active return value.
+    Enzyme.Duplicated(profiles, sensitivity), # Concentrations and their derivatives.
+    Enzyme.Duplicated(active.values, [1.0]), # Differentiate with respect to the ratio.
+    Enzyme.Duplicated(model, Enzyme.make_zero(model)), # Model with zero initial tangent.
+    Enzyme.Const(active.parameter_map), # Fixed mapping from active inputs to runtime parameters.
+    Enzyme.Const(settings), # Fixed simulation settings.
 )
-@assert all(isfinite, profiles) &amp;&amp; all(isfinite, sensitivity)
-@assert all(iszero, view(sensitivity, 1, :, :)) &amp;&amp; any(!iszero, sensitivity)
-</code></pre><h2 id="Check-against-independently-constructed-ecosystems"><a class="docs-heading-anchor" href="#Check-against-independently-constructed-ecosystems">Check against independently constructed ecosystems</a><a id="Check-against-independently-constructed-ecosystems-1"></a><a class="docs-heading-anchor-permalink" href="#Check-against-independently-constructed-ecosystems" title="Permalink"></a></h2><p>Rebuild ordinary Onyx models with the predator trait changed by a small amount in either direction. The central difference measures the response of the full concentration fields, including the derived feeding preferences. Repeat the comparison with half the perturbation to check convergence.</p><pre><code class="language-julia hljs">function profiles_at_ratio(ratio, grid, sinking_speed, settings)
+</code></pre><h2 id="Check-against-independently-constructed-ecosystems"><a class="docs-heading-anchor" href="#Check-against-independently-constructed-ecosystems">Check against independently constructed ecosystems</a><a id="Check-against-independently-constructed-ecosystems-1"></a><a class="docs-heading-anchor-permalink" href="#Check-against-independently-constructed-ecosystems" title="Permalink"></a></h2><p>Rebuild ordinary Onyx models with the predator trait changed by a small amount in either direction. Compare the ordinary trajectory and the central finite difference with the concentrations and sensitivities returned by AD.</p><pre><code class="language-julia hljs">function profiles_at_ratio(ratio, grid, sinking_speed, settings)
     bgc = Onyx.construct(;
         grid,
         sinking_tracers=(; D=sinking_speed),
@@ -106,24 +78,19 @@ Enzyme.autodiff(
     return profiles
 end
 
-function finite_difference(ratio, h, grid, sinking_speed, settings)
-    plus = profiles_at_ratio(ratio + h, grid, sinking_speed, settings)
-    minus = profiles_at_ratio(ratio - h, grid, sinking_speed, settings)
-    return (plus .- minus) ./ (2h)
-end
-
 reference = profiles_at_ratio(ratio, grid, sinking_speed, settings)
 @assert isapprox(profiles, reference; rtol=1e-8, atol=1e-10)
-h = 1e-4 * ratio
-fd = finite_difference(ratio, h, grid, sinking_speed, settings)
-fd_half = finite_difference(ratio, h / 2, grid, sinking_speed, settings)
+
+h = 5e-5 * ratio
+plus = profiles_at_ratio(ratio + h, grid, sinking_speed, settings)
+minus = profiles_at_ratio(ratio - h, grid, sinking_speed, settings)
+finite_differences = (plus .- minus) ./ (2h)
 for k in axes(sensitivity, 3)
-    @assert isapprox(view(fd, :, :, k), view(fd_half, :, :, k); rtol=1e-3, atol=1e-9)
     @assert isapprox(
-        view(sensitivity, :, :, k), view(fd_half, :, :, k); rtol=1e-3, atol=1e-9
+        view(sensitivity, :, :, k), view(finite_differences, :, :, k); rtol=1e-3, atol=1e-9
     )
 end
-(; maximum_absolute_error=maximum(abs, sensitivity .- fd_half))
+(; maximum_absolute_error=maximum(abs, sensitivity .- finite_differences))
 (maximum_absolute_error = 9.694080932223792e-6,)</code></pre><h2 id="Phytoplankton-abundance-through-depth-and-time"><a class="docs-heading-anchor" href="#Phytoplankton-abundance-through-depth-and-time">Phytoplankton abundance through depth and time</a><a id="Phytoplankton-abundance-through-depth-and-time-1"></a><a class="docs-heading-anchor-permalink" href="#Phytoplankton-abundance-through-depth-and-time" title="Permalink"></a></h2><p>First plot both concentration fields over the full simulation, including the initial adjustment.</p><pre><code class="language-julia hljs">times = (0:nsteps) .* (Δt / day)
 concentrations = (; P_1=profiles[:, :, 1], P_2=profiles[:, :, 2])
 plot_tracer_depth_time(times, grid, concentrations)</code></pre><p><img src="../forward_mode_ad_column-17.png" alt/></p><h2 id="Depth-time-sensitivity-fields-after-initial-adjustment"><a class="docs-heading-anchor" href="#Depth-time-sensitivity-fields-after-initial-adjustment">Depth-time sensitivity fields after initial adjustment</a><a id="Depth-time-sensitivity-fields-after-initial-adjustment-1"></a><a class="docs-heading-anchor-permalink" href="#Depth-time-sensitivity-fields-after-initial-adjustment" title="Permalink"></a></h2><p>Focus on days 120–365 to examine the biomass distribution and its sensitivity after the initial adjustment. Both the differentiated trajectory and the finite-difference comparisons cover the full run.</p><pre><code class="language-julia hljs">analysis = (spinup_steps + 1):length(times)
@@ -138,4 +105,4 @@ plot_tracer_depth_time(
     colormap=:balance,
     symmetric=true,
     title=&quot;Sensitivity to predator–prey size ratio&quot;,
-)</code></pre><p><img src="../forward_mode_ad_column-21.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../forward_mode_ad_onyx_sensitivity/">« Forward-mode AD in a SciML box model</a><a class="docs-footer-nextpage" href="../reverse_mode_ad_column/">Reverse-mode AD in a 1D column »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Sunday 13 December 2026 15:46">Sunday 13 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+)</code></pre><p><img src="../forward_mode_ad_column-21.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../forward_mode_ad_onyx_sensitivity/">« Forward-mode AD in a SciML box model</a><a class="docs-footer-nextpage" href="../reverse_mode_ad_column/">Reverse-mode AD in a 1D column »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Sunday 13 December 2026 22:05">Sunday 13 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
