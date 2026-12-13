@@ -50,6 +50,10 @@ using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
 
     adapted_bgc = Adapt.adapt(identity, fast_bgc)
     @test adapted_bgc(Val(:P_1), args...) ≈ fast_tendency
+    @test Adapt.adapt(Array, base_bgc)(Val(:P_1), args...) ≈ base_tendency
+    @test_throws ArgumentError Agate.Runtime.active_parameters(
+        fast_bgc.bgc; optimum_predator_prey_ratio=true
+    )
 end
 
 @testset "Runtime parameter names matching wrapper fields" begin
@@ -233,21 +237,13 @@ end
         @test !hasproperty(base_bgc.parameters, name)
     end
 
-    palatability_selectors = (
-        () -> Agate.Runtime.active_parameters(base_bgc; specificity=(:Z_1,)),
-        () -> Agate.Runtime.active_parameters(base_bgc; protection=(:P_1,)),
-        () ->
-            Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=(:Z_1,)),
+    scientific = Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=true)
+    direct = Agate.Runtime.active_parameters(base_bgc; palatability_matrix=true)
+    p = Agate.Runtime.realize_parameters(scientific, scientific.values)
+    @test p == direct.values
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        base_bgc, p; active_parameters=scientific
     )
-
-    for selector in palatability_selectors
-        @test occursin(":palatability_matrix", argument_error_message(selector))
-    end
-
-    assimilation_message = argument_error_message(
-        () -> Agate.Runtime.active_parameters(base_bgc; assimilation_efficiency=(:Z_1,))
-    )
-    @test occursin(":assimilation_matrix", assimilation_message)
 
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         base_bgc; palatability_matrix=false
@@ -280,10 +276,9 @@ end
         base_bgc, [-1.0]; active_parameters=active_growth
     )
 
-    nested_message = argument_error_message(
-        () -> Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(P_1=true,))
+    @test_throws ArgumentError Agate.Runtime.active_parameters(
+        base_bgc; maximum_growth_rate=(P_1=true,)
     )
-    @test occursin("Nested active-parameter selections are not supported", nested_message)
 end
 
 @testset "active parameter set" begin

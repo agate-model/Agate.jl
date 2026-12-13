@@ -11,7 +11,7 @@
 
 using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits
+using Agate.Runtime: active_parameters
 using CairoMakie
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
@@ -49,13 +49,8 @@ const TRAIT_SELECTION = if FULL_TRAITS
 else
     (; optimum_predator_prey_ratio=(:Z_1,))
 end
-const TRAITS = active_traits(
-    Onyx.OnyxFamily();
-    grid=GRID,
-    sinking_tracers=(; D=SINKING_SPEED),
-    trait_selection=TRAIT_SELECTION,
-)
-const BGC = TRAITS.bgc
+const BGC = Onyx.construct(; grid=GRID, sinking_tracers=(; D=SINKING_SPEED))
+const TRAITS = active_parameters(BGC; TRAIT_SELECTION...)
 
 const PALATABILITY = Tuple((z, p) for z in (:Z_1, :Z_2) for p in (:P_1, :P_2))
 const LEAN_NUMERIC_SELECTION = (;
@@ -269,7 +264,7 @@ function law_elasticity(name, size_classes)
     return sum(parameter_elasticity("$name.$pft") for pft in size_classes)
 end
 
-# `active_traits` supplies a differentiable mapping from independent predator
+# `active_parameters` supplies a differentiable mapping from independent predator
 # traits to their dependent numerical interactions. Pull the column gradient
 # back through this small map, rather than displaying individual matrix entries.
 function weighted_trait_map(tau, parameter_map, weights)
@@ -283,7 +278,8 @@ end
 
 function predator_trait_sensitivities()
     indices = [
-        only(findall(==(label), ACTIVE.labels)) for label in TRAITS.active_parameters.labels
+        only(findall(==(label), ACTIVE.labels)) for
+        label in TRAITS.runtime_parameters.labels
     ]
     g = zeros(length(TRAITS.values))
     Enzyme.autodiff(

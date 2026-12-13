@@ -11,7 +11,7 @@
 
 using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
@@ -39,20 +39,17 @@ nothing #hide
 # Select four independent scientific inputs. The two allometric prefactors
 # each govern both corresponding size-class rates. The predator size preference
 # determines the derived grazing interactions, and remineralisation is a scalar rate.
-traits = active_traits(
-    Onyx.OnyxFamily();
-    grid,
-    sinking_tracers=(; D=sinking_speed),
-    trait_selection=(;
-        maximum_growth_rate=(; prefactor=true),
-        maximum_predation_rate=(; prefactor=true),
-        detritus_remineralization=true,
-        optimum_predator_prey_ratio=(:Z_1,),
-    ),
+bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+active = active_parameters(
+    bgc;
+    maximum_growth_rate=(; prefactor=true),
+    maximum_predation_rate=(; prefactor=true),
+    detritus_remineralization=true,
+    optimum_predator_prey_ratio=(:Z_1,),
 )
-θ = copy(traits.values)
-p = realize_trait_parameters(traits, θ)
-(; inputs=traits.labels, values=θ)
+θ = copy(active.values)
+p = realize_parameters(active, θ)
+(; inputs=active.labels, values=θ)
 
 # ## Configure the column
 
@@ -119,7 +116,7 @@ function reference_trajectory(model, settings)
     return (; days, P1, P2, fluxes, cumulative)
 end
 
-reference = reference_trajectory(make_column(traits.bgc, grid), settings)
+reference = reference_trajectory(make_column(bgc, grid), settings)
 nothing #hide
 
 # ## Differentiate cumulative export
@@ -151,7 +148,7 @@ end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
 runtime = Agate.Runtime.parameterized(
-    traits.bgc, copy(p); active_parameters=traits.active_parameters
+    bgc, copy(p); active_parameters=active.runtime_parameters
 )
 nothing #hide
 # Only the biological inputs are differentiated; the simulation settings
@@ -182,7 +179,7 @@ scientific_gradient = Enzyme.gradient(
     mode,
     weighted_parameters,
     copy(θ),
-    Enzyme.Const(traits.parameter_map),
+    Enzyme.Const(active.parameter_map),
     Enzyme.Const(parameter_gradient),
 ).derivs[1]
 @assert all(isfinite, scientific_gradient)
@@ -207,7 +204,7 @@ nothing #hide
 # Normalised local sensitivities are also used for ocean particle export
 # ([Dinauer et al., 2022](https://doi.org/10.1029/2021GB007131)).
 #
-# The scientific gradient is already ordered by `traits.labels`. Each elasticity
+# The scientific gradient is already ordered by `active.labels`. Each elasticity
 # therefore describes the response to an independent scientific input.
 
 elasticities = θ .* scientific_gradient ./ result.val
@@ -251,7 +248,7 @@ finite_differences = map(eachindex(θ)) do i
     return θ[i] * derivative / result.val
 end
 @assert all(isapprox.(elasticities, finite_differences; rtol=1e-3, atol=1e-6))
-(; inputs=traits.labels, automatic_differentiation=elasticities, finite_differences)
+(; inputs=active.labels, automatic_differentiation=elasticities, finite_differences)
 
 # ## Visualise the reference ecosystem and its sensitivities
 
@@ -292,7 +289,7 @@ ax = Axis(
     fig[1, 1];
     xlabel="Export change for a 1% parameter increase (%)",
     title="Sensitivity of cumulative particulate export at 100 m",
-    yticks=(1:length(values), collect(traits.labels)[order]),
+    yticks=(1:length(values), collect(active.labels)[order]),
 )
 barplot!(ax, values; direction=:x, color=ifelse.(values .< 0, :steelblue, :darkorange))
 vlines!(ax, [0.0]; color=:gray, linestyle=:dash)

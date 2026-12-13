@@ -1,9 +1,9 @@
 using Agate
 using Enzyme
 using Agate.Introspection: parameter_names
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Construction: construct
+using Agate.Runtime: active_parameters, realize_parameters
 using Test
-using Oceananigans.Architectures: GPU
 
 import Agate.Parameters:
     DerivedDefault,
@@ -149,17 +149,13 @@ end
     definition = derived_default_definition()
     for (T, overrides) in
         ((Float32, (;)), (Float64, (base=4.0,)), (Float32, (base=4.0, top=99.0)))
-        traits = active_traits(
-            definition;
-            scalar_type=T,
-            parameter_overrides=overrides,
-            trait_selection=(shift=true, base=true),
-        )
-        active = traits.active_parameters
+        bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
+        baseline = bgc.parameters
+        traits = active_parameters(bgc; shift=true, base=true)
+        active = traits.runtime_parameters
         targets = hasproperty(overrides, :top) ? (:other,) : (:other, :top)
         @test traits.labels == ("shift", "base")
         @test active.labels == string.(targets)
-        @test traits.explicit_override_keys == keys(overrides)
         tau0 = copy(traits.values)
         @test tau0 == T[1, get(overrides, :base, 2.0)]
         tau = T[2, 6]
@@ -168,13 +164,11 @@ end
             scalar_type=T,
             parameter_overrides=merge(overrides, (base=tau[2], shift=tau[1])),
         )
-        p = realize_trait_parameters(traits, tau)
+        p = realize_parameters(traits, tau)
         @test p == T[getproperty(expected.parameters, name) for name in targets]
         @test traits.parameter_map(tau) == p
-        @test realize_trait_parameters(traits, tau0) == active.values
-        @test traits.bgc.parameters == Agate.Construction.construct(
-            definition; scalar_type=T, parameter_overrides=overrides
-        ).parameters
+        @test realize_parameters(traits, tau0) == active.values
+        @test bgc.parameters == baseline
         @test eltype(p) === T
         if T === Float64
             # tau = (shift, base); output order = (other, top).
@@ -185,35 +179,39 @@ end
         end
     end
 
-    for options in (
-        (build_manifest=true,),
-        (derivation_owner=definition,),
-        (manifest_family=nothing,),
-        (model_settings=(;),),
-    )
-        @test_throws MethodError active_traits(
-            definition; trait_selection=(base=true,), options...
-        )
+    bgc = construct(definition)
+    @test active_parameters(bgc; top=true).values == [3.0]
+    @test realize_parameters(active_parameters(bgc; base=true), [4.0]) == [5.0, 5.0]
+    for selection in ((missing=true,), (base=false,), (base=(:D,),), (base=true, top=true))
+        @test_throws ArgumentError active_parameters(bgc; selection...)
     end
+    fixed = construct(definition; parameter_overrides=(other=1.0,))
+    @test_throws ArgumentError active_parameters(fixed; base=true, shift=true)
+    fixed = construct(definition; parameter_overrides=(top=1.0, other=1.0))
+    @test_throws ArgumentError active_parameters(fixed; base=true)
 
-    # The architecture guard runs before allocating any device storage.
-    arch = GPU(nothing)
-    for options in ((; arch), (; grid=dummy_grid(Float64; arch)))
-        @test_throws ArgumentError active_traits(
-            definition; trait_selection=(base=true,), options...
-        )
-    end
-    for selection in ((;), (missing=true,), (top=true,), (base=false,), (base=(:D,),))
-        @test_throws ArgumentError active_traits(definition; trait_selection=selection)
-    end
-    @test_throws ArgumentError active_traits(
-        definition;
-        trait_selection=(base=true, shift=true),
-        parameter_overrides=(other=1.0,),
-    ) # :shift has no live output
-    @test_throws ArgumentError active_traits(
-        definition; trait_selection=(base=true,), parameter_overrides=(top=1.0, other=1.0)
+    # A runtime parameter may itself be an independent input of a derivation.
+    direct_input = Agate.ModelDefinition(;
+        components=definition.components,
+        processes=merge(
+            definition.processes,
+            (;
+                remineralization=Agate.Processes.Remineralization(
+                    Agate.Processes.LinearRemineralization();
+                    sources=:D,
+                    destination=:N,
+                    bindings=(rate=(D=:base,),),
+                ),
+            ),
+        ),
+        parameters=(;
+            base=Parameter(2.0),
+            shift=definition.parameters.shift,
+            other=definition.parameters.other,
+        ),
     )
+    active = active_parameters(construct(direct_input); base=true)
+    @test realize_parameters(active, [4.0]) == [4.0, 5.0]
 end
 
 @testset "Active named SizeClass traits" begin
@@ -248,14 +246,10 @@ end
         else
             (assimilation_efficiency=true,)
         end
-        traits = active_traits(
-            definition;
-            scalar_type=T,
-            parameter_overrides=overrides,
-            trait_selection=selection,
-        )
-        active = traits.active_parameters
-        baseline = deepcopy(traits.bgc.parameters)
+        bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
+        traits = active_parameters(bgc; selection...)
+        active = traits.runtime_parameters
+        baseline = deepcopy(bgc.parameters)
         tau0 = copy(traits.values)
         @test tau0 == (isempty(fixed) ? T[0.4, 0.8] : T[0.8])
         @test traits.labels == map(name -> "$name.Z_1", keys(selection))
@@ -274,20 +268,20 @@ end
             definition; scalar_type=T, parameter_overrides=merge(overrides, updates)
         )
         tau = isempty(fixed) ? T[0.6, 0.5] : T[0.5]
-        p = realize_trait_parameters(traits, tau)
+        p = realize_parameters(traits, tau)
         @test p == T[only(getproperty(expected.parameters, name)) for name in targets]
         @test eltype(p) === T
         @test traits.parameter_map(tau) == p
-        @test Agate.Runtime.parameterized(traits.bgc, p; active_parameters=active).parameters.palatability_matrix[
+        @test Agate.Runtime.parameterized(bgc, p; active_parameters=active).parameters.palatability_matrix[
             1, 1
         ] == expected.parameters.palatability_matrix[1, 1]
         p .= 0
-        @test realize_trait_parameters(traits, tau0) == active.values
-        @test traits.bgc.parameters == baseline
+        @test realize_parameters(traits, tau0) == active.values
+        @test bgc.parameters == baseline
 
         if T === Float64 && isempty(fixed)
             for invalid in (Float32.(tau), Float64[], [tau[1], 1.1], [tau[1], NaN])
-                @test_throws ArgumentError realize_trait_parameters(traits, invalid)
+                @test_throws ArgumentError realize_parameters(traits, invalid)
             end
             for selection in (
                 (preference_width=false,),
@@ -296,9 +290,7 @@ end
                 (preference_width=(:Z_1, :Z_1),),
                 (preference_width=(),),
             )
-                @test_throws ArgumentError active_traits(
-                    definition; trait_selection=selection
-                )
+                @test_throws ArgumentError active_parameters(bgc; selection...)
             end
             # Plan order: assimilation, palatability.
             gradient = trait_map_gradient(tau0, traits.parameter_map, [3.0, 2.0])
@@ -306,14 +298,9 @@ end
 
             # Check the same runtime map against an independently rebuilt RHS.
             u0 = [1.0, 0.1, 0.05]
-            p = realize_trait_parameters(traits, tau)
+            p = realize_parameters(traits, tau)
             prob = Agate.Runtime.ode_problem(
-                traits.bgc,
-                u0,
-                (0.0, 1.0);
-                p,
-                active_parameters=active,
-                auxiliary=(PAR=100.0,),
+                bgc, u0, (0.0, 1.0); p, active_parameters=active, auxiliary=(PAR=100.0,)
             )
             reference = Agate.Runtime.ode_problem(
                 expected, u0, (0.0, 1.0); auxiliary=(PAR=100.0,)
@@ -396,19 +383,21 @@ end
         )
         @test all(==(T(0.2)), overridden.parameters.palatability_matrix)
     end
-    traits = active_traits(
+    bgc = construct(
         definition;
         plankton_pfts=pfts,
         parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
-        trait_selection=(base=true, specificity=true, optimum_predator_prey_ratio=(:Z_1,)),
+    )
+    traits = active_parameters(
+        bgc; base=true, specificity=true, optimum_predator_prey_ratio=(:Z_1,)
     )
     @test traits.labels ==
         ("base", ("specificity.Z_$i" for i in 1:6)..., "optimum_predator_prey_ratio.Z_1")
     tau = copy(traits.values)
     f = traits.parameter_map
-    @test f(tau) == realize_trait_parameters(traits, tau) == traits.active_parameters.values
-    @test length(traits.active_parameters) == 38 # two scalars and a 6×6 matrix
-    palatability = traits.bgc.parameters.palatability_matrix
+    @test f(tau) == realize_parameters(traits, tau) == traits.runtime_parameters.values
+    @test length(traits.runtime_parameters) == 38 # two scalars and a 6×6 matrix
+    palatability = bgc.parameters.palatability_matrix
     @test size(palatability) == (6, 6)
     @test palatability[1, 1] ≈ 0.324
     @test palatability[1, 6] ≈ 0.444
@@ -416,7 +405,7 @@ end
     changed = copy(tau)
     changed[findfirst(==("specificity.Z_1"), traits.labels)] = 0.5
     @test traits.parameter_map(changed) != f(tau)
-    weights = collect(range(1.0, 2.0; length=length(traits.active_parameters)))
+    weights = collect(range(1.0, 2.0; length=length(traits.runtime_parameters)))
     gradient = trait_map_gradient(tau, f, weights)
     fd = trait_finite_difference(t -> weighted_trait_parameters(t, f, weights), tau)
     @test all(abs.(fd) .> 1e-5)
@@ -441,9 +430,8 @@ end
         maximum_predation_rate=(:Z_2,),
     )
     for (T, fixed) in ((Float64, (;)), (Float32, (; maximum_growth_rate=(; P_1=0.1))))
-        traits = active_traits(
-            model; scalar_type=T, parameter_overrides=fixed, trait_selection=selection
-        )
+        base_bgc = construct(model; scalar_type=T, parameter_overrides=fixed)
+        traits = active_parameters(base_bgc; selection...)
         @test traits.labels == (
             "maximum_growth_rate.prefactor",
             "maximum_growth_rate.exponent",
@@ -481,11 +469,11 @@ end
         tau = T[0.7, -0.2, 8.0, 9.0, 0.1, 0.2, 0.02, 0.1]
         expected = reference(tau)
         f = traits.parameter_map
-        p = realize_trait_parameters(traits, tau)
-        @test traits.active_parameters.labels == expected.labels
+        p = realize_parameters(traits, tau)
+        @test traits.runtime_parameters.labels == expected.labels
         @test p ≈ expected.values
         @test f(tau) == p
-        @test f(traits.values) ≈ traits.active_parameters.values
+        @test f(traits.values) ≈ traits.runtime_parameters.values
         @test eltype(p) === T
         if T === Float64
             weights = collect(range(1.0, 2.0; length=length(expected)))
@@ -504,19 +492,17 @@ end
             @test isapprox(tangent, sum(fd); rtol=1e-6, atol=1e-8)
         else
             bgc = Agate.Runtime.parameterized(
-                traits.bgc, p; active_parameters=traits.active_parameters
+                base_bgc, p; active_parameters=traits.runtime_parameters
             )
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end
     end
+    bgc = construct(model)
     for selector in ((;), (; unknown=true), (; exponent=false))
-        @test_throws ArgumentError active_traits(
-            model; trait_selection=(; maximum_growth_rate=selector)
-        )
+        @test_throws ArgumentError active_parameters(bgc; maximum_growth_rate=selector)
     end
-    @test_throws ArgumentError active_traits(
-        model;
-        parameter_overrides=(; maximum_growth_rate=0.1),
-        trait_selection=(; maximum_growth_rate=(; prefactor=true)),
+    fixed = construct(model; parameter_overrides=(; maximum_growth_rate=0.1))
+    @test_throws ArgumentError active_parameters(
+        fixed; maximum_growth_rate=(; prefactor=true)
     )
 end

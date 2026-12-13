@@ -205,23 +205,22 @@ end
     )
     definition = ModelDefinition(; components, processes, parameters=derived)
     function selected_traits(fixed=(;))
-        return Agate.Construction.active_traits(
-            definition;
-            parameter_overrides=(; assimilation_efficiency=[0.6, 0.7], fixed...),
-            trait_selection=(assimilation_efficiency=true,),
+        bgc = construct(
+            definition; parameter_overrides=(; assimilation_efficiency=[0.6, 0.7], fixed...)
         )
+        return Agate.Runtime.active_parameters(bgc; assimilation_efficiency=true)
     end
     traits = selected_traits()
     @test traits.labels == ("assimilation_efficiency.Z1_1", "assimilation_efficiency.Z2_1")
-    @test traits.active_parameters.labels == (
+    @test traits.runtime_parameters.labels == (
         "assimilation_local[Z2_1, P2_1]",
         "palatability_shared[Z1_1, P1_1]",
         "palatability_shared[Z2_1, P2_1]",
     )
-    @test Agate.Construction.realize_trait_parameters(traits, [0.6, 0.4]) == [0.4, 0.6, 0.4]
+    @test Agate.Runtime.realize_parameters(traits, [0.6, 0.4]) == [0.4, 0.6, 0.4]
     fixed = selected_traits((; palatability_shared=0.5))
     @test fixed.labels == ("assimilation_efficiency.Z2_1",)
-    @test Agate.Construction.realize_trait_parameters(fixed, [0.4]) == [0.4]
+    @test Agate.Runtime.realize_parameters(fixed, [0.4]) == [0.4]
 end
 
 struct ProductFractionDefault end
@@ -306,14 +305,10 @@ end
     @test_throws ArgumentError Agate.Runtime.parameterized(
         bgc, [0.8, 0.8]; active_parameters=active
     )
-    traits = Agate.Construction.active_traits(
-        ModelDefinition(; components, processes, parameters); trait_selection=(share=true,)
-    )
-    @test Agate.Construction.realize_trait_parameters(traits, [0.4]) == [0.4, 0.4]
+    traits = Agate.Runtime.active_parameters(bgc; share=true)
+    @test Agate.Runtime.realize_parameters(traits, [0.4]) == [0.4, 0.4]
     @test occursin(
         "product fractions",
-        argument_error_message(
-            () -> Agate.Construction.realize_trait_parameters(traits, [0.8])
-        ),
+        argument_error_message(() -> Agate.Runtime.realize_parameters(traits, [0.8])),
     )
 end

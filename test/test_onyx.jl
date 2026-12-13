@@ -1,8 +1,8 @@
 using Agate: Onyx
 using Agate.Introspection: interaction_matrix, plankton_diameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
-using Agate.Construction:
-    export_recipe, import_recipe, active_traits, realize_trait_parameters
+using Agate.Construction: export_recipe, import_recipe
+using Agate.Runtime: active_parameters, realize_parameters
 using ForwardDiff
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry:
@@ -99,18 +99,15 @@ using Oceananigans.Units: day
             required_biogeochemical_tracers(constructed)
         @test replayed.parameters == constructed.parameters
 
-        traits = active_traits(
-            family,
-            imported;
-            grid,
-            trait_selection=(;
-                maximum_growth_rate=(; prefactor=true), palatability_matrix=((:Z_1, :P_2),)
-            ),
+        traits = active_parameters(
+            replayed;
+            maximum_growth_rate=(; prefactor=true),
+            palatability_matrix=((:Z_1, :P_2),),
         )
         @test traits.values == Float32[0.5, 0.3]
         # Doubling the prefactor doubles both rates, on either side of the breakpoint.
         expected = [2 .* replayed.parameters.maximum_growth_rate; 0.4f0]
-        @test realize_trait_parameters(traits, Float32[1.0, 0.4]) ≈ expected
+        @test realize_parameters(traits, Float32[1.0, 0.4]) ≈ expected
     end
 end
 

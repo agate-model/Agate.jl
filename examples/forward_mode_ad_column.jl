@@ -13,7 +13,7 @@
 
 using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using CairoMakie
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
@@ -37,15 +37,11 @@ nsteps = round(Int, 365day / Δt)
 spinup_steps = round(Int, 120day / Δt)
 settings = (; Δt, nsteps)
 
-traits = active_traits(
-    Onyx.OnyxFamily();
-    grid,
-    sinking_tracers=(; D=sinking_speed),
-    trait_selection=(; optimum_predator_prey_ratio=(:Z_1,)),
-)
-τ = copy(traits.values)
+bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+τ = copy(active.values)
 ratio = only(τ)
-(; trait=only(traits.labels), ratio)
+(; trait=only(active.labels), ratio)
 
 # ## Configure the column
 #
@@ -114,7 +110,7 @@ function realize_parameters!(p, tau, parameter_map)
 end
 
 mode = Enzyme.set_runtime_activity(Enzyme.Forward)
-p = realize_trait_parameters(traits, τ)
+p = realize_parameters(active, τ)
 dp = zero(p)
 Enzyme.autodiff(
     mode,
@@ -122,9 +118,9 @@ Enzyme.autodiff(
     Enzyme.Const,
     Enzyme.Duplicated(p, dp),
     Enzyme.Duplicated(τ, [1.0]),
-    Enzyme.Const(traits.parameter_map),
+    Enzyme.Const(active.parameter_map),
 )
-@assert p ≈ realize_trait_parameters(traits, τ)
+@assert p ≈ realize_parameters(active, τ)
 @assert all(isfinite, dp) && any(!iszero, dp)
 nothing #hide
 
@@ -141,7 +137,7 @@ function active_profiles!(profiles, p, model, settings)
 end
 
 runtime = Agate.Runtime.parameterized(
-    traits.bgc, copy(p); active_parameters=traits.active_parameters
+    bgc, copy(p); active_parameters=active.runtime_parameters
 )
 model = make_column(runtime, grid)
 profiles = zeros(nsteps + 1, grid.Nz, 2)

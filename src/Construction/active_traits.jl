@@ -1,4 +1,6 @@
 using ..Library.Allometry: cast_paramdef
+import ..Runtime: active_parameters, realize_parameters, validate_active_parameters
+using ..Runtime: _runtime_active_parameters
 using ..Runtime:
     _parameter_metadata,
     _parameter_indices,
@@ -65,29 +67,37 @@ end
     return _gather_runtime_vector(T, _realized_trait_values(f, tau), f.gather, f.nruntime)
 end
 
-"""Selected continuous scientific inputs and their dependent runtime parameters.
+"""Selected scientific inputs and their numerical runtime map.
 
-Returned by [`active_traits`](@ref). `labels` and `values` describe the flat trait
-vector; `active_parameters` describes the corresponding runtime parameter vector.
+`labels` and `values` describe the independent input vector. `runtime_parameters`
+selects the corresponding flat numerical vector consumed by `parameterized` and
+`ode_problem`; `parameter_map` maps the inputs to that vector.
 """
-struct ActiveTraitSet{BGC,Active,Values,Labels,Selection,Overrides,Map,Construction}
-    bgc::BGC
-    active_parameters::Active
+struct ActiveScientificParameterSet{Active,Values,Labels,Map,Validation}
+    runtime_parameters::Active
     values::Values
     labels::Labels
-    trait_selection::Selection
-    explicit_override_keys::Overrides
     parameter_map::Map
-    construction::Construction
+    validation::Validation
+end
+
+Base.length(active::ActiveScientificParameterSet) = length(active.values)
+Base.isempty(active::ActiveScientificParameterSet) = isempty(active.values)
+
+function validate_active_parameters(bgc, p, active::ActiveScientificParameterSet)
+    return throw(
+        ArgumentError(
+            "realize scientific inputs with realize_parameters and pass active.runtime_parameters",
+        ),
+    )
 end
 
 function _allometric_trait_slots!(tau, labels, prepared, parameter, selection; applicable)
     name = parameter.name
-    override = get(prepared.parameter_overrides, name, nothing)
-    input = _diameter_indexed_input(parameter, override)
-    law = input.value
-    law isa AllometricParam && law.coeffs isa NamedTuple ||
+    input = get(prepared.laws, name, nothing)
+    !isnothing(input) && input.value.coeffs isa NamedTuple ||
         throw(ArgumentError("parameter :$name has no active allometric law"))
+    law = input.value
     T = eltype(tau)
     indices = input.indices
     if !isnothing(applicable)
@@ -149,7 +159,7 @@ function _trait_update_indices(slots::Tuple, baseline)
 end
 
 function _trait_slots(bgc, prepared, selection, affected)
-    T = prepared.layout.scalar_type
+    T = prepared.scalar_type
     T <: AbstractFloat ||
         throw(ArgumentError("trait realization requires floating-point parameters"))
     isempty(selection) && throw(ArgumentError("select at least one scientific input"))
@@ -158,8 +168,10 @@ function _trait_slots(bgc, prepared, selection, affected)
     names = keys(selection)
     selected = map(names, values(selection)) do name, selector
         parameter = planned_parameter(prepared.plan, name)
-        hasproperty(prepared.derivations, name) && throw(
-            ArgumentError("parameter :$name is derived; select its independent inputs")
+        name in affected && throw(
+            ArgumentError(
+                "parameter :$name depends on a selected scientific input; select one representation",
+            ),
         )
         baseline = getproperty(prepared.values, name)
         _validate_trait_input(baseline, name)
@@ -195,7 +207,7 @@ function _trait_runtime_indices(bgc, prepared, indices, affected)
             hasproperty(indices, name) && return getproperty(indices, name)
             metadata = _parameter_metadata(bgc, name)
             if metadata.rank == 0 &&
-                typeof(getproperty(prepared.values, name)) !== prepared.layout.scalar_type
+                typeof(getproperty(prepared.values, name)) !== prepared.scalar_type
                 throw(
                     ArgumentError(
                         "derived runtime parameter :$name must be a continuous numeric value",
@@ -207,7 +219,7 @@ function _trait_runtime_indices(bgc, prepared, indices, affected)
     )
 end
 
-function _active_trait_set(bgc, prepared, selection)
+function _active_scientific_parameters(bgc, prepared, selection)
     affected = Tuple(
         name for name in keys(prepared.derivations) if any(
             dep -> hasproperty(selection, dep),
@@ -218,144 +230,77 @@ function _active_trait_set(bgc, prepared, selection)
     runtime_indices = _trait_runtime_indices(bgc, prepared, indices, affected)
     active = _active_parameter_set(bgc, runtime_indices)
     numerical = _prepare_trait_realization(prepared, affected, active)
-    T = prepared.layout.scalar_type
+    T = prepared.scalar_type
     f = TraitParameterMap{
         T,typeof(numerical.numerics),typeof(slots),typeof(numerical.gather)
     }(
         numerical.numerics, slots, numerical.gather, length(tau), length(active)
     )
-    return ActiveTraitSet(
-        bgc, active, tau, labels, selection, prepared.explicit_override_keys, f, prepared
+    validation = (;
+        prepared.plan, prepared.scalar_type, prepared.bindings, prepared.constraints
     )
+    return ActiveScientificParameterSet(active, tau, labels, f, validation)
 end
 
-function _check_trait_architecture(grid, arch)
-    (isnothing(arch) || arch isa CPU) && (isnothing(grid) || architecture(grid) isa CPU) ||
+# Direct numerical selection keeps the existing lightweight runtime set. Only
+# coefficient or construction selections need the scientific realization map.
+function active_parameters(bgc::AgateBGC; kwargs...)
+    selection = (; kwargs...)
+    inputs =
+        isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :scientific_inputs, nothing)
+    scientific = any(keys(selection)) do name
+        metadata = _parameter_metadata(bgc, name)
+        derived =
+            !isnothing(inputs) && any(
+                target -> hasproperty(inputs.derivations, target),
+                metadata.derived_runtime_parameters,
+            )
+        return !metadata.runtime_bound ||
+               getproperty(selection, name) isa NamedTuple ||
+               derived
+    end
+    scientific || return _runtime_active_parameters(bgc, selection)
+    !isnothing(inputs) ||
+        throw(ArgumentError("select scientific inputs on the original constructed model"))
+    inputs.cpu || throw(ArgumentError("scientific input selection requires a CPU model"))
+    resolved = NamedTuple{keys(inputs.plan.parameters)}(
+        merge(inputs.construction_values, bgc.parameters)
+    )
+    prepared = merge(
+        inputs, (; values=resolved, constraints=bgc.metadata.parameter_constraints)
+    )
+    return _active_scientific_parameters(bgc, prepared, selection)
+end
+
+"""
+    realize_parameters(active, theta) -> p
+
+Realize the dependent runtime vector in `active.runtime_parameters` order.
+`theta` must be a one-based vector of finite values with the same floating-point element
+type and length as `active.values`. Pass `p` and `active.runtime_parameters` to
+`parameterized` or `ode_problem` with the original constructed model. Each call checks
+declared runtime parameter domains and coupled constraints, and leaves the baseline
+unchanged. Model providers or optimization setups are responsible for biological bounds on the scientific inputs.
+"""
+function realize_parameters(active::ActiveScientificParameterSet, tau::AbstractVector)
+    validation = active.validation
+    T = validation.scalar_type
+    length(tau) == length(active.values) && eltype(tau) === T && all(isfinite, tau) ||
         throw(
             ArgumentError(
-                "active_traits requires a CPU model for construction-trait sensitivity"
-            ),
-        )
-    return nothing
-end
-
-"""
-    active_traits(definition::ModelDefinition; trait_selection, kwargs...)
-    active_traits(family::AbstractModelFamily; trait_selection, kwargs...)
-    active_traits(family::AbstractModelFamily, recipe::ModelRecipe; trait_selection, kwargs...)
-
-Select continuous scientific inputs for sensitivity analysis in a fixed CPU model.
-Construction keywords match `construct` for the corresponding source. Select all
-applicable entries with `true`, individual vector entries with tuples of realized
-SizeClass symbols, matrix entries with tuples of row-column symbols, and allometric
-coefficients with a named tuple of coefficient names set to `true`. For example:
-
-```julia
-trait_selection = (;
-    maximum_growth_rate=(; prefactor=true, exponent=true),
-    optimum_predator_prey_ratio=true,
-    detritus_remineralization=true,
-)
-```
-
-Allometric coefficients act on SizeClasses governed by the selected law, including a
-law supplied as a parameter override. Explicit numerical SizeClass overrides remain
-fixed. For role-indexed construction vectors, the declared axis identifies applicable
-entries of live derived outputs; a live output without that axis retains the full
-construction storage axis, as does `axes=:plankton`.
-Select independent inputs rather than live derived outputs. Trait labels and
-`values` follow selection order; `active_parameters` contains the selected runtime
-entries and applicable live derived outputs in parameter-plan order.
-
-The returned [`ActiveTraitSet`](@ref) exposes `bgc`, `labels`, `values`,
-`trait_selection`, `explicit_override_keys`, `active_parameters`, and `parameter_map`.
-Use [`realize_trait_parameters`](@ref) for checked primal evaluation. The numerical
-`parameter_map(tau)` checks vector length and indexing; runtime parameter validation belongs
-to the checked primal call. It retains the floating-point element type of `values`.
-The numerical map supports Enzyme differentiation with runtime activity enabled. Treat
-the trait set metadata and base BGC as fixed; copy `values` before changing the trait vector.
-"""
-function active_traits(
-    definition::ModelDefinition;
-    trait_selection::NamedTuple,
-    plankton_pfts=nothing,
-    parameter_overrides::NamedTuple=(;),
-    diagnostic_provider=nothing,
-    sinking_tracers=nothing,
-    open_bottom::Bool=true,
-    grid=nothing,
-    arch=nothing,
-    scalar_type=nothing,
-)
-    _check_trait_architecture(grid, arch)
-    bgc, _, prepared = _construct_process_definition(
-        definition;
-        plankton_pfts,
-        parameter_overrides,
-        diagnostic_provider,
-        sinking_tracers,
-        open_bottom,
-        grid,
-        arch,
-        scalar_type,
-    )
-    return _active_trait_set(bgc, prepared, trait_selection)
-end
-
-function active_traits(
-    family::AbstractModelFamily;
-    trait_selection::NamedTuple,
-    grid=nothing,
-    arch=nothing,
-    kwargs...,
-)
-    _check_trait_architecture(grid, arch)
-    bgc, _, prepared = _construct_family_model(family; grid, arch, kwargs...)
-    return _active_trait_set(bgc, prepared, trait_selection)
-end
-
-function active_traits(
-    family::AbstractModelFamily,
-    recipe::ModelRecipe;
-    trait_selection::NamedTuple,
-    grid=nothing,
-    arch=nothing,
-    scalar_type=nothing,
-)
-    _check_trait_architecture(grid, arch)
-    bgc, _, prepared = _construct_recipe(family, recipe; grid, arch, scalar_type)
-    return _active_trait_set(bgc, prepared, trait_selection)
-end
-
-"""
-    realize_trait_parameters(traits, tau) -> p
-
-Realize the dependent runtime parameter vector in `traits.active_parameters` order.
-`tau` must be a one-based vector of finite values with the same floating-point element
-type and length as `traits.values`. Pass `p` and that active set to `Runtime.parameterized`
-or `Runtime.ode_problem`, using `traits.bgc`. Each call checks declared runtime parameter
-domains and coupled constraints, and leaves the baseline unchanged. Model providers or
-optimization setups are responsible for biological bounds on the scientific inputs.
-"""
-function realize_trait_parameters(traits::ActiveTraitSet, tau::AbstractVector)
-    construction = traits.construction
-    T = construction.layout.scalar_type
-    length(tau) == length(traits.values) && eltype(tau) === T && all(isfinite, tau) ||
-        throw(
-            ArgumentError(
-                "expected $(length(traits.values)) finite trait values with eltype $T"
+                "expected $(length(active.values)) finite trait values with eltype $T"
             ),
         )
     Base.require_one_based_indexing(tau)
-    f = traits.parameter_map
+    f = active.parameter_map
     resolved = _realized_trait_values(f, tau)
     checked = _checked_parameter_values(
-        construction.canonical,
-        construction.layout,
-        construction.plan,
+        validation.plan,
+        T,
+        validation.bindings,
         resolved,
         f.numerics.derivations,
-        construction.constraints,
+        validation.constraints,
     )
     p = _gather_runtime_vector(T, checked, f.gather, f.nruntime)
     all(isfinite, p) ||

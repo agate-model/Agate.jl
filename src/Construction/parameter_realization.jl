@@ -356,9 +356,8 @@ end
 end
 
 function _checked_parameter_values(
-    canonical, layout, plan, resolved, derivations, constraints
-)
-    T = layout.scalar_type
+    plan, ::Type{T}, bindings, resolved, derivations, constraints
+) where {T<:Real}
     required = keys(plan.parameters)
     missing_names = Tuple(name for name in required if !hasproperty(resolved, name))
     isempty(missing_names) || throw(
@@ -367,7 +366,7 @@ function _checked_parameter_values(
     ordered = NamedTuple{required}(resolved)
     reject_missing_parameter_values(ordered)
     validate_parameter_storage(plan, ordered, T; derived=keys(derivations))
-    validate_realized_parameters(canonical, ordered, constraints)
+    validate_realized_parameters(bindings, ordered, constraints)
     return ordered
 end
 
@@ -383,17 +382,49 @@ function _prepare_parameter_realization(
     constraints = parameter_constraints(canonical, layout, plan)
     resolved = _evaluate_derived_defaults(inputs, derivations)
     values = _checked_parameter_values(
-        canonical, layout, plan, resolved, derivations, constraints
+        plan, T, canonical.parameter_bindings, resolved, derivations, constraints
     )
     return (;
-        canonical,
-        layout,
+        scalar_type=T,
+        bindings=canonical.parameter_bindings,
         plan,
         constraints,
         values,
         derivations,
         explicit_override_keys=keys(overrides),
-        parameter_overrides=overrides,
+    )
+end
+
+# Host-only provenance for selecting independent inputs after construction.
+# Runtime values already live in bgc.parameters; retain only construction values,
+# live derivations and the effective allometric laws (not arbitrary overrides).
+function _scientific_parameter_metadata(prepared, overrides, arch)
+    plan = prepared.plan
+    names = Tuple(name for (name, p) in pairs(plan.parameters) if !p.runtime_bound)
+    construction_values = NamedTuple{names}(prepared.values)
+    law_names = Tuple(
+        name for (name, p) in pairs(plan.parameters) if
+        p.definition.default isa DiameterIndexedVectorDefault
+    )
+    laws = map(law_names) do name
+        p = planned_parameter(plan, name)
+        override = get(overrides, name, nothing)
+        value = if isnothing(override) || override isa NamedTuple
+            p.definition.default.value
+        else
+            override
+        end
+        value isa AllometricParam || return nothing
+        return _diameter_indexed_input(p, override)
+    end
+    return (;
+        plan,
+        prepared.scalar_type,
+        prepared.bindings,
+        construction_values,
+        prepared.derivations,
+        laws=NamedTuple{law_names}(laws),
+        cpu=arch isa CPU,
     )
 end
 

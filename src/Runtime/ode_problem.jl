@@ -62,9 +62,10 @@ function ode_problem(
     tracer_tags = map(Val, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
+    runtime_bgc = _runtime_bgc(bgc)
 
     if isempty(active_map)
-        parameterized_bgc = ParameterizedBGC(bgc, bgc.parameters)
+        parameterized_bgc = ParameterizedBGC(runtime_bgc, runtime_bgc.parameters)
 
         rhs! = function (du, u, parameters_vector, t)
             aux_values = ode_auxiliary_values(aux_source, t)
@@ -83,8 +84,8 @@ function ode_problem(
         end
     else
         rhs! = function (du, u, parameters_vector, t)
-            parameters = ActiveParameters(bgc.parameters, parameters_vector, active_map)
-            parameterized_bgc = ParameterizedBGC(bgc, parameters)
+            parameters = ActiveParameters(runtime_bgc.parameters, parameters_vector, active_map)
+            parameterized_bgc = ParameterizedBGC(runtime_bgc, parameters)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
                 du,

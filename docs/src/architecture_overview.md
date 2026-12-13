@@ -29,7 +29,10 @@ A model passes through five stages during construction and simulation.
  5. **Runtime and inspection** (`Runtime/`, `Diagnostics/`, `Introspection.jl`).
     The compiled equations evaluate biological tendencies. Diagnostics reuse
     compiled rates and retained host-side metadata. Numerical kernels use the
-    indices and values needed at runtime.
+    indices and values needed at runtime. The configured model retains its realised
+    scientific inputs, allometric laws and live derivations for `active_parameters`.
+    Parameterised models and ODE right-hand sides retain diagnostic metadata; device
+    adaptation supplies only numerical kernel data.
 
 Named model families and direct `ModelDefinition` construction use this same
 path. Recipes record the configuration needed to reconstruct a model family;

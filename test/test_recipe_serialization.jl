@@ -55,18 +55,13 @@ end
 
     # The family and recipe routes share one construction path. Selecting two
     # traits of the same output collects its four entries just once.
-    trait_selection = (specificity=(:Z_2, :Z_1), optimum_predator_prey_ratio=(:Z_1,))
-    traits = Agate.Construction.active_traits(family, default_recipe; trait_selection, grid)
-    configured = Agate.Construction.active_traits(
-        family; plankton_pfts=pfts, trait_selection, grid
-    )
-    @test_throws MethodError Agate.Construction.active_traits(
-        family, default_recipe; trait_selection, grid, build_manifest=true
-    )
+    selection = (specificity=(:Z_2, :Z_1), optimum_predator_prey_ratio=(:Z_1,))
+    traits = Agate.Runtime.active_parameters(replayed; selection...)
+    configured = Agate.Runtime.active_parameters(bgc; selection...)
     @test traits.labels ==
         ("specificity.Z_2", "specificity.Z_1", "optimum_predator_prey_ratio.Z_1")
-    @test traits.active_parameters.labels == configured.active_parameters.labels
-    @test length(traits.active_parameters) == 4
+    @test traits.runtime_parameters.labels == configured.runtime_parameters.labels
+    @test length(traits.runtime_parameters) == 4
     tau = Float32[0.6, 0.4, 8.0]
     expected = construct(
         family;
@@ -76,13 +71,12 @@ end
             specificity=(Z_2=0.6, Z_1=0.4), optimum_predator_prey_ratio=(Z_1=8.0,)
         ),
     )
-    p = Agate.Construction.realize_trait_parameters(traits, tau)
-    @test p == Agate.Construction.realize_trait_parameters(configured, tau)
+    p = Agate.Runtime.realize_parameters(traits, tau)
+    @test p == Agate.Runtime.realize_parameters(configured, tau)
     @test p == Agate.Runtime.active_parameters(
         expected;
         palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
     ).values
-    @test traits.bgc.parameters == bgc.parameters
 
     # Provider selection supplies scientific defaults; the recipe supplies configuration.
     other = construct(AlternativeTestNPZFamily(), default_recipe; grid)

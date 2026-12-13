@@ -41,8 +41,8 @@ Parameter(default) = Parameter(ConstantDefault(default))
 
 """A construction-only parameter used to derive one or more runtime parameters.
 
-`ConstructionParameter` values are materialized during setup but are not stored in the runtime
-biogeochemistry. Omitting `axes` defines a scalar. Use `axes=:plankton` for all realized
+`ConstructionParameter` values are materialized during setup and retained in host scientific
+metadata, separately from the runtime parameter storage. Omitting `axes` defines a scalar. Use `axes=:plankton` for all realized
 SizeClasses, or an axis of a dependent runtime parameter (for example `axes=:consumer`
 or `axes=:resource`) to store values only for the entities on that axis. Shared inputs
 span the union of the matching axes of their dependent parameters.

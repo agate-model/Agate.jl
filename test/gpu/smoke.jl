@@ -140,6 +140,9 @@ using .DiagnosticMetrics
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
         )
+        @test_throws ArgumentError Agate.Runtime.active_parameters(
+            direct; optimum_predator_prey_ratio=true
+        )
         @test !isempty(keys(biogeochemical_diagnostics(direct, Agate.Diagnostics.Tendency)))
         @test direct.parameters.maximum_growth_rate isa array_type(GPU())
         @test direct.parameters.palatability_matrix isa array_type(GPU())

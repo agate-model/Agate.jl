@@ -7,7 +7,7 @@
 
 using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using Agate.Library.Light: CyclicalPAR
 using ADTypes: AutoEnzyme
 using CairoMakie
@@ -24,13 +24,10 @@ using Oceananigans.Units: day
 # `active_parameters` selects the numerical inputs differentiated by the ODE
 # adjoint. The palatability entries are derived from predator size preferences.
 
-const TRAITS = active_traits(
-    Onyx.OnyxFamily(),
-    last(Onyx.construct_plus_recipe(; scalar_type=Float64));
-    scalar_type=Float64,
-    trait_selection=(specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)),
+const BGC = Onyx.construct(; scalar_type=Float64)
+const TRAITS = active_parameters(
+    BGC; specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)
 )
-const BGC = TRAITS.bgc
 const ACTIVE = Agate.Runtime.active_parameters(
     BGC;
     maximum_growth_rate=(:P_1, :P_2),
@@ -111,12 +108,12 @@ fig
 
 # ## Differentiate the biological traits
 
-# `active_traits` maps predator specificity and preferred predator-to-prey
+# `active_parameters` maps predator specificity and preferred predator-to-prey
 # diameter ratio to the affected palatability entries. This mapping is
 # differentiable, so we apply the chain rule to the parameter gradient above.
 
 const TRAIT_INDICES = [
-    only(findall(==(label), ACTIVE.labels)) for label in TRAITS.active_parameters.labels
+    only(findall(==(label), ACTIVE.labels)) for label in TRAITS.runtime_parameters.labels
 ]
 
 function weighted_trait_map(tau, parameter_map, weights)
@@ -143,7 +140,7 @@ Enzyme.autodiff(
 
 function trait_parameters(tau)
     theta = copy(θ0)
-    theta[TRAIT_INDICES] = realize_trait_parameters(TRAITS, tau)
+    theta[TRAIT_INDICES] = realize_parameters(TRAITS, tau)
     return theta
 end
 

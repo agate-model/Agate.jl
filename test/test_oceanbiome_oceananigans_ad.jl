@@ -1,5 +1,5 @@
 using Agate
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw
 using Agate.Parameters: DiameterIndexedVectorDefault, Parameter
 using Enzyme
@@ -58,14 +58,12 @@ end
             ),
         ),
     )
-    traits = active_traits(
-        definition;
-        grid,
-        trait_selection=(; maximum_growth_rate=(; prefactor=true, exponent=true)),
+    bgc = Agate.Construction.construct(definition; grid)
+    traits = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
+    p = realize_parameters(traits, traits.values)
+    runtime() = Agate.Runtime.parameterized(
+        bgc, copy(p); active_parameters=traits.runtime_parameters
     )
-    (; bgc, active_parameters) = traits
-    p = realize_trait_parameters(traits, traits.values)
-    runtime() = Agate.Runtime.parameterized(bgc, copy(p); active_parameters)
     function make_model(biology, wrapped)
         biology = wrapped ? OceanBioME.Biogeochemistry(biology) : biology
         model = Oceananigans.HydrostaticFreeSurfaceModel(
