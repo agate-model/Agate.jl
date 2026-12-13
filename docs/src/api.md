@@ -265,31 +265,41 @@ pal.matrix
 
 ## Sensitivity analysis
 
-### Construction traits
+### Scientific inputs
 
-Agate supports differentiation with respect to continuous construction traits,
-automatically propagating their influence through derived runtime parameters to model
-objectives. Select traits with `active_traits` from a `ModelDefinition`, a family
-configuration, or a family and recipe. Scalar traits are selected with `true` and
-vector traits with realized SizeClass symbols. The resulting trait set includes all
-applicable runtime entries of the declared `DerivedDefault` outputs, collects shared
-outputs once, and retains explicitly overridden outputs as fixed parameters. Trait
-labels follow input selection order; runtime labels follow the corresponding active
-parameter set. The model structure is fixed across trait evaluations.
+Agate supports differentiation with respect to allometric coefficients, construction
+traits and ordinary runtime parameters through a common scientific input vector.
+`active_traits` accepts a `ModelDefinition`, a family configuration, or a family and
+recipe. Select scalar inputs with `true`, vector entries with SizeClass symbols,
+matrix entries with row-column pairs, and allometric coefficients with named tuples
+of coefficient names set to `true`.
 
 ```julia
+using Agate: Onyx
 using Agate.Construction: active_traits, realize_trait_parameters
+
+traits = active_traits(
+    Onyx.OnyxFamily();
+    trait_selection=(;
+        maximum_growth_rate=(; prefactor=true, exponent=true),
+        optimum_predator_prey_ratio=(:Z_1,),
+        detritus_remineralization=true,
+    ),
+)
+p = realize_trait_parameters(traits, traits.values)
+```
+
+Allometric coefficients apply to SizeClasses governed by the corresponding law;
+explicit numerical overrides remain fixed. The trait set also includes applicable
+runtime entries of live `DerivedDefault` outputs, collecting shared outputs once.
+The input vector follows the selection order, while the runtime vector follows
+`traits.active_parameters`. The same map supports family recipes and external model
+providers, and the model structure remains fixed across evaluations.
+
+```julia
 using Agate.Runtime: ode_problem
 
-# family and recipe specify the fixed scientific configuration;
 # initial_conditions, tspan and auxiliary specify the box-model experiment.
-traits = active_traits(
-    family,
-    recipe;
-    trait_selection=(specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)),
-)
-tau = copy(traits.values)
-p = realize_trait_parameters(traits, tau)
 prob = ode_problem(
     traits.bgc,
     initial_conditions,
@@ -303,8 +313,8 @@ prob = ode_problem(
 For subsequent trait vectors, call `realize_trait_parameters(traits, tau)` before
 remaking the ODE problem with the resulting `p`. Each call checks finite trait values,
 declared runtime parameter domains and coupled constraints. Model providers or
-optimization setups specify biological bounds on the construction traits.
-The supported AD path uses Enzyme with `set_runtime_activity(Reverse)`.
+optimization setups specify biological bounds on the scientific inputs.
+Enzyme differentiates the numerical map with runtime activity enabled.
 `traits.parameter_map` is the numerical map for an already checked, one-based trait
 vector with the same floating-point element type as `traits.values`. Recompute the
 runtime objective gradient at each current `p`, then differentiate the weighted sum

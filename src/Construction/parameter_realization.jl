@@ -396,6 +396,7 @@ function _prepare_parameter_realization(
         values,
         derivations,
         explicit_override_keys=keys(overrides),
+        parameter_overrides=overrides,
     )
 end
 
@@ -419,10 +420,10 @@ end
 
 function _validate_trait_input(value, name)
     entries = value isa Real ? (value,) : value
-    entries isa Union{Tuple,NamedTuple,AbstractVector} &&
+    entries isa Union{Tuple,NamedTuple,AbstractArray} &&
         all(v -> v isa Real && !(v isa Bool) && isfinite(v), entries) &&
         return nothing
-    return throw(ArgumentError("construction trait :$name must contain finite real values"))
+    return throw(ArgumentError("scientific input :$name must contain finite real values"))
 end
 
 # Keep one typed slot vector per output parameter. A tuple per runtime entry

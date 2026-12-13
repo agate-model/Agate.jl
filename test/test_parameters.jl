@@ -1,12 +1,19 @@
 using Agate
+using Agate: Onyx
 using Enzyme
 using Agate.Introspection: parameter_names
 using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Library.Allometry: SplitPowerLaw
 using Test
 using Oceananigans.Architectures: GPU
 
 import Agate.Parameters:
-    DerivedDefault, ConstructionParameter, Parameter, derive_default, prepare_default
+    DerivedDefault,
+    ConstructionParameter,
+    Parameter,
+    DiameterIndexedVectorDefault,
+    derive_default,
+    prepare_default
 
 struct AddOneDefault end
 
@@ -398,4 +405,138 @@ end
     end
     @test all(abs.(fd) .> 1e-5)
     @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
+end
+
+@testset "Mixed scientific inputs and allometric coefficients" begin
+    base = runtime_npz_definition()
+    law(a, b) = AllometricParam(PowerLaw(); prefactor=a, exponent=b)
+    function definition(a, b)
+        parameters = merge(
+            base.parameters,
+            (;
+                maximum_growth_rate=Parameter(
+                    DiameterIndexedVectorDefault(law(a, b); default=0)
+                )
+            ),
+        )
+        return Agate.ModelDefinition(;
+            components=base.components, processes=base.processes, parameters
+        )
+    end
+    selection = (;
+        maximum_growth_rate=(; prefactor=true, exponent=true),
+        optimum_predator_prey_ratio=(:Z_1,),
+        detritus_remineralization=true,
+        maximum_predation_rate=(:Z_2,),
+    )
+    edges = ((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2))
+    for (T, fixed) in ((Float64, (;)), (Float32, (; maximum_growth_rate=(; P_1=0.1))))
+        traits = active_traits(
+            definition(0.5, -0.15);
+            scalar_type=T,
+            parameter_overrides=fixed,
+            trait_selection=selection,
+        )
+        @test traits.labels == (
+            "maximum_growth_rate.prefactor",
+            "maximum_growth_rate.exponent",
+            "optimum_predator_prey_ratio.Z_1",
+            "detritus_remineralization",
+            "maximum_predation_rate.Z_2",
+        )
+        runtime_selection = (;
+            detritus_remineralization=true,
+            maximum_growth_rate=isempty(fixed) ? (:P_1, :P_2) : (:P_2,),
+            maximum_predation_rate=(:Z_2,),
+            palatability_matrix=edges,
+        )
+        function reference(tau)
+            a, b, ratio, remin, predation = tau
+            overrides = merge(
+                fixed,
+                (;
+                    optimum_predator_prey_ratio=(; Z_1=ratio),
+                    detritus_remineralization=remin,
+                    maximum_predation_rate=(; Z_2=predation),
+                ),
+            )
+            bgc = Agate.Construction.construct(
+                definition(a, b); scalar_type=T, parameter_overrides=overrides
+            )
+            return Agate.Runtime.active_parameters(bgc; runtime_selection...)
+        end
+        tau = T[0.7, -0.2, 8.0, 0.02, 0.1]
+        expected = reference(tau)
+        @test traits.active_parameters.labels == expected.labels
+        p = realize_trait_parameters(traits, tau)
+        @test traits.parameter_map(tau) == p
+        @test p ≈ expected.values
+        @test traits.parameter_map(traits.values) == traits.active_parameters.values
+        @test eltype(p) === T
+        if !isempty(fixed)
+            bgc = Agate.Runtime.parameterized(
+                traits.bgc, p; active_parameters=traits.active_parameters
+            )
+            @test bgc.parameters.maximum_growth_rate[1] == T(fixed.maximum_growth_rate.P_1)
+        else
+            weights = collect(range(1.0, 2.0; length=length(expected)))
+            objective(tau) = sum(reference(tau).values .* weights)
+            fd = map(eachindex(tau)) do i
+                h = 1e-5
+                plus, minus = copy(tau), copy(tau)
+                plus[i] += h
+                minus[i] -= h
+                return (objective(plus) - objective(minus)) / (2h)
+            end
+            gradient = trait_map_gradient(tau, traits.parameter_map, weights)
+            @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
+            tangent = only(
+                Enzyme.autodiff(
+                    Enzyme.set_runtime_activity(Enzyme.Forward),
+                    Enzyme.Const(weighted_trait_parameters),
+                    Enzyme.Duplicated,
+                    Enzyme.Duplicated(copy(tau), ones(length(tau))),
+                    Enzyme.Const(traits.parameter_map),
+                    Enzyme.Const(weights),
+                ),
+            )
+            @test isapprox(tangent, sum(fd); rtol=1e-6, atol=1e-8)
+        end
+    end
+    for selector in ((;), (; unknown=true), (; exponent=false))
+        @test_throws ArgumentError active_traits(
+            definition(0.5, -0.15); trait_selection=(; maximum_growth_rate=selector)
+        )
+    end
+    @test_throws ArgumentError active_traits(
+        definition(0.5, -0.15);
+        parameter_overrides=(; maximum_growth_rate=0.1),
+        trait_selection=(; maximum_growth_rate=(; prefactor=true)),
+    )
+end
+
+@testset "Authored law overrides and recipe replay" begin
+    law(a) = AllometricParam(
+        SplitPowerLaw();
+        prefactor=a,
+        breakpoint=5.0,
+        small_exponent=-0.25,
+        large_exponent=-0.1,
+    )
+    parameters = (; maximum_growth_rate=law(0.5), palatability_matrix=fill(0.3, 2, 2))
+    _, recipe = Onyx.construct_plus_recipe(; parameters)
+    selection = (;
+        maximum_growth_rate=(; prefactor=true), palatability_matrix=((:Z_1, :P_2),)
+    )
+    traits = active_traits(Onyx.OnyxFamily(), recipe; trait_selection=selection)
+    @test traits.values == [0.5, 0.3]
+    matrix = copy(parameters.palatability_matrix)
+    matrix[1, 2] = 0.4
+    rebuilt = Onyx.construct(;
+        parameters=(; maximum_growth_rate=law(0.7), palatability_matrix=matrix)
+    )
+    expected = Agate.Runtime.active_parameters(
+        rebuilt; maximum_growth_rate=(:P_1, :P_2), palatability_matrix=((:Z_1, :P_2),)
+    )
+    @test realize_trait_parameters(traits, [0.7, 0.4]) ≈ expected.values
 end
