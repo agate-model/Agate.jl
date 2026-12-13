@@ -16,6 +16,9 @@ Pkg.instantiate()
 const BUILD_COLUMN_EXAMPLE =
     lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
 
+# Regenerate all example pages from source on every documentation build.
+rm(joinpath(@__DIR__, "src", "generated"); recursive=true, force=true)
+
 # Generate the annual adjoint in a fresh process before loading the other examples.
 # This isolates Enzyme compilation and avoids overlapping their peak memory use.
 if BUILD_COLUMN_EXAMPLE
@@ -93,9 +96,8 @@ end
 for (_, filename) in example_catalogue
     # The executable reverse-mode page was generated above.
     BUILD_COLUMN_EXAMPLE && filename == "reverse_mode_ad_column" && continue
-    execute =
-        BUILD_COLUMN_EXAMPLE ||
-        !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
+    execute = BUILD_COLUMN_EXAMPLE ||
+              !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
     generate_example(filename; execute)
 end
 
