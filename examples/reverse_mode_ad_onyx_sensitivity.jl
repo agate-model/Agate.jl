@@ -1,11 +1,9 @@
-# # [Reverse-mode AD sensitivity](@id reverse_mode_ad_onyx_sensitivity_example)
+# # [Reverse-mode AD in a SciML box model](@id reverse_mode_ad_onyx_sensitivity_example)
 
-# This example differentiates the final total phytoplankton biomass in the
-# default Onyx model with respect to several active parameters at once. The
-# active parameter vector includes a scalar parameter, plankton-axis vector
-# parameters, and predator-by-prey interaction matrix entries. We then
-# differentiate the same objective with respect to two grazing traits that
-# jointly determine the palatability matrix.
+# A scalar objective can depend on many growth and grazing parameters. Here we
+# differentiate the total phytoplankton biomass after 30 days of an Onyx box
+# simulation. We then trace the gradient back to two biological traits that
+# determine the predator–prey palatability matrix.
 
 using Agate
 using Agate: Onyx
@@ -18,41 +16,21 @@ using Enzyme
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: remake, successful_retcode
 using SciMLSensitivity
-
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
 
-nothing #hide
+# ## Choose the parameters
 
-# ## Static model and active parameter map
+# `active_parameters` selects the numerical inputs differentiated by the ODE
+# adjoint. The palatability entries are derived from predator size preferences.
 
-# To run a model sensitivity analysis, we first choose the parameters that we
-# want to vary: the active parameters.
-#
-# Here we vary parameters controlling phytoplankton growth, detritus recycling,
-# grazing preferences, and grazing efficiency. We then measure how changes in
-# each parameter affect the final total phytoplankton biomass.
-
-const RECIPE = last(Onyx.construct_plus_recipe(; scalar_type=Float64))
 const TRAITS = active_traits(
     Onyx.OnyxFamily(),
-    RECIPE;
+    last(Onyx.construct_plus_recipe(; scalar_type=Float64));
     scalar_type=Float64,
     trait_selection=(specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)),
 )
 const BGC = TRAITS.bgc
-const TRACER_NAMES = Tuple(required_biogeochemical_tracers(BGC))
-const PLANKTON_PFTS = Agate.Introspection.pfts(BGC)
-
-function tracer_index(tracer::Symbol)
-    index = findfirst(==(tracer), TRACER_NAMES)
-    isnothing(index) && error("Tracer $tracer not found in $TRACER_NAMES")
-    return index
-end
-
-const PHYTOPLANKTON = PLANKTON_PFTS.P
-const PHYTOPLANKTON_INDICES = tracer_index.(PHYTOPLANKTON)
-
 const ACTIVE = Agate.Runtime.active_parameters(
     BGC;
     maximum_growth_rate=(:P_1, :P_2),
@@ -60,319 +38,195 @@ const ACTIVE = Agate.Runtime.active_parameters(
     palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
     assimilation_matrix=((:Z_1, :P_1),),
 )
-const PARAMETER_LABELS = ACTIVE.labels
-
-const θ_REFERENCE = copy(ACTIVE.values)
-
-const SAVEAT = collect(range(0.0, 30day; length=31))
-const TSPAN = (first(SAVEAT), last(SAVEAT))
-const PAR = CyclicalPAR(-10)
-nothing #hide
-
-const INITIAL_CONCENTRATIONS = (; N=7.0, D=0.01, Z_1=0.01, Z_2=0.01, P_1=0.01, P_2=0.1)
+const θ0 = copy(ACTIVE.values)
+const τ0 = copy(TRAITS.values)
+const TRACERS = Tuple(required_biogeochemical_tracers(BGC))
+const PHYTOPLANKTON_INDICES = [findfirst(==(name), TRACERS) for name in (:P_1, :P_2)]
+const INITIAL = (; N=7.0, D=0.01, P_1=0.01, P_2=0.1, Z_1=0.01, Z_2=0.01)
+const TSPAN = (0.0, 30day)
+const LIGHT = CyclicalPAR(-10)
 
 function initial_conditions(::Type{T}) where {T}
-    return T[getproperty(INITIAL_CONCENTRATIONS, tracer) for tracer in TRACER_NAMES]
+    return T[getproperty(INITIAL, tracer) for tracer in TRACERS]
 end
 
-function onyx_problem(theta)
-    T = eltype(theta)
+const PROBLEM = Agate.Runtime.ode_problem(
+    BGC,
+    initial_conditions(Float64),
+    TSPAN;
+    p=θ0,
+    active_parameters=ACTIVE,
+    auxiliary=(; PAR=t -> LIGHT(t)),
+)
 
-    return Agate.Runtime.ode_problem(
-        BGC,
-        initial_conditions(T),
-        TSPAN;
-        p=theta,
-        active_parameters=ACTIVE,
-        auxiliary=(; PAR=t -> PAR(T(t))),
-    )
-end
+# ## Differentiate the final biomass
 
-const PROBLEM = onyx_problem(θ_REFERENCE)
-nothing #hide
-
-# ## Endpoint objective
-
-# We measure sensitivity using the final total phytoplankton biomass after a
-# short model run. The gradient tells us how strongly each active parameter
-# affects that final biomass near the reference parameter values.
+# One reverse-mode gradient gives the sensitivity to every selected parameter.
+# We use SciMLSensitivity's Gauss adjoint and Enzyme's vector–Jacobian product.
 
 const SENSEALG = SciMLSensitivity.GaussAdjoint(; autojacvec=SciMLSensitivity.EnzymeVJP())
-
-function solve_problem_values(
-    problem;
-    sensealg=nothing,
-    saveat=SAVEAT,
-    save_start=true,
-    save_end=true,
-    save_everystep=false,
-    tol=1e-8,
-)
-    kwargs = (; abstol=tol, reltol=tol, saveat, save_start, save_end, save_everystep)
-
-    if isnothing(sensealg)
-        sol = solve(problem, Tsit5(); kwargs...)
-        @assert successful_retcode(sol) "ODE solve failed: $(sol.retcode)"
-        @assert last(sol.t) == TSPAN[end] "ODE did not reach the requested endpoint"
-    else
-        sol = solve(problem, Tsit5(); kwargs..., sensealg)
-    end
-
-    return Array(sol)
-end
-
-solve_values(theta; kwargs...) = solve_problem_values(remake(PROBLEM; p=theta); kwargs...)
+const BACKEND = AutoEnzyme(; mode=Enzyme.set_runtime_activity(Enzyme.Reverse))
 
 function total_phytoplankton(values)
     total = zero(eltype(values))
-
     for i in PHYTOPLANKTON_INDICES
         total += values[i]
     end
-
     return total
 end
 
-function final_total_phytoplankton(theta; sensealg=nothing)
-    values = solve_values(theta; sensealg, saveat=TSPAN[end], save_start=false)
-    return total_phytoplankton(values[:, end])
-end
-
-function final_total_phytoplankton_adjoint(theta)
-    return final_total_phytoplankton(theta; sensealg=SENSEALG)
-end
-
-nothing #hide
-
-# ## Enzyme gradient through DifferentiationInterface
-
-# DifferentiationInterface provides a common gradient API for several Julia AD
-# backends. This example uses `AutoEnzyme`, which uses Enzyme.jl as the reverse-mode
-# backend.
-#
-# Parameters can have different units and magnitudes, so raw gradients are not
-# always easy to compare. We rank sensitivities visually by `|θᵢ ∂J/∂θᵢ|`,
-# which estimates how much each parameter contributes relative to its reference
-# value.
-
-const AD_BACKEND = AutoEnzyme(; mode=Enzyme.set_runtime_activity(Enzyme.Reverse))
-
-function enzyme_gradient(theta)
-    return DifferentiationInterface.gradient(
-        final_total_phytoplankton_adjoint, AD_BACKEND, theta
+function final_biomass(theta; sensealg=nothing)
+    problem = remake(PROBLEM; p=theta)
+    options = (;
+        abstol=1e-8,
+        reltol=1e-8,
+        saveat=TSPAN[end],
+        save_start=false,
+        save_end=true,
+        save_everystep=false,
     )
+    sol = if isnothing(sensealg)
+        solve(problem, Tsit5(); options...)
+    else
+        solve(problem, Tsit5(); options..., sensealg)
+    end
+    return total_phytoplankton(Array(sol)[:, end])
 end
 
-function diagnostic_plots(reference_values, scaled_sensitivities, order)
-    days = SAVEAT ./ day
+parameter_gradient = DifferentiationInterface.gradient(
+    theta -> final_biomass(theta; sensealg=SENSEALG), BACKEND, copy(θ0)
+)
 
-    trajectory_fig = Figure()
-    ax = Axis(trajectory_fig[1, 1]; xlabel="Time (days)", ylabel="Total phytoplankton")
-    phytoplankton = vec(sum(reference_values[PHYTOPLANKTON_INDICES, :]; dims=1))
-    lines!(ax, days, phytoplankton)
+# Scaling by each reference parameter makes sensitivities easier to compare
+# across parameters with different units and magnitudes.
 
-    plot_order = reverse(order)
+scaled = abs.(θ0 .* parameter_gradient)
+order = reverse(sortperm(scaled))
+fig = Figure(; size=(850, 400))
+ax = Axis(
+    fig[1, 1]; xlabel="|θᵢ ∂J/∂θᵢ|", yticks=(1:length(order), collect(ACTIVE.labels)[order])
+)
+barplot!(ax, scaled[order]; direction=:x)
+fig
 
-    sensitivity_fig = Figure(; size=(800, 400))
-    ax = Axis(
-        sensitivity_fig[1, 1];
-        xlabel="|θᵢ ∂J/∂θᵢ|",
-        yticks=(1:length(plot_order), collect(PARAMETER_LABELS)[plot_order]),
-    )
-    barplot!(ax, scaled_sensitivities[plot_order]; direction=:x)
+# ## Differentiate the biological traits
 
-    return (; trajectory=trajectory_fig, scaled_sensitivities=sensitivity_fig)
-end
+# `active_traits` maps predator specificity and preferred predator-to-prey
+# diameter ratio to the affected palatability entries. This mapping is
+# differentiable, so we apply the chain rule to the parameter gradient above.
 
-reference_values = solve_values(θ_REFERENCE)
-gradient = enzyme_gradient(copy(θ_REFERENCE))
-scaled_sensitivities = abs.(θ_REFERENCE .* gradient)
-sensitivity_order = sortperm(scaled_sensitivities; rev=true)
-
-plots = diagnostic_plots(reference_values, scaled_sensitivities, sensitivity_order)
-
-# The reference trajectory shows the simulated total phytoplankton biomass used
-# for the endpoint sensitivity calculation.
-
-plots.trajectory
-
-# The scaled sensitivities rank active parameters by `|θᵢ ∂J/∂θᵢ|`.
-
-plots.scaled_sensitivities
-
-# ## Construction-trait sensitivity
-
-# The predator's optimum predator-to-prey diameter ratio determines the
-# location of its prey-size preference peak, while specificity controls how
-# sharply preference declines away from that peak. Both traits influence
-# the palatability matrix. The default ratio of 10 is a scientific model
-# assumption that we can now perturb and differentiate.
-#
-# `active_traits` identifies every applicable runtime entry influenced by
-# the selected traits. We include those entries in the runtime parameter
-# selection above, alongside the other independent parameters. This lets
-# both sensitivity calculations use the same compiled ODE adjoint. Match
-# the entries by label to preserve the trait map's ordering.
-
-const τ_REFERENCE = copy(TRAITS.values)
-const TRAIT_PARAMETER_INDICES = [
-    only(findall(==(label), PARAMETER_LABELS)) for label in TRAITS.active_parameters.labels
+const TRAIT_INDICES = [
+    only(findall(==(label), ACTIVE.labels)) for label in TRAITS.active_parameters.labels
 ]
 
-function trait_runtime_parameters(tau)
-    p = realize_trait_parameters(TRAITS, tau)
-    theta = copy(θ_REFERENCE)
-    theta[TRAIT_PARAMETER_INDICES] = p
+function weighted_trait_map(tau, parameter_map, weights)
+    parameters = parameter_map(tau)
+    total = zero(eltype(tau))
+    for i in eachindex(parameters, weights)
+        total += parameters[i] * weights[i]
+    end
+    return total
+end
+
+trait_gradient = zeros(length(τ0))
+Enzyme.autodiff(
+    Enzyme.set_runtime_activity(Enzyme.Reverse),
+    Enzyme.Const(weighted_trait_map),
+    Enzyme.Active,
+    Enzyme.Duplicated(copy(τ0), trait_gradient),
+    Enzyme.Const(TRAITS.parameter_map),
+    Enzyme.Const(parameter_gradient[TRAIT_INDICES]),
+)
+
+# A 10% change in the preferred predator-to-prey ratio alters the interaction
+# strengths for both phytoplankton size classes.
+
+function trait_parameters(tau)
+    theta = copy(θ0)
+    theta[TRAIT_INDICES] = realize_trait_parameters(TRAITS, tau)
     return theta
 end
 
-@assert trait_runtime_parameters(τ_REFERENCE) ≈ θ_REFERENCE
+increased_ratio = copy(τ0)
+increased_ratio[2] *= 1.1
+updated_bgc = Agate.Runtime.parameterized(
+    BGC, trait_parameters(increased_ratio); active_parameters=ACTIVE
+)
 
-# For a trait vector τ, the runtime parameters are p = f(τ). We apply the
-# chain rule in two stages: first obtain the gradient of the endpoint
-# objective with respect to the runtime parameters, then propagate those
-# weights through the numerical trait map using Enzyme. The weights are
-# recomputed at each trait vector and held constant during the pullback.
+palatability_fig = Figure(; size=(720, 310))
+ax = Axis(
+    palatability_fig[1, 1];
+    xlabel="Prey phytoplankton",
+    ylabel="Palatability to Z₁",
+    xticks=(1:2, ["P₁", "P₂"]),
+)
+barplot!(
+    ax,
+    (1:2) .- 0.18,
+    [BGC.parameters.palatability_matrix[1, j] for j in 1:2];
+    width=0.34,
+    label="Reference ratio",
+)
+barplot!(
+    ax,
+    (1:2) .+ 0.18,
+    [updated_bgc.parameters.palatability_matrix[1, j] for j in 1:2];
+    width=0.34,
+    label="Ratio +10%",
+)
+axislegend(ax)
+palatability_fig
 
-function weighted_trait_parameters(tau, parameter_map, weights)
-    p = parameter_map(tau)
-    total = zero(eltype(tau))
-    for i in eachindex(p, weights)
-        total += p[i] * weights[i]
-    end
-    return total
-end
+# ## Check the trait sensitivities
 
-function trait_gradient(tau)
-    theta = trait_runtime_parameters(tau)
-    weights = enzyme_gradient(theta)[TRAIT_PARAMETER_INDICES]
-    @assert all(isfinite, weights)
-    g = zeros(eltype(tau), length(tau))
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(weighted_trait_parameters),
-        Enzyme.Active,
-        Enzyme.Duplicated(copy(tau), g),
-        Enzyme.Const(TRAITS.parameter_map),
-        Enzyme.Const(weights),
-    )
-    return g
-end
+# As an independent numerical check, reconstruct Onyx with slightly perturbed
+# traits, run the ordinary box model and use central finite differences.
 
-# ### Verify the complete gradient
-
-# Independently reconstruct Onyx at each perturbed trait vector. Check
-# that the resulting palatability matrix agrees entry by entry with the
-# runtime mapping, then solve the ordinary model with the same initial
-# conditions and light forcing. This verifies the entire trait-to-objective
-# gradient, including dependencies realized during model construction.
-
-function ordinary_trait_problem(tau)
+function ordinary_biomass(tau)
     ordinary = Onyx.construct(;
         scalar_type=Float64,
-        parameters=(specificity=(Z_1=tau[1],), optimum_predator_prey_ratio=(Z_1=tau[2],)),
+        parameters=(; specificity=(Z_1=tau[1],), optimum_predator_prey_ratio=(Z_1=tau[2],)),
     )
-    @assert Tuple(required_biogeochemical_tracers(ordinary)) == TRACER_NAMES
-    mapped = Agate.Runtime.parameterized(
-        BGC, trait_runtime_parameters(tau); active_parameters=ACTIVE
+    problem = Agate.Runtime.ode_problem(
+        ordinary, initial_conditions(Float64), TSPAN; auxiliary=(; PAR=t -> LIGHT(t))
     )
-    matrix = ordinary.parameters.palatability_matrix
-    @assert all(
-        isapprox(
-            matrix[i, j],
-            mapped.parameters.palatability_matrix[i, j];
-            rtol=1e-12,
-            atol=1e-14,
-        ) for i in axes(matrix, 1), j in axes(matrix, 2)
+    sol = solve(
+        problem,
+        Tsit5();
+        abstol=1e-10,
+        reltol=1e-10,
+        saveat=TSPAN[end],
+        save_start=false,
+        save_everystep=false,
     )
-    @assert all(
-        name ->
-            name === :palatability_matrix || isequal(
-                getproperty(ordinary.parameters, name), getproperty(BGC.parameters, name)
-            ),
-        keys(BGC.parameters),
-    )
-    return Agate.Runtime.ode_problem(
-        ordinary, initial_conditions(Float64), TSPAN; auxiliary=(; PAR=t -> PAR(Float64(t)))
-    )
+    @assert successful_retcode(sol)
+    return total_phytoplankton(Array(sol)[:, end])
 end
 
-function ordinary_trait_endpoint(tau)
-    values = solve_problem_values(
-        ordinary_trait_problem(tau); saveat=TSPAN[end], save_start=false, tol=1e-10
-    )
-    return total_phytoplankton(values[:, end])
+finite_difference = map(eachindex(τ0)) do i
+    h = 1e-3 * τ0[i]
+    plus, minus = copy(τ0), copy(τ0)
+    plus[i] += h
+    minus[i] -= h
+    return (ordinary_biomass(plus) - ordinary_biomass(minus)) / (2h)
 end
+@assert all(isapprox.(trait_gradient, finite_difference; rtol=1e-2, atol=1e-6))
 
-function finite_difference_trait_gradient(tau)
-    return map(eachindex(tau)) do i
-        h = 1e-3 * max(abs(tau[i]), 0.1)
-        plus, minus = copy(tau), copy(tau)
-        plus[i] += h
-        minus[i] -= h
-        return (ordinary_trait_endpoint(plus) - ordinary_trait_endpoint(minus)) / (2h)
-    end
-end
+# The signed, scaled sensitivities show how the final biomass responds to a
+# fractional change in each trait. The two differentiation methods agree.
 
-@assert isapprox(
-    reference_values,
-    solve_problem_values(ordinary_trait_problem(τ_REFERENCE));
-    rtol=1e-6,
-    atol=1e-8,
+fig = Figure(; size=(850, 320))
+ax = Axis(fig[1, 1]; xlabel="τᵢ ∂J/∂τᵢ", yticks=(1:2, collect(TRAITS.labels)))
+barplot!(
+    ax, (1:2) .- 0.18, τ0 .* trait_gradient; direction=:x, width=0.34, label="Reverse AD"
 )
-
-# Verify the signed gradients at the default traits and at a second
-# trait vector, then repeat the first gradient to check that the
-# numerical mapping and derivative weights have no stale state.
-
-τ_changed = 1.1 .* τ_REFERENCE
-trait_gradients = map((τ_REFERENCE, τ_changed)) do tau
-    endpoint = final_total_phytoplankton(trait_runtime_parameters(tau))
-    @assert isfinite(endpoint)
-    @assert isapprox(ordinary_trait_endpoint(tau), endpoint; rtol=1e-6, atol=1e-8)
-    g = trait_gradient(tau)
-    fd = finite_difference_trait_gradient(tau)
-    @assert all(isfinite, g) "Nonfinite trait gradient at $tau: $g"
-    @assert all(isapprox(a, b; rtol=1e-2, atol=1e-6) for (a, b) in zip(g, fd)) "Gradient mismatch at $tau: AD = $g, finite difference = $fd"
-    return (; traits=copy(tau), gradient=g, finite_difference=fd, scaled=tau .* g)
-end
-
-reference_trait_gradient = first(trait_gradients).gradient
-@assert all(abs.(reference_trait_gradient) .> 1e-5)
-@assert isapprox(
-    trait_gradient(τ_REFERENCE), reference_trait_gradient; rtol=1e-8, atol=1e-10
-) "Reference gradient changed after updating traits"
-@assert trait_runtime_parameters(τ_REFERENCE) ≈ θ_REFERENCE
-
-for result in trait_gradients
-    println("Trait values: ", result.traits)
-    for (label, g, fd, scaled) in
-        zip(TRAITS.labels, result.gradient, result.finite_difference, result.scaled)
-        println(
-            label,
-            ": AD = ",
-            g,
-            ", finite difference = ",
-            fd,
-            ", scaled sensitivity = ",
-            scaled,
-        )
-    end
-end
-
-# ### Compare trait sensitivities
-
-# Signed scaled sensitivities, τᵢ ∂J/∂τᵢ, show how a small proportional
-# increase in each trait changes the endpoint biomass near the reference
-# configuration. The sign indicates whether that change increases or
-# decreases the biomass. These local sensitivities can guide subsequent
-# trait calibration or exploration of alternative prey-size preferences.
-
-trait_fig = Figure(; size=(800, 250))
-ax = Axis(
-    trait_fig[1, 1];
-    xlabel="τᵢ ∂J/∂τᵢ",
-    yticks=(1:length(TRAITS.labels), collect(TRAITS.labels)),
+barplot!(
+    ax,
+    (1:2) .+ 0.18,
+    τ0 .* finite_difference;
+    direction=:x,
+    width=0.34,
+    label="Finite difference",
 )
-barplot!(ax, first(trait_gradients).scaled; direction=:x)
-trait_fig
+axislegend(ax)
+fig

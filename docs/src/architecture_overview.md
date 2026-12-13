@@ -144,9 +144,10 @@ compiled model structure. The ordinary SciML RHS captures its parameterized
 model before stepping; active-parameter evaluation uses the selected values
 through `ParameterizedBGC`. Both paths evaluate the same compiled equations.
 
-The [forward-mode](@ref forward_mode_ad_onyx_sensitivity_example) and
-[reverse-mode](@ref reverse_mode_ad_onyx_sensitivity_example) examples compare
-sensitivities of specified Onyx objectives against numerical differences.
+The [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
+[forward-mode column](@ref forward_mode_ad_column_example) and
+[reverse-mode column](@ref reverse_mode_ad_column_example) examples compare
+Onyx model sensitivities against finite differences.
 The test suite also exercises a spatial OceanBioME/Oceananigans sensitivity.
 Such comparisons verify derivatives for the tested objectives and simulation
 setups; scientific equations are checked independently against their

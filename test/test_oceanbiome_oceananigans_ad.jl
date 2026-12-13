@@ -62,10 +62,8 @@ end
     end
     objective(rate, wrapped) =
         _spatial_ad_endpoint!([rate], make_model(rate, wrapped), dt, nsteps)
-    function finite_difference(wrapped)
-        h = 1e-7
-        return (objective(mu + h, wrapped) - objective(mu - h, wrapped)) / (2h)
-    end
+    finite_difference(wrapped, h) =
+        (objective(mu + h, wrapped) - objective(mu - h, wrapped)) / (2h)
 
     wrapped = make_model(mu, true)
     @test hasproperty(wrapped.biogeochemistry, :underlying_biogeochemistry)
@@ -75,9 +73,25 @@ end
     )
     gradient = only(result.derivs[1])
 
-    wrapped_fd = finite_difference(true)
+    wrapped_fd = finite_difference(true, 1e-7)
     @test isapprox(objective(mu, true), objective(mu, false); rtol=1e-12)
-    @test isfinite(gradient) && !iszero(gradient)
-    @test isapprox(wrapped_fd, finite_difference(false); rtol=1e-10)
+    @test wrapped_fd > 0 # More growth increases terminal phytoplankton biomass.
+    @test isapprox(wrapped_fd, finite_difference(true, 5e-8); rtol=1e-4)
+    @test isapprox(wrapped_fd, finite_difference(false, 1e-7); rtol=1e-10)
     @test isapprox(gradient, wrapped_fd; rtol=1e-5)
+
+    # One forward-mode direction through the same host and numerical objective.
+    model = make_model(mu, true)
+    tangent = only(
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Forward),
+            _spatial_ad_endpoint!,
+            Enzyme.Duplicated,
+            Enzyme.Duplicated([mu], [1.0]),
+            Enzyme.Duplicated(model, Enzyme.make_zero(model)),
+            Enzyme.Const(dt),
+            Enzyme.Const(nsteps),
+        ),
+    )
+    @test isapprox(tangent, wrapped_fd; rtol=1e-5)
 end
