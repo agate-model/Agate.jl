@@ -114,10 +114,12 @@ function prepare_default(
     )
 end
 
-function _prepare_consumer_broadcast(::Type{T}, consumers, nresources) where {T<:Real}
+function _prepare_consumer_broadcast(
+    ::Type{T}, consumer_indices, nresources
+) where {T<:Real}
     return function (params)
         trait = _require_scalar_vector(T, first(values(params)), first(keys(params)))
-        return T[trait[i] for i in consumers, _ in 1:nresources]
+        return T[trait[i] for i in consumer_indices, _ in 1:nresources]
     end
 end
 

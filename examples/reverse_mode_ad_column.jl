@@ -47,9 +47,9 @@ active = active_parameters(
     detritus_remineralization=true,
     optimum_predator_prey_ratio=(:Z_1,),
 )
-θ = copy(active.values)
-p = realize_parameters(active, θ)
-(; inputs=active.labels, values=θ)
+input_values = copy(active.values)
+runtime_values = realize_parameters(active, input_values)
+(; inputs=active.labels, values=input_values)
 
 # ## Configure the column
 
@@ -140,21 +140,25 @@ function cumulative_export!(model, settings)
     return total
 end
 
-function active_export!(p, model, settings)
+function active_export!(runtime_values, model, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, p)
+    copyto!(runtime.parameters.p, runtime_values)
     return cumulative_export!(model, settings)
 end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
 runtime = Agate.Runtime.parameterized(
-    bgc, copy(p); active_parameters=active.runtime_parameters
+    bgc, copy(runtime_values); active_parameters=active.runtime_parameters
 )
 nothing #hide
 # Only the biological inputs are differentiated; the simulation settings
 # are fixed for each gradient evaluation and can be edited between runs.
 result = Enzyme.gradient(
-    mode, active_export!, copy(p), make_column(runtime, grid), Enzyme.Const(settings)
+    mode,
+    active_export!,
+    copy(runtime_values),
+    make_column(runtime, grid),
+    Enzyme.Const(settings),
 )
 parameter_gradient = result.derivs[1]
 @assert all(isfinite, parameter_gradient)
@@ -162,8 +166,8 @@ parameter_gradient = result.derivs[1]
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
 (; cumulative_export=result.val)
 
-# The parameter map takes the scientific inputs `θ` to the realised runtime
-# parameters `p`. Applying the chain rule gives the scientific gradient:
+# The parameter map takes the scientific inputs `input_values` (θ) to the realised
+# `runtime_values` (p). Applying the chain rule gives the scientific gradient:
 #
 # ```math
 # \nabla_θ J = \left(\frac{\partial p}{\partial θ}\right)^T \nabla_p J.
@@ -173,12 +177,14 @@ parameter_gradient = result.derivs[1]
 # gradient fixed. This computes the vector-Jacobian product without forming
 # the full Jacobian or differentiating another column simulation.
 
-weighted_parameters(tau, parameter_map, weights) = sum(parameter_map(tau) .* weights)
+function weighted_parameters(input_values, parameter_map, weights)
+    return sum(parameter_map(input_values) .* weights)
+end
 
 scientific_gradient = Enzyme.gradient(
     mode,
     weighted_parameters,
-    copy(θ),
+    copy(input_values),
     Enzyme.Const(active.parameter_map),
     Enzyme.Const(parameter_gradient),
 ).derivs[1]
@@ -207,7 +213,7 @@ nothing #hide
 # The scientific gradient is already ordered by `active.labels`. Each elasticity
 # therefore describes the response to an independent scientific input.
 
-elasticities = θ .* scientific_gradient ./ result.val
+elasticities = input_values .* scientific_gradient ./ result.val
 nothing #hide
 
 # ## Validate the scientific sensitivities
@@ -217,8 +223,8 @@ nothing #hide
 # and grazing interactions, holding the default growth and predation exponents
 # (-0.15 and -0.16) fixed.
 
-function export_at_inputs(theta, grid, settings)
-    growth_prefactor, predation_prefactor, remineralization, ratio = theta
+function export_at_inputs(input_values, grid, settings)
+    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
     bgc = Onyx.construct(;
         grid,
         sinking_tracers=(; D=settings.sinking_speed),
@@ -236,16 +242,16 @@ function export_at_inputs(theta, grid, settings)
     return cumulative_export!(make_column(bgc, grid), settings)
 end
 
-@assert isapprox(export_at_inputs(θ, grid, settings), result.val; rtol=1e-8)
-finite_differences = map(eachindex(θ)) do i
-    h = 1e-6 * θ[i]
-    plus, minus = copy(θ), copy(θ)
+@assert isapprox(export_at_inputs(input_values, grid, settings), result.val; rtol=1e-8)
+finite_differences = map(eachindex(input_values)) do i
+    h = 1e-6 * input_values[i]
+    plus, minus = copy(input_values), copy(input_values)
     plus[i] += h
     minus[i] -= h
     derivative =
         (export_at_inputs(plus, grid, settings) - export_at_inputs(minus, grid, settings)) /
         (2h)
-    return θ[i] * derivative / result.val
+    return input_values[i] * derivative / result.val
 end
 @assert all(isapprox.(elasticities, finite_differences; rtol=1e-3, atol=1e-6))
 (; inputs=active.labels, automatic_differentiation=elasticities, finite_differences)

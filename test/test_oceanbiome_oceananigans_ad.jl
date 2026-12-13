@@ -59,10 +59,12 @@ end
         ),
     )
     bgc = Agate.Construction.construct(definition; grid)
-    traits = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
-    p = realize_parameters(traits, traits.values)
+    scientific = active_parameters(
+        bgc; maximum_growth_rate=(; prefactor=true, exponent=true)
+    )
+    p = realize_parameters(scientific, scientific.values)
     runtime() = Agate.Runtime.parameterized(
-        bgc, copy(p); active_parameters=traits.runtime_parameters
+        bgc, copy(p); active_parameters=scientific.runtime_parameters
     )
     function make_model(biology, wrapped)
         biology = wrapped ? OceanBioME.Biogeochemistry(biology) : biology
@@ -103,8 +105,8 @@ end
     @test isapprox(gradient, wrapped_fd; rtol=1e-5)
 
     # Propagate one scientific-input direction through the map and the host.
-    function realize_parameters!(p, tau, parameter_map)
-        copyto!(p, parameter_map(tau))
+    function realize_parameters!(p, input_values, parameter_map)
+        copyto!(p, parameter_map(input_values))
         return nothing
     end
     forward = Enzyme.set_runtime_activity(Enzyme.Forward)
@@ -114,8 +116,8 @@ end
         realize_parameters!,
         Enzyme.Const,
         Enzyme.Duplicated(p, dp),
-        Enzyme.Duplicated(copy(traits.values), [0.0, 1.0]),
-        Enzyme.Const(traits.parameter_map),
+        Enzyme.Duplicated(copy(scientific.values), [0.0, 1.0]),
+        Enzyme.Const(scientific.parameter_map),
     )
     model = make_model(runtime(), true)
     tangent = only(
@@ -131,12 +133,13 @@ end
     )
 
     # Pull back the same simulation gradient to the scientific inputs.
-    weighted_parameters(tau, parameter_map, weights) = sum(parameter_map(tau) .* weights)
+    weighted_parameters(input_values, parameter_map, weights) =
+        sum(parameter_map(input_values) .* weights)
     scientific_gradient = Enzyme.gradient(
         mode,
         weighted_parameters,
-        copy(traits.values),
-        Enzyme.Const(traits.parameter_map),
+        copy(scientific.values),
+        Enzyme.Const(scientific.parameter_map),
         Enzyme.Const(result.derivs[1]),
     ).derivs[1]
     h = 1e-4

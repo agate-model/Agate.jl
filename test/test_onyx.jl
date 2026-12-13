@@ -99,15 +99,15 @@ using Oceananigans.Units: day
             required_biogeochemical_tracers(constructed)
         @test replayed.parameters == constructed.parameters
 
-        traits = active_parameters(
+        scientific = active_parameters(
             replayed;
             maximum_growth_rate=(; prefactor=true),
             palatability_matrix=((:Z_1, :P_2),),
         )
-        @test traits.values == Float32[0.5, 0.3]
+        @test scientific.values == Float32[0.5, 0.3]
         # Doubling the prefactor doubles both rates, on either side of the breakpoint.
         expected = [2 .* replayed.parameters.maximum_growth_rate; 0.4f0]
-        @test realize_parameters(traits, Float32[1.0, 0.4]) ≈ expected
+        @test realize_parameters(scientific, Float32[1.0, 0.4]) ≈ expected
     end
 end
 

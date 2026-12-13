@@ -318,7 +318,7 @@ runtime = parameterized(bgc, copy(active.values); active_parameters=active)
 When selected inputs govern an allometric law or a live derived default,
 `active_parameters` returns an `ActiveScientificParameterSet`. Its `labels` and
 `values` describe the independent inputs in selection order. The numerical vector
-returned by `realize_parameters(active, theta)` follows `active.runtime_parameters`
+returned by `realize_parameters(active, input_values)` follows `active.runtime_parameters`
 and is checked against the declared runtime domains and coupled constraints.
 Select a derived output directly or select its independent inputs.
 

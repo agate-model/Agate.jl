@@ -50,7 +50,7 @@ else
     (; optimum_predator_prey_ratio=(:Z_1,))
 end
 const BGC = Onyx.construct(; grid=GRID, sinking_tracers=(; D=SINKING_SPEED))
-const TRAITS = active_parameters(BGC; TRAIT_SELECTION...)
+const SCIENTIFIC_INPUTS = active_parameters(BGC; TRAIT_SELECTION...)
 
 const PALATABILITY = Tuple((z, p) for z in (:Z_1, :Z_2) for p in (:P_1, :P_2))
 const LEAN_NUMERIC_SELECTION = (;
@@ -77,8 +77,8 @@ elseif AD_CASE === :alpha_only
 else
     LEAN_NUMERIC_SELECTION
 end
-const ACTIVE = Agate.Runtime.active_parameters(BGC; NUMERIC_SELECTION...)
-const θ0 = copy(ACTIVE.values)
+const RUNTIME_PARAMETERS = Agate.Runtime.active_parameters(BGC; NUMERIC_SELECTION...)
+const BASELINE_RUNTIME_VALUES = copy(RUNTIME_PARAMETERS.values)
 nothing #hide
 
 # ## Configure the column
@@ -197,26 +197,30 @@ function cumulative_export!(model)
     return total
 end
 
-function active_export!(theta, model)
+function active_export!(runtime_values, model)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, theta)
+    copyto!(runtime.parameters.p, runtime_values)
     return cumulative_export!(model)
 end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-runtime = Agate.Runtime.parameterized(BGC, copy(θ0); active_parameters=ACTIVE)
-result = Enzyme.gradient(mode, active_export!, copy(θ0), make_column(runtime))
+runtime = Agate.Runtime.parameterized(
+    BGC, copy(BASELINE_RUNTIME_VALUES); active_parameters=RUNTIME_PARAMETERS
+)
+result = Enzyme.gradient(
+    mode, active_export!, copy(BASELINE_RUNTIME_VALUES), make_column(runtime)
+)
 parameter_gradient = result.derivs[1]
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
 println(
-    "AD case $(AD_CASE): $(length(θ0)) numerical entries, " *
-    "$(length(TRAITS.values)) traits, annual export = $(result.val)",
+    "AD case $(AD_CASE): $(length(BASELINE_RUNTIME_VALUES)) numerical entries, " *
+    "$(length(SCIENTIFIC_INPUTS.values)) traits, annual export = $(result.val)",
 )
 
 # Mixed selections are diagnostic probes; the full case retains the original
 # elasticity and finite-difference analysis below.
 AD_CASE === :full || exit()
-(; annual_export=result.val, active_parameters=length(θ0))
+(; annual_export=result.val, active_parameters=length(BASELINE_RUNTIME_VALUES))
 
 # ## Elasticity of annual export
 
@@ -256,8 +260,8 @@ const LAW_CLASSES = (;
     holling_half_saturation=(:Z_1, :Z_2),
 )
 function parameter_elasticity(label)
-    i = only(findall(==(label), ACTIVE.labels))
-    return θ0[i] * parameter_gradient[i] / result.val
+    i = only(findall(==(label), RUNTIME_PARAMETERS.labels))
+    return BASELINE_RUNTIME_VALUES[i] * parameter_gradient[i] / result.val
 end
 
 function law_elasticity(name, size_classes)
@@ -267,30 +271,30 @@ end
 # `active_parameters` supplies a differentiable mapping from independent predator
 # traits to their dependent numerical interactions. Pull the column gradient
 # back through this small map, rather than displaying individual matrix entries.
-function weighted_trait_map(tau, parameter_map, weights)
-    p = parameter_map(tau)
-    total = zero(eltype(tau))
-    for i in eachindex(p, weights)
-        total += p[i] * weights[i]
+function weighted_parameters(input_values, parameter_map, weights)
+    runtime_values = parameter_map(input_values)
+    total = zero(eltype(input_values))
+    for i in eachindex(runtime_values, weights)
+        total += runtime_values[i] * weights[i]
     end
     return total
 end
 
 function predator_trait_sensitivities()
     indices = [
-        only(findall(==(label), ACTIVE.labels)) for
-        label in TRAITS.runtime_parameters.labels
+        only(findall(==(label), RUNTIME_PARAMETERS.labels)) for
+        label in SCIENTIFIC_INPUTS.runtime_parameters.labels
     ]
-    g = zeros(length(TRAITS.values))
+    scientific_gradient = zeros(length(SCIENTIFIC_INPUTS.values))
     Enzyme.autodiff(
         Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(weighted_trait_map),
+        Enzyme.Const(weighted_parameters),
         Enzyme.Active,
-        Enzyme.Duplicated(copy(TRAITS.values), g),
-        Enzyme.Const(TRAITS.parameter_map),
+        Enzyme.Duplicated(copy(SCIENTIFIC_INPUTS.values), scientific_gradient),
+        Enzyme.Const(SCIENTIFIC_INPUTS.parameter_map),
         Enzyme.Const(parameter_gradient[indices]),
     )
-    return TRAITS.values .* g ./ result.val
+    return SCIENTIFIC_INPUTS.values .* scientific_gradient ./ result.val
 end
 
 # Every value has the same interpretation: percent change in annual export
@@ -298,7 +302,9 @@ end
 allometric_sensitivities = [
     ("$name.a", law_elasticity(name, classes)) for (name, classes) in pairs(LAW_CLASSES)
 ]
-predator_sensitivities = collect(zip(TRAITS.labels, predator_trait_sensitivities()))
+predator_sensitivities = collect(
+    zip(SCIENTIFIC_INPUTS.labels, predator_trait_sensitivities())
+)
 other_parameters = (
     :alpha,
     :linear_mortality,
@@ -307,7 +313,7 @@ other_parameters = (
     :mortality_export_fraction,
 )
 other_sensitivities = [
-    (label, parameter_elasticity(label)) for label in ACTIVE.labels if
+    (label, parameter_elasticity(label)) for label in RUNTIME_PARAMETERS.labels if
     any(name -> label == string(name) || startswith(label, "$(name)."), other_parameters)
 ]
 sensitivities = vcat(allometric_sensitivities, predator_sensitivities, other_sensitivities)
@@ -337,8 +343,8 @@ fig
 # ordinary Onyx columns, each built with a perturbed recycling rate.
 # Report elasticities to match the sensitivity ranking above.
 
-remin_index = only(findall(==("detritus_remineralization"), ACTIVE.labels))
-remin_rate = θ0[remin_index]
+remin_index = only(findall(==("detritus_remineralization"), RUNTIME_PARAMETERS.labels))
+remin_rate = BASELINE_RUNTIME_VALUES[remin_index]
 
 function export_at_remineralization(rate)
     bgc = Onyx.construct(;

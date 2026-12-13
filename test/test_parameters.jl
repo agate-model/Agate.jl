@@ -122,21 +122,23 @@ end
 end
 
 # Differentiate a weighted runtime vector without compiling an ODE adjoint.
-weighted_trait_parameters(tau, parameter_map, weights) = sum(parameter_map(tau) .* weights)
+function weighted_parameters(input_values, parameter_map, weights)
+    return sum(parameter_map(input_values) .* weights)
+end
 
-function trait_map_gradient(tau, parameter_map, weights)
+function parameter_map_gradient(input_values, parameter_map, weights)
     return Enzyme.gradient(
         Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal),
-        weighted_trait_parameters,
-        copy(tau),
+        weighted_parameters,
+        copy(input_values),
         Enzyme.Const(parameter_map),
         Enzyme.Const(weights),
     ).derivs[1]
 end
 
-function trait_finite_difference(f, tau; h=1e-5)
-    return map(eachindex(tau)) do i
-        plus, minus = copy(tau), copy(tau)
+function input_finite_difference(f, input_values; h=1e-5)
+    return map(eachindex(input_values)) do i
+        plus, minus = copy(input_values), copy(input_values)
         plus[i] += h
         minus[i] -= h
         return (f(plus) - f(minus)) / (2h)
@@ -151,30 +153,34 @@ end
         ((Float32, (;)), (Float64, (base=4.0,)), (Float32, (base=4.0, top=99.0)))
         bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
         baseline = bgc.parameters
-        traits = active_parameters(bgc; shift=true, base=true)
-        active = traits.runtime_parameters
+        scientific = active_parameters(bgc; shift=true, base=true)
+        active = scientific.runtime_parameters
         targets = hasproperty(overrides, :top) ? (:other,) : (:other, :top)
-        @test traits.labels == ("shift", "base")
+        @test scientific.labels == ("shift", "base")
         @test active.labels == string.(targets)
-        tau0 = copy(traits.values)
-        @test tau0 == T[1, get(overrides, :base, 2.0)]
-        tau = T[2, 6]
+        baseline_inputs = copy(scientific.values)
+        @test baseline_inputs == T[1, get(overrides, :base, 2.0)]
+        input_values = T[2, 6]
         expected = Agate.Construction.construct(
             definition;
             scalar_type=T,
-            parameter_overrides=merge(overrides, (base=tau[2], shift=tau[1])),
+            parameter_overrides=merge(
+                overrides, (base=input_values[2], shift=input_values[1])
+            ),
         )
-        p = realize_parameters(traits, tau)
+        p = realize_parameters(scientific, input_values)
         @test p == T[getproperty(expected.parameters, name) for name in targets]
-        @test traits.parameter_map(tau) == p
-        @test realize_parameters(traits, tau0) == active.values
+        @test scientific.parameter_map(input_values) == p
+        @test realize_parameters(scientific, baseline_inputs) == active.values
         @test bgc.parameters == baseline
         @test eltype(p) === T
         if T === Float64
-            # tau = (shift, base); output order = (other, top).
-            @test trait_map_gradient(tau, traits.parameter_map, [3.0, 2.0]) ≈ [3.0, 5.0]
-            for invalid in (tau[1:1], [tau; 0.0])
-                @test_throws DimensionMismatch traits.parameter_map(invalid)
+            # Input order: (shift, base); output order = (other, top).
+            @test parameter_map_gradient(
+                input_values, scientific.parameter_map, [3.0, 2.0]
+            ) ≈ [3.0, 5.0]
+            for invalid in (input_values[1:1], [input_values; 0.0])
+                @test_throws DimensionMismatch scientific.parameter_map(invalid)
             end
         end
     end
@@ -247,12 +253,12 @@ end
             (assimilation_efficiency=true,)
         end
         bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
-        traits = active_parameters(bgc; selection...)
-        active = traits.runtime_parameters
+        scientific = active_parameters(bgc; selection...)
+        active = scientific.runtime_parameters
         baseline = deepcopy(bgc.parameters)
-        tau0 = copy(traits.values)
-        @test tau0 == (isempty(fixed) ? T[0.4, 0.8] : T[0.8])
-        @test traits.labels == map(name -> "$name.Z_1", keys(selection))
+        baseline_inputs = copy(scientific.values)
+        @test baseline_inputs == (isempty(fixed) ? T[0.4, 0.8] : T[0.8])
+        @test scientific.labels == map(name -> "$name.Z_1", keys(selection))
         targets = if isempty(fixed)
             (:assimilation_matrix, :palatability_matrix)
         else
@@ -267,21 +273,26 @@ end
         expected = Agate.Construction.construct(
             definition; scalar_type=T, parameter_overrides=merge(overrides, updates)
         )
-        tau = isempty(fixed) ? T[0.6, 0.5] : T[0.5]
-        p = realize_parameters(traits, tau)
+        input_values = isempty(fixed) ? T[0.6, 0.5] : T[0.5]
+        p = realize_parameters(scientific, input_values)
         @test p == T[only(getproperty(expected.parameters, name)) for name in targets]
         @test eltype(p) === T
-        @test traits.parameter_map(tau) == p
+        @test scientific.parameter_map(input_values) == p
         @test Agate.Runtime.parameterized(bgc, p; active_parameters=active).parameters.palatability_matrix[
             1, 1
         ] == expected.parameters.palatability_matrix[1, 1]
         p .= 0
-        @test realize_parameters(traits, tau0) == active.values
+        @test realize_parameters(scientific, baseline_inputs) == active.values
         @test bgc.parameters == baseline
 
         if T === Float64 && isempty(fixed)
-            for invalid in (Float32.(tau), Float64[], [tau[1], 1.1], [tau[1], NaN])
-                @test_throws ArgumentError realize_parameters(traits, invalid)
+            for invalid in (
+                Float32.(input_values),
+                Float64[],
+                [input_values[1], 1.1],
+                [input_values[1], NaN],
+            )
+                @test_throws ArgumentError realize_parameters(scientific, invalid)
             end
             for selection in (
                 (preference_width=false,),
@@ -293,12 +304,14 @@ end
                 @test_throws ArgumentError active_parameters(bgc; selection...)
             end
             # Plan order: assimilation, palatability.
-            gradient = trait_map_gradient(tau0, traits.parameter_map, [3.0, 2.0])
-            @test gradient ≈ [-2log(5) * 5^(-tau0[1]), 3.0]
+            gradient = parameter_map_gradient(
+                baseline_inputs, scientific.parameter_map, [3.0, 2.0]
+            )
+            @test gradient ≈ [-2log(5) * 5^(-baseline_inputs[1]), 3.0]
 
             # Check the same runtime map against an independently rebuilt RHS.
             u0 = [1.0, 0.1, 0.05]
-            p = realize_parameters(traits, tau)
+            p = realize_parameters(scientific, input_values)
             prob = Agate.Runtime.ode_problem(
                 bgc, u0, (0.0, 1.0); p, active_parameters=active, auxiliary=(PAR=100.0,)
             )
@@ -388,26 +401,30 @@ end
         plankton_pfts=pfts,
         parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
     )
-    traits = active_parameters(
+    scientific = active_parameters(
         bgc; base=true, specificity=true, optimum_predator_prey_ratio=(:Z_1,)
     )
-    @test traits.labels ==
+    @test scientific.labels ==
         ("base", ("specificity.Z_$i" for i in 1:6)..., "optimum_predator_prey_ratio.Z_1")
-    tau = copy(traits.values)
-    f = traits.parameter_map
-    @test f(tau) == realize_parameters(traits, tau) == traits.runtime_parameters.values
-    @test length(traits.runtime_parameters) == 38 # two scalars and a 6×6 matrix
+    input_values = copy(scientific.values)
+    parameter_map = scientific.parameter_map
+    @test parameter_map(input_values) ==
+        realize_parameters(scientific, input_values) ==
+        scientific.runtime_parameters.values
+    @test length(scientific.runtime_parameters) == 38 # two scalars and a 6×6 matrix
     palatability = bgc.parameters.palatability_matrix
     @test size(palatability) == (6, 6)
     @test palatability[1, 1] ≈ 0.324
     @test palatability[1, 6] ≈ 0.444
     @test palatability[6, 1] ≈ 0.33
-    changed = copy(tau)
-    changed[findfirst(==("specificity.Z_1"), traits.labels)] = 0.5
-    @test traits.parameter_map(changed) != f(tau)
-    weights = collect(range(1.0, 2.0; length=length(traits.runtime_parameters)))
-    gradient = trait_map_gradient(tau, f, weights)
-    fd = trait_finite_difference(t -> weighted_trait_parameters(t, f, weights), tau)
+    changed = copy(input_values)
+    changed[findfirst(==("specificity.Z_1"), scientific.labels)] = 0.5
+    @test scientific.parameter_map(changed) != parameter_map(input_values)
+    weights = collect(range(1.0, 2.0; length=length(scientific.runtime_parameters)))
+    gradient = parameter_map_gradient(input_values, parameter_map, weights)
+    fd = input_finite_difference(
+        t -> weighted_parameters(t, parameter_map, weights), input_values
+    )
     @test all(abs.(fd) .> 1e-5)
     @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
 end
@@ -431,8 +448,8 @@ end
     )
     for (T, fixed) in ((Float64, (;)), (Float32, (; maximum_growth_rate=(; P_1=0.1))))
         base_bgc = construct(model; scalar_type=T, parameter_overrides=fixed)
-        traits = active_parameters(base_bgc; selection...)
-        @test traits.labels == (
+        scientific = active_parameters(base_bgc; selection...)
+        @test scientific.labels == (
             "maximum_growth_rate.prefactor",
             "maximum_growth_rate.exponent",
             "optimum_predator_prey_ratio.Z_1",
@@ -442,9 +459,18 @@ end
             "detritus_remineralization",
             "maximum_predation_rate.Z_2",
         )
-        function reference(tau)
-            a, b, ratio1, ratio2, protection1, protection2, remin, predation = tau
-            growth = a .* (T(pi / 6) .* T[2, 10] .^ 3) .^ b
+        function reference(input_values)
+            (
+                growth_prefactor,
+                growth_exponent,
+                ratio1,
+                ratio2,
+                protection1,
+                protection2,
+                remineralization,
+                predation_rate,
+            ) = input_values
+            growth = growth_prefactor .* (T(pi / 6) .* T[2, 10] .^ 3) .^ growth_exponent
             isempty(fixed) || (growth[1] = T(fixed.maximum_growth_rate.P_1))
             bgc = runtime_npz_model(;
                 scalar_type=T,
@@ -452,8 +478,8 @@ end
                     maximum_growth_rate=growth,
                     optimum_predator_prey_ratio=(; Z_1=ratio1, Z_2=ratio2),
                     protection=(; P_1=protection1, P_2=protection2),
-                    detritus_remineralization=remin,
-                    maximum_predation_rate=(; Z_2=predation),
+                    detritus_remineralization=remineralization,
+                    maximum_predation_rate=(; Z_2=predation_rate),
                 ),
             )
             return Agate.Runtime.active_parameters(
@@ -466,33 +492,36 @@ end
                 ),
             )
         end
-        tau = T[0.7, -0.2, 8.0, 9.0, 0.1, 0.2, 0.02, 0.1]
-        expected = reference(tau)
-        f = traits.parameter_map
-        p = realize_parameters(traits, tau)
-        @test traits.runtime_parameters.labels == expected.labels
+        input_values = T[0.7, -0.2, 8.0, 9.0, 0.1, 0.2, 0.02, 0.1]
+        expected = reference(input_values)
+        parameter_map = scientific.parameter_map
+        p = realize_parameters(scientific, input_values)
+        @test scientific.runtime_parameters.labels == expected.labels
         @test p ≈ expected.values
-        @test f(tau) == p
-        @test f(traits.values) ≈ traits.runtime_parameters.values
+        @test parameter_map(input_values) == p
+        @test parameter_map(scientific.values) ≈ scientific.runtime_parameters.values
         @test eltype(p) === T
         if T === Float64
             weights = collect(range(1.0, 2.0; length=length(expected)))
-            fd = trait_finite_difference(t -> sum(reference(t).values .* weights), tau)
-            @test isapprox(trait_map_gradient(tau, f, weights), fd; rtol=1e-6, atol=1e-8)
+            fd = input_finite_difference(
+                t -> sum(reference(t).values .* weights), input_values
+            )
+            gradient = parameter_map_gradient(input_values, parameter_map, weights)
+            @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
             tangent = only(
                 Enzyme.autodiff(
                     Enzyme.set_runtime_activity(Enzyme.Forward),
-                    Enzyme.Const(weighted_trait_parameters),
+                    Enzyme.Const(weighted_parameters),
                     Enzyme.Duplicated,
-                    Enzyme.Duplicated(copy(tau), ones(length(tau))),
-                    Enzyme.Const(f),
+                    Enzyme.Duplicated(copy(input_values), ones(length(input_values))),
+                    Enzyme.Const(parameter_map),
                     Enzyme.Const(weights),
                 ),
             )
             @test isapprox(tangent, sum(fd); rtol=1e-6, atol=1e-8)
         else
             bgc = Agate.Runtime.parameterized(
-                base_bgc, p; active_parameters=traits.runtime_parameters
+                base_bgc, p; active_parameters=scientific.runtime_parameters
             )
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end

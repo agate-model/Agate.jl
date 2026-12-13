@@ -25,18 +25,18 @@ using Oceananigans.Units: day
 # adjoint. The palatability entries are derived from predator size preferences.
 
 const BGC = Onyx.construct(; scalar_type=Float64)
-const TRAITS = active_parameters(
+const SCIENTIFIC_INPUTS = active_parameters(
     BGC; specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)
 )
-const ACTIVE = Agate.Runtime.active_parameters(
+const RUNTIME_PARAMETERS = Agate.Runtime.active_parameters(
     BGC;
     maximum_growth_rate=(:P_1, :P_2),
     detritus_remineralization=true,
     palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
     assimilation_matrix=((:Z_1, :P_1),),
 )
-const θ0 = copy(ACTIVE.values)
-const τ0 = copy(TRAITS.values)
+const BASELINE_RUNTIME_VALUES = copy(RUNTIME_PARAMETERS.values)
+const BASELINE_INPUTS = copy(SCIENTIFIC_INPUTS.values)
 const TRACERS = Tuple(required_biogeochemical_tracers(BGC))
 const PHYTOPLANKTON_INDICES = [findfirst(==(name), TRACERS) for name in (:P_1, :P_2)]
 const INITIAL = (; N=7.0, D=0.01, P_1=0.01, P_2=0.1, Z_1=0.01, Z_2=0.01)
@@ -51,8 +51,8 @@ const PROBLEM = Agate.Runtime.ode_problem(
     BGC,
     initial_conditions(Float64),
     TSPAN;
-    p=θ0,
-    active_parameters=ACTIVE,
+    p=BASELINE_RUNTIME_VALUES,
+    active_parameters=RUNTIME_PARAMETERS,
     auxiliary=(; PAR=t -> LIGHT(t)),
 )
 
@@ -72,8 +72,8 @@ function total_phytoplankton(values)
     return total
 end
 
-function final_biomass(theta; sensealg=nothing)
-    problem = remake(PROBLEM; p=theta)
+function final_biomass(runtime_values; sensealg=nothing)
+    problem = remake(PROBLEM; p=runtime_values)
     options = (;
         abstol=1e-8,
         reltol=1e-8,
@@ -91,17 +91,21 @@ function final_biomass(theta; sensealg=nothing)
 end
 
 parameter_gradient = DifferentiationInterface.gradient(
-    theta -> final_biomass(theta; sensealg=SENSEALG), BACKEND, copy(θ0)
+    runtime_values -> final_biomass(runtime_values; sensealg=SENSEALG),
+    BACKEND,
+    copy(BASELINE_RUNTIME_VALUES),
 )
 
 # Scaling by each reference parameter makes sensitivities easier to compare
 # across parameters with different units and magnitudes.
 
-scaled = abs.(θ0 .* parameter_gradient)
+scaled = abs.(BASELINE_RUNTIME_VALUES .* parameter_gradient)
 order = reverse(sortperm(scaled))
 fig = Figure(; size=(850, 400))
 ax = Axis(
-    fig[1, 1]; xlabel="|θᵢ ∂J/∂θᵢ|", yticks=(1:length(order), collect(ACTIVE.labels)[order])
+    fig[1, 1];
+    xlabel="|θᵢ ∂J/∂θᵢ|",
+    yticks=(1:length(order), collect(RUNTIME_PARAMETERS.labels)[order]),
 )
 barplot!(ax, scaled[order]; direction=:x)
 fig
@@ -112,42 +116,45 @@ fig
 # diameter ratio to the affected palatability entries. This mapping is
 # differentiable, so we apply the chain rule to the parameter gradient above.
 
-const TRAIT_INDICES = [
-    only(findall(==(label), ACTIVE.labels)) for label in TRAITS.runtime_parameters.labels
+const DERIVED_PARAMETER_INDICES = [
+    only(findall(==(label), RUNTIME_PARAMETERS.labels)) for
+    label in SCIENTIFIC_INPUTS.runtime_parameters.labels
 ]
 
-function weighted_trait_map(tau, parameter_map, weights)
-    parameters = parameter_map(tau)
-    total = zero(eltype(tau))
+function weighted_parameters(input_values, parameter_map, weights)
+    parameters = parameter_map(input_values)
+    total = zero(eltype(input_values))
     for i in eachindex(parameters, weights)
         total += parameters[i] * weights[i]
     end
     return total
 end
 
-trait_gradient = zeros(length(τ0))
+trait_gradient = zeros(length(BASELINE_INPUTS))
 Enzyme.autodiff(
     Enzyme.set_runtime_activity(Enzyme.Reverse),
-    Enzyme.Const(weighted_trait_map),
+    Enzyme.Const(weighted_parameters),
     Enzyme.Active,
-    Enzyme.Duplicated(copy(τ0), trait_gradient),
-    Enzyme.Const(TRAITS.parameter_map),
-    Enzyme.Const(parameter_gradient[TRAIT_INDICES]),
+    Enzyme.Duplicated(copy(BASELINE_INPUTS), trait_gradient),
+    Enzyme.Const(SCIENTIFIC_INPUTS.parameter_map),
+    Enzyme.Const(parameter_gradient[DERIVED_PARAMETER_INDICES]),
 )
 
 # A 10% change in the preferred predator-to-prey ratio alters the interaction
 # strengths for both phytoplankton size classes.
 
-function trait_parameters(tau)
-    theta = copy(θ0)
-    theta[TRAIT_INDICES] = realize_parameters(TRAITS, tau)
-    return theta
+function runtime_values_at_inputs(input_values)
+    runtime_values = copy(BASELINE_RUNTIME_VALUES)
+    runtime_values[DERIVED_PARAMETER_INDICES] = realize_parameters(
+        SCIENTIFIC_INPUTS, input_values
+    )
+    return runtime_values
 end
 
-increased_ratio = copy(τ0)
+increased_ratio = copy(BASELINE_INPUTS)
 increased_ratio[2] *= 1.1
 updated_bgc = Agate.Runtime.parameterized(
-    BGC, trait_parameters(increased_ratio); active_parameters=ACTIVE
+    BGC, runtime_values_at_inputs(increased_ratio); active_parameters=RUNTIME_PARAMETERS
 )
 
 palatability_fig = Figure(; size=(720, 310))
@@ -179,10 +186,13 @@ palatability_fig
 # As an independent numerical check, reconstruct Onyx with slightly perturbed
 # traits, run the ordinary box model and use central finite differences.
 
-function ordinary_biomass(tau)
+function ordinary_biomass(input_values)
     ordinary = Onyx.construct(;
         scalar_type=Float64,
-        parameters=(; specificity=(Z_1=tau[1],), optimum_predator_prey_ratio=(Z_1=tau[2],)),
+        parameters=(;
+            specificity=(Z_1=input_values[1],),
+            optimum_predator_prey_ratio=(Z_1=input_values[2],),
+        ),
     )
     problem = Agate.Runtime.ode_problem(
         ordinary, initial_conditions(Float64), TSPAN; auxiliary=(; PAR=t -> LIGHT(t))
@@ -200,9 +210,9 @@ function ordinary_biomass(tau)
     return total_phytoplankton(Array(sol)[:, end])
 end
 
-finite_difference = map(eachindex(τ0)) do i
-    h = 1e-3 * τ0[i]
-    plus, minus = copy(τ0), copy(τ0)
+finite_difference = map(eachindex(BASELINE_INPUTS)) do i
+    h = 1e-3 * BASELINE_INPUTS[i]
+    plus, minus = copy(BASELINE_INPUTS), copy(BASELINE_INPUTS)
     plus[i] += h
     minus[i] -= h
     return (ordinary_biomass(plus) - ordinary_biomass(minus)) / (2h)
@@ -213,14 +223,19 @@ end
 # fractional change in each trait. The two differentiation methods agree.
 
 fig = Figure(; size=(850, 320))
-ax = Axis(fig[1, 1]; xlabel="τᵢ ∂J/∂τᵢ", yticks=(1:2, collect(TRAITS.labels)))
+ax = Axis(fig[1, 1]; xlabel="τᵢ ∂J/∂τᵢ", yticks=(1:2, collect(SCIENTIFIC_INPUTS.labels)))
 barplot!(
-    ax, (1:2) .- 0.18, τ0 .* trait_gradient; direction=:x, width=0.34, label="Reverse AD"
+    ax,
+    (1:2) .- 0.18,
+    BASELINE_INPUTS .* trait_gradient;
+    direction=:x,
+    width=0.34,
+    label="Reverse AD",
 )
 barplot!(
     ax,
     (1:2) .+ 0.18,
-    τ0 .* finite_difference;
+    BASELINE_INPUTS .* finite_difference;
     direction=:x,
     width=0.34,
     label="Finite difference",

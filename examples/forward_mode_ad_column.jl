@@ -91,15 +91,17 @@ nothing #hide
 # and the simulation records both phytoplankton concentration fields. Enzyme
 # differentiates these operations together using the chain rule.
 
-function simulate!(profiles, inputs, model, parameter_map, settings)
+function simulate!(profiles, input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, parameter_map(inputs))
+    copyto!(runtime.parameters.p, parameter_map(input_values))
     record_profiles!(profiles, model, settings)
     return nothing
 end
 
-p = realize_parameters(active, active.values)
-runtime = Agate.Runtime.parameterized(bgc, p; active_parameters=active.runtime_parameters)
+runtime_values = realize_parameters(active, active.values)
+runtime = Agate.Runtime.parameterized(
+    bgc, runtime_values; active_parameters=active.runtime_parameters
+)
 model = make_column(runtime, grid)
 profiles = zeros(nsteps + 1, grid.Nz, 2)
 sensitivity = zero(profiles)
@@ -117,7 +119,7 @@ Enzyme.autodiff(
     Enzyme.Duplicated(profiles, sensitivity), # Concentrations and their derivatives.
     Enzyme.Duplicated(active.values, [1.0]), # Differentiate with respect to the ratio.
     Enzyme.Duplicated(model, Enzyme.make_zero(model)), # Model with zero initial tangent.
-    Enzyme.Const(active.parameter_map), # Fixed mapping from inputs to parameters.
+    Enzyme.Const(active.parameter_map), # Fixed mapping from scientific inputs to runtime parameters.
     Enzyme.Const(settings), # Fixed simulation settings.
 )
 nothing #hide

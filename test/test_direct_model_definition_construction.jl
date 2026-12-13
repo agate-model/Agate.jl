@@ -204,21 +204,23 @@ end
         ),
     )
     definition = ModelDefinition(; components, processes, parameters=derived)
-    function selected_traits(fixed=(;))
+    function select_scientific_inputs(overrides=(;))
         bgc = construct(
-            definition; parameter_overrides=(; assimilation_efficiency=[0.6, 0.7], fixed...)
+            definition;
+            parameter_overrides=(; assimilation_efficiency=[0.6, 0.7], overrides...),
         )
         return Agate.Runtime.active_parameters(bgc; assimilation_efficiency=true)
     end
-    traits = selected_traits()
-    @test traits.labels == ("assimilation_efficiency.Z1_1", "assimilation_efficiency.Z2_1")
-    @test traits.runtime_parameters.labels == (
+    scientific = select_scientific_inputs()
+    @test scientific.labels ==
+        ("assimilation_efficiency.Z1_1", "assimilation_efficiency.Z2_1")
+    @test scientific.runtime_parameters.labels == (
         "assimilation_local[Z2_1, P2_1]",
         "palatability_shared[Z1_1, P1_1]",
         "palatability_shared[Z2_1, P2_1]",
     )
-    @test Agate.Runtime.realize_parameters(traits, [0.6, 0.4]) == [0.4, 0.6, 0.4]
-    fixed = selected_traits((; palatability_shared=0.5))
+    @test Agate.Runtime.realize_parameters(scientific, [0.6, 0.4]) == [0.4, 0.6, 0.4]
+    fixed = select_scientific_inputs((; palatability_shared=0.5))
     @test fixed.labels == ("assimilation_efficiency.Z2_1",)
     @test Agate.Runtime.realize_parameters(fixed, [0.4]) == [0.4]
 end
@@ -305,10 +307,10 @@ end
     @test_throws ArgumentError Agate.Runtime.parameterized(
         bgc, [0.8, 0.8]; active_parameters=active
     )
-    traits = Agate.Runtime.active_parameters(bgc; share=true)
-    @test Agate.Runtime.realize_parameters(traits, [0.4]) == [0.4, 0.4]
+    scientific = Agate.Runtime.active_parameters(bgc; share=true)
+    @test Agate.Runtime.realize_parameters(scientific, [0.4]) == [0.4, 0.4]
     @test occursin(
         "product fractions",
-        argument_error_message(() -> Agate.Runtime.realize_parameters(traits, [0.8])),
+        argument_error_message(() -> Agate.Runtime.realize_parameters(scientific, [0.8])),
     )
 end

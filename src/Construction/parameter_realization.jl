@@ -431,16 +431,16 @@ end
 _copy_parameter_value(x) = x isa AbstractArray ? copy(x) : x
 
 # Retain only the affected numerical derivations. The public preparation path
-# has already validated the selected traits and discovered the active outputs.
-function _prepare_trait_realization(prepared, targets::Tuple, active)
+# has already validated the selected inputs and discovered the active outputs.
+function _prepare_scientific_realization(prepared, targets::Tuple, active)
     derivations = NamedTuple{targets}(prepared.derivations)
     # Explicit output overrides were excluded at preparation. Other derived
-    # outputs retain their baseline values, even when traits are updated repeatedly.
-    numerics = (; baseline=map(_copy_parameter_value, prepared.values), derivations)
-    return (; numerics, gather=_prepare_runtime_gather(active))
+    # outputs retain their baseline values, even when inputs are updated repeatedly.
+    realization = (; baseline=map(_copy_parameter_value, prepared.values), derivations)
+    return (; realization, runtime_map=_prepare_runtime_gather(active))
 end
 
-function _validate_trait_input(value, name)
+function _validate_scientific_input(value, name)
     entries = value isa Real ? (value,) : value
     entries isa Union{Tuple,NamedTuple,AbstractArray} &&
         all(v -> v isa Real && !(v isa Bool) && isfinite(v), entries) &&

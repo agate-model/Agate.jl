@@ -159,8 +159,8 @@ active = active_parameters(
     palatability_matrix = ((:Z_1, :P_1), (:Z_1, :P_2)),
 )
 
-θ = copy(active.values)
-parameterized(bgc, θ; active_parameters = active)
+runtime_values = copy(active.values)
+parameterized(bgc, runtime_values; active_parameters = active)
 ```
 
 To select independent scientific inputs, include construction traits or named
@@ -175,8 +175,8 @@ active = active_parameters(
     optimum_predator_prey_ratio=true,
     detritus_remineralization=true,
 )
-p = realize_parameters(active, active.values)
-parameterized(bgc, p; active_parameters=active.runtime_parameters)
+runtime_values = realize_parameters(active, active.values)
+parameterized(bgc, runtime_values; active_parameters=active.runtime_parameters)
 ```
 
 Coefficient selection respects explicit SizeClass overrides. Construction traits
@@ -198,17 +198,23 @@ end
 
 function _active_parameter_set(bgc, indices)
     labels = String[]
-    entries = Any[]
+    selected_values = Any[]
     names = keys(indices)
     active_map = NamedTuple{names}(
         map(names, values(indices)) do name, selected
             metadata = _parameter_metadata(bgc, name)
             return _active_parameter_entry!(
-                labels, entries, name, getproperty(bgc.parameters, name), metadata, selected
+                labels,
+                selected_values,
+                name,
+                getproperty(bgc.parameters, name),
+                metadata,
+                selected,
             )
         end,
     )
-    active_values = isempty(entries) ? Float64[] : collect(promote(entries...))
+    active_values =
+        isempty(selected_values) ? Float64[] : collect(promote(selected_values...))
     domains = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name).domains, names))
     return ActiveParameterSet(active_map, Tuple(labels), active_values, domains)
 end
