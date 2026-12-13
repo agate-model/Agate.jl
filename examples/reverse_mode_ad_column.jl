@@ -2,16 +2,16 @@
 
 # Biological parameters influence particulate nitrogen export. We simulate a
 # size-structured Onyx ecosystem in a 200 m Oceananigans column for one year,
-# inspect the depth-time phytoplankton distribution and sinking detritus flux,
-# then differentiate cumulative export at 100 m with respect to model parameters.
+# differentiate cumulative export at 100 m from day 120 to day 365 with
+# respect to model parameters, and visualise the ecosystem and its sensitivities.
 #
-# The model has two phytoplankton and two zooplankton size classes, seasonal
-# light and a constant vertical diffusivity of 10⁻⁴ m² s⁻¹, with hourly time steps.
+# The model has two phytoplankton and two zooplankton size classes, constant
+# surface irradiance and a uniform vertical diffusivity of 10⁻⁴ m² s⁻¹, with
+# hourly time steps.
 
 using Agate
 using Agate: Onyx
 using Agate.Construction: active_traits
-using CairoMakie
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans
@@ -29,11 +29,11 @@ using Oceananigans.Units: day, hour
 grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
 sinking_speed = 2 / day
 Δt = hour
-nsteps = parse(Int, get(ENV, "AGATE_COLUMN_STEPS", string(round(Int, 365day / Δt))))
-@assert nsteps > 0
-export_index = findfirst(==(-100), znodes(grid, Face()))
-@assert !isnothing(export_index) && export_index <= grid.Nz "The grid must have a face at 100 m with a cell above it."
-settings = (; Δt, nsteps, sinking_speed, export_index)
+nsteps = round(Int, 365day / Δt)
+spinup_steps = round(Int, 120day / Δt)
+export_index = 11 # Cell immediately above 100 m.
+settings = (; Δt, nsteps, spinup_steps, sinking_speed, export_index)
+nothing #hide
 
 # The predator size preference is a construction trait. Agate differentiates
 # its effect on the derived grazing interactions.
@@ -44,6 +44,7 @@ traits = active_traits(
     trait_selection=(; optimum_predator_prey_ratio=(:Z_1,)),
 )
 bgc = traits.bgc
+nothing #hide
 
 # Nine realised entries cover growth, grazing, remineralisation and derived
 # palatability; the figure below reports four independent scientific inputs.
@@ -52,17 +53,18 @@ active = Agate.Runtime.active_parameters(
     bgc;
     law_classes...,
     detritus_remineralization=true,
-    palatability_matrix=Tuple((z, p) for z in (:Z_1, :Z_2) for p in (:P_1, :P_2)),
+    palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)),
 )
 θ0 = copy(active.values)
 nothing #hide
 
 # ## Configure the column
 
-# Light varies with depth and season. Vertical diffusion is uniform, and the
+# Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with
+# depth, with an attenuation coefficient of 0.05 m⁻¹. Vertical diffusion and
 # initial tracer concentrations are uniform in depth.
 
-@inline column_PAR(x, y, z, t) = (70 + 40 * sin(2π * t / (365day))) * exp(0.1z)
+@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
 
 function make_column(bgc, grid)
     clock = Clock(; time=zero(grid))
@@ -80,6 +82,7 @@ function make_column(bgc, grid)
     set!(model; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
     return model
 end
+nothing #hide
 
 # The downward flux at 100 m uses the sinking detritus concentration in the
 # cell immediately above the interface.
@@ -90,12 +93,12 @@ nothing #hide
 
 # ## Simulate the reference ecosystem
 
-# Save phytoplankton profiles and export fluxes at each step. The profiles occupy
-# only a few megabytes at this resolution; the plots below use daily samples.
-# Set `AGATE_COLUMN_STEPS` to run a shorter simulation during development.
+# Save phytoplankton profiles and export fluxes at each time step.
+# The first 120 days allow the ecosystem to adjust to its initial conditions.
+# Export is accumulated only after this spin-up period.
 
 function reference_trajectory(model, settings)
-    (; Δt, nsteps) = settings
+    (; Δt, nsteps, spinup_steps) = settings
     days = [step * Δt / day for step in 0:nsteps]
     P1 = Matrix{Float64}(undef, nsteps + 1, model.grid.Nz)
     P2 = similar(P1)
@@ -110,7 +113,10 @@ function reference_trajectory(model, settings)
         fluxes[i] = export_flux(model, settings) * day
         if i <= nsteps
             time_step!(model, Δt)
-            cumulative[i + 1] = cumulative[i] + Δt * export_flux(model, settings)
+            cumulative[i + 1] = cumulative[i]
+            if i > spinup_steps
+                cumulative[i + 1] += Δt * export_flux(model, settings)
+            end
         end
     end
 
@@ -120,57 +126,23 @@ end
 reference = reference_trajectory(make_column(bgc, grid), settings)
 nothing #hide
 
-# ### Phytoplankton abundance through depth and time
-
-# The same colour scale is used for the two size classes so their magnitudes
-# can be compared directly.
-
-depths = znodes(grid, Center())
-daily = 1:min(round(Int, day / Δt), nsteps):length(reference.days)
-colour_max = max(maximum(reference.P1), maximum(reference.P2))
-
-fig = Figure(; size=(950, 690))
-for (row, (name, concentrations)) in enumerate((("P₁", reference.P1), ("P₂", reference.P2)))
-    panel = Axis(
-        fig[row, 1]; title="Phytoplankton $(name)", xlabel="Time (days)", ylabel="Depth (m)"
-    )
-    panel_heat = heatmap!(
-        panel,
-        reference.days[daily],
-        depths,
-        concentrations[daily, :];
-        colorrange=(0, colour_max),
-    )
-    Colorbar(fig[row, 2], panel_heat; label="mmol N m⁻³")
-end
-fig
-
-# ### Particulate export through 100 m
-
-# The instantaneous downward detritus flux is in mmol N m⁻² day⁻¹. Its time
-# integral is cumulative export, in mmol N m⁻².
-
-fig = Figure(; size=(900, 520))
-ax = Axis(
-    fig[1, 1]; xlabel="Time (days)", ylabel="mmol N m⁻² day⁻¹", title="Export flux at 100 m"
-)
-lines!(ax, reference.days, reference.fluxes)
-ax = Axis(fig[2, 1]; xlabel="Time (days)", ylabel="mmol N m⁻²", title="Cumulative export")
-lines!(ax, reference.days, reference.cumulative)
-fig
-
 # ## Differentiate cumulative export
 
 # Differentiating through one annual Oceananigans trajectory gives the
-# gradient with respect to every selected active parameter. The same model
-# construction and discrete flux integration are used in the reference run.
+# gradient with respect to every selected active parameter. The objective
+# accumulates the flux after spin-up, while differentiation includes the
+# preceding time steps so that the state at the start of the analysis period
+# retains its dependence on the biological parameters. The reference run
+# uses the same discrete flux integration.
 
 function cumulative_export!(model, settings)
-    (; Δt, nsteps) = settings
+    (; Δt, nsteps, spinup_steps) = settings
     total = 0.0
-    for _ in 1:nsteps
+    for step in 1:nsteps
         time_step!(model, Δt)
-        total += Δt * export_flux(model, settings)
+        if step > spinup_steps
+            total += Δt * export_flux(model, settings)
+        end
     end
     return total
 end
@@ -183,6 +155,7 @@ end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
 runtime = Agate.Runtime.parameterized(bgc, copy(θ0); active_parameters=active)
+nothing #hide
 # Only the biological inputs are differentiated; the simulation settings
 # are fixed for each gradient evaluation and can be edited between runs.
 result = Enzyme.gradient(
@@ -190,13 +163,20 @@ result = Enzyme.gradient(
 )
 parameter_gradient = result.derivs[1]
 @assert all(isfinite, parameter_gradient)
+@assert isfinite(result.val) && result.val > 0
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
-(; annual_export=result.val, active_parameters=length(θ0), Δt, nsteps)
+(;
+    cumulative_export=result.val,
+    analysis_days=(nsteps - spinup_steps) * Δt / day,
+    active_parameters=length(θ0),
+    Δt,
+    nsteps,
+)
 
-# ## Elasticity of annual export
+# ## Elasticity of cumulative export
 
 # Elasticity measures the fractional response of an output to a fractional
-# change in a parameter. For annual particulate export `J` and a positive
+# change in a parameter. For cumulative particulate export `J` and a positive
 # scientific parameter `θ`, the local elasticity is
 #
 # ```math
@@ -204,7 +184,7 @@ parameter_gradient = result.derivs[1]
 #     = \frac{\partial \log J}{\partial \log θ}.
 # ```
 #
-# For example, `E_θ = -2` means a 1% increase in `θ` decreases annual export
+# For example, `E_θ = -2` means a 1% increase in `θ` decreases cumulative export
 # by approximately 2% near the reference simulation. Elasticity analysis is
 # established in ecological demography
 # ([de Kroon et al., 1986](https://doi.org/10.2307/1938700);
@@ -225,6 +205,7 @@ parameter_gradient = result.derivs[1]
 # rather than separate size-class rates or interaction-matrix entries.
 
 elasticities = Dict(zip(active.labels, θ0 .* parameter_gradient ./ result.val))
+nothing #hide
 
 # `active_traits` supplies a differentiable mapping from independent predator
 # traits to their dependent numerical interactions. Pull the column gradient
@@ -238,7 +219,7 @@ function weighted_trait_map(tau, parameter_map, weights)
     return total
 end
 
-function predator_trait_sensitivities(traits, active, parameter_gradient, annual_export)
+function predator_trait_sensitivities(traits, active, parameter_gradient, cumulative_export)
     indices = [
         only(findall(==(label), active.labels)) for label in traits.active_parameters.labels
     ]
@@ -251,10 +232,11 @@ function predator_trait_sensitivities(traits, active, parameter_gradient, annual
         Enzyme.Const(traits.parameter_map),
         Enzyme.Const(parameter_gradient[indices]),
     )
-    return traits.values .* g ./ annual_export
+    return traits.values .* g ./ cumulative_export
 end
+nothing #hide
 
-# Every value has the same interpretation: percent change in annual export
+# Every value has the same interpretation: percent change in cumulative export
 # for a 1% increase in the indicated positive scientific parameter.
 allometric_sensitivities = [
     ("$name.a", sum(elasticities["$name.$pft"] for pft in classes)) for
@@ -271,30 +253,13 @@ other_sensitivities = [(
 )]
 sensitivities = vcat(allometric_sensitivities, predator_sensitivities, other_sensitivities)
 
-order = sortperm(abs.(last.(sensitivities)))
-plotted = sensitivities[order]
-values = last.(plotted)
-fig = Figure(; size=(1150, max(700, 43 * length(plotted))))
-ax = Axis(
-    fig[1, 1];
-    xlabel="Export change for a 1% parameter increase (%)",
-    title="Sensitivity of annual particulate export at 100 m",
-    yticks=(1:length(plotted), first.(plotted)),
-)
-barplot!(ax, values; direction=:x, color=ifelse.(values .< 0, :steelblue, :darkorange))
-vlines!(ax, [0.0]; color=:gray, linestyle=:dash)
-Label(
-    fig[2, 1],
-    "Negative elasticity: less export; positive elasticity: more export";
-    fontsize=14,
-)
-fig
+nothing #hide
 
 # ## Validate the remineralisation sensitivity
 
 # Compare the adjoint gradient with a central finite difference from two
 # ordinary Onyx columns, each built with a perturbed recycling rate.
-# Report elasticities to match the sensitivity ranking above.
+# Report elasticities to match the sensitivity ranking below.
 
 remin_index = only(findall(==("detritus_remineralization"), active.labels))
 remin_rate = θ0[remin_index]
@@ -317,3 +282,54 @@ fd =
 ad = parameter_gradient[remin_index]
 @assert isapprox(ad, fd; rtol=5e-4)
 (; reverse_AD=remin_rate * ad / result.val, finite_difference=remin_rate * fd / result.val)
+
+# ## Visualise the reference ecosystem and its sensitivities
+
+using CairoMakie
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: plot_tracer_depth_time
+nothing #hide
+
+# ### Phytoplankton abundance through depth and time
+
+# Plot the full concentration trajectories for both phytoplankton size classes.
+
+plot_tracer_depth_time(reference.days, grid, (; P_1=reference.P1, P_2=reference.P2))
+
+# ### Particulate export through 100 m
+
+# The instantaneous downward detritus flux is in mmol N m⁻² day⁻¹. Its time
+# integral is cumulative export, in mmol N m⁻². Both plots show the analysis
+# period, starting at day 120 for the one-year simulation. Cumulative export
+# starts at zero at the beginning of this period.
+
+analysis = (spinup_steps + 1):length(reference.days)
+fig = Figure(; size=(900, 520))
+ax = Axis(
+    fig[1, 1]; xlabel="Time (days)", ylabel="mmol N m⁻² day⁻¹", title="Export flux at 100 m"
+)
+lines!(ax, reference.days[analysis], reference.fluxes[analysis])
+ax = Axis(fig[2, 1]; xlabel="Time (days)", ylabel="mmol N m⁻²", title="Cumulative export")
+lines!(ax, reference.days[analysis], reference.cumulative[analysis])
+fig
+
+# ### Sensitivity of cumulative particulate export
+
+order = sortperm(abs.(last.(sensitivities)))
+plotted = sensitivities[order]
+values = last.(plotted)
+fig = Figure(; size=(1150, max(700, 43 * length(plotted))))
+ax = Axis(
+    fig[1, 1];
+    xlabel="Export change for a 1% parameter increase (%)",
+    title="Sensitivity of cumulative particulate export at 100 m",
+    yticks=(1:length(plotted), first.(plotted)),
+)
+barplot!(ax, values; direction=:x, color=ifelse.(values .< 0, :steelblue, :darkorange))
+vlines!(ax, [0.0]; color=:gray, linestyle=:dash)
+Label(
+    fig[2, 1],
+    "Negative elasticity: less export; positive elasticity: more export";
+    fontsize=14,
+)
+fig

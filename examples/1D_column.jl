@@ -18,6 +18,9 @@ using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 using CairoMakie
 
+include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
+using .AgateExamplePlots: plot_tracer_depth_time
+
 grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200.0))
 stop_time = 365day
 
@@ -103,31 +106,13 @@ nothing #hide
 # Plot each tracer with a separate colour scale to reveal its depth–time
 # structure. Detritus has a downward sinking velocity of 2 m per day.
 
-timeseries = NamedTuple{keys(model.tracers)}(
-    FieldTimeSeries(filename, string(field)) for field in keys(model.tracers)
+tracers = (groups.plankton..., groups.nonplankton...)
+timeseries = (;
+    (tracer => FieldTimeSeries(filename, string(tracer)) for tracer in tracers)...
 )
-tracer_names = [groups.plankton..., groups.nonplankton...]
+times = first(timeseries).times ./ day
+concentrations = map(series -> permutedims(interior(series, 1, 1, :, :)), timeseries)
 
-fig = Figure(; size=(800, 1200), fontsize=16)
-for (i, tracer) in enumerate(tracer_names)
-    _, _, z_nodes = nodes(timeseries[tracer])
-    saved_days = collect(timeseries[tracer].times ./ day)
-
-    tracer_ax = Axis(
-        fig[i, 1];
-        title="$(tracer) concentration (mmol N m⁻³)",
-        xlabel="Time (days)",
-        ylabel="Depth (m)",
-        limits=((0, stop_time / day), extrema(depths)),
-    )
-    tracer_heat = heatmap!(
-        tracer_ax,
-        saved_days,
-        collect(z_nodes),
-        Float32.(interior(timeseries[tracer], 1, 1, :, :)');
-        rasterize=true,
-    )
-    Colorbar(fig[i, 2], tracer_heat)
-end
+fig = plot_tracer_depth_time(times, grid, concentrations)
 save("N2P2ZD_column.png", fig)
 fig

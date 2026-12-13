@@ -1,27 +1,117 @@
 # Differentiable modelling
 
-Agate exposes biological parameters as numerical inputs to compiled process equations. This supports differentiation of local rates, integrated model trajectories and ecological objectives without changing the scientific model definition.
+Automatic differentiation (AD) computes derivatives of biological rates, model
+trajectories and ecological objectives. Here we illustrate its use for first-order
+local sensitivity analysis. These derivatives also support gradient-based
+optimisation (e.g. [Optimization.jl](https://docs.sciml.ai/Optimization/stable/)
+[DixitRackauckas2023](@cite)), Bayesian inference using Hamiltonian Monte Carlo
+(e.g. [Turing.jl](https://turinglang.org/) and
+[AdvancedHMC.jl](https://turinglang.org/AdvancedHMC.jl/stable/)
+[Ge2018, Xu2020](@cite)), and the training of machine-learning components within
+coupled simulations (online hybrid modelling;
+[SciMLSensitivity.jl](https://docs.sciml.ai/SciMLSensitivity/stable/) and
+[Lux.jl](https://lux.csail.mit.edu/stable/)
+[Rackauckas2020, Pal2023, Maddison2026](@cite)).
+
+Derivative-based global sensitivity measures aggregate local derivatives across a
+parameter distribution and complement variance-based methods such as Sobol indices
+[SobolKucherenko2009](@cite), which can be computed using
+[GlobalSensitivity.jl](https://docs.sciml.ai/GlobalSensitivity/stable/)
+[DixitRackauckas2022](@cite).
+
+## Automatic differentiation and finite differences
+
+Consider the Monod nutrient limitation function, with nutrient concentration
+``N`` and half-saturation concentration ``K``:
+
+```math
+f(K) = \frac{N}{N + K}.
+```
+
+How does nutrient limitation change as ``K`` increases? A central finite
+difference approximates the local slope using two perturbed evaluations:
+
+```math
+f'(K) \approx \frac{f(K+h)-f(K-h)}{2h}.
+```
+
+AD instead applies the chain rule to the operations in the function, computing
+the derivative to floating-point accuracy without selecting a perturbation
+size. Finite differences provide a useful independent check, but large
+perturbations introduce truncation error and small perturbations can amplify
+round-off error [NocedalWright2006, GebremedhinWalther2020](@cite).
+
+```@example monod_ad
+using Agate.Library.Nutrients: monod_limitation
+using ForwardDiff
+
+f(K) = monod_limitation(0.5, K)
+K = 0.5
+h = 1e-4
+
+automatic_differentiation = ForwardDiff.derivative(f, K)
+finite_differences = (f(K + h) - f(K - h)) / (2h)
+(; automatic_differentiation, finite_differences)
+```
+
+Both agree with the analytical derivative ``-N/(N+K)^2 = -0.5``.
+The negative sign means that increasing the half-saturation concentration
+reduces the fraction of nutrient-unlimited growth. The same
+chain rule extends from individual biological rates to integrated model
+trajectories.
+
+The tangent represents the derivative computed by AD, while the secant connects
+the two perturbed evaluations used by central finite differences. The perturbation
+is enlarged to 0.25 in the figure to make the difference visible.
+
+```@example monod_ad
+using CairoMakie #hide
+fig = Figure(; size=(700, 420)) #hide
+ax = Axis(
+    fig[1, 1]; xlabel="Half-saturation concentration, K", ylabel="Nutrient limitation"
+) #hide
+concentrations = range(0, 1.5; length=200) #hide
+lines!(ax, concentrations, f.(concentrations); color=:black, label="Monod response") #hide
+tangent_points = [K - 0.4, K + 0.4] #hide
+lines!(
+    ax,
+    tangent_points,
+    f(K) .+ automatic_differentiation .* (tangent_points .- K);
+    color=:teal,
+    linewidth=2,
+    label="AD: tangent",
+) #hide
+scatter!(ax, [K], [f(K)]; color=:teal) #hide
+secant_points = [K - 0.25, K + 0.25] #hide
+lines!(
+    ax,
+    secant_points,
+    f.(secant_points);
+    color=:darkorange,
+    linewidth=2,
+    linestyle=:dash,
+    label="Finite differences: secant",
+) #hide
+scatter!(ax, secant_points, f.(secant_points); color=:darkorange) #hide
+axislegend(ax; position=:rt) #hide
+fig #hide
+```
 
 ## Choosing a differentiation mode
 
-**Forward mode** propagates the effect of a small number of parameters through many outputs. For example, differentiating one predator–prey size preference can yield the sensitivity of phytoplankton biomass at every saved depth and time in a water-column simulation.
+**Forward mode** propagates the sensitivity to an input through the model.
+It is particularly useful for a small number of inputs and many outputs,
+such as phytoplankton biomass at every depth and time in response to a
+predator trait.
 
-**Reverse mode** propagates a scalar objective back to many parameters. An objective such as cumulative particulate export at a specified depth can therefore yield gradients with respect to growth, grazing, nutrient affinity, mortality, remineralization and trait-derived interaction parameters.
+**Reverse mode** propagates sensitivities backwards from an output to the
+inputs. It is particularly useful for many inputs and few outputs, such as
+the gradient of cumulative particulate export with respect to biological
+parameters. Reverse mode typically requires storing or recomputing
+intermediate states [GebremedhinWalther2020](@cite).
 
-The [forward-mode example](@ref forward_mode_ad_onyx_sensitivity_example) follows phytoplankton sensitivity to its growth rate in a SciML box model. The [reverse-mode column example](@ref reverse_mode_ad_column_example) uses a 200 m Onyx column with seasonal light, uniform vertical diffusivity and sinking detritus. It plots depth–time plankton distributions and particulate export, differentiates annual export at 100 m, and checks the remineralisation gradient against independently reconstructed finite differences. The [BATS-like column simulation](@ref 1D_column_example) illustrates ecosystem dynamics with seasonal mixing.
+Explore the differentiation modes in these examples:
 
-## Scientific parameters and derived runtime values
-
-Size-structured ecosystem models commonly derive plankton-specific rates from allometric relationships. In Onyx, a power law takes the form \(p(V)=aV^b\), where \(a\) is the prefactor and \(b\) the size-scaling exponent. The [reverse-mode column example](@ref reverse_mode_ad_column_example) holds the exponents fixed and reports elasticities of the prefactors governing maximum growth and maximum predation. This expresses the effect of changing an entire size-dependent relationship rather than changing each realised rate separately.
-
-Predator feeding preferences are determined by the preferred predator-to-prey size ratio and specificity. Agate's `active_traits` maps these continuous construction traits to their derived runtime interactions. The example differentiates one predator's size-preference ratio through the Oceananigans trajectory and this trait map, reporting the scientific trait rather than individual palatability-matrix entries.
-
-The example also reports the elasticity of the detritus remineralisation rate. A central finite difference of the full column trajectory independently checks the remineralisation derivative.
-
-## Differentiation with OceanBioME and Oceananigans
-
-Agate's compiled tendencies can be evaluated within OceanBioME's biogeochemistry wrapper and stepped by Oceananigans. CPU regression tests exercise reverse-mode Enzyme differentiation through actual Oceananigans time steps and compare signed gradients with central finite differences of the same wrapped model.
-
-For GPU execution, Oceananigans supports `GPU()` grids. Agate's CUDA tests verify primal model execution, and a separate Enzyme test differentiates an Agate growth/light calculation **inside a CUDA kernel**. Oceananigans' `ReactantState()` workflow can compile differentiation through complete GPU-hosted time steps; the corresponding Agate/OceanBioME integration experiment runs separately from the device-kernel regression. These tests distinguish GPU-local rates from gradients of integrated host trajectories.
-
-For numerical validation, compare signed AD gradients with central finite differences of the identical objective, initialized from the same state, on the same host and with the same solver settings. Repeating the finite difference at a second step size helps diagnose numerical cancellation and discretization error.
+  - [Forward-mode AD in a SciML box model](@ref forward_mode_ad_onyx_sensitivity_example)
+  - [Forward-mode AD in a 1D column](@ref forward_mode_ad_column_example)
+  - [Reverse-mode AD in a 1D column](@ref reverse_mode_ad_column_example)

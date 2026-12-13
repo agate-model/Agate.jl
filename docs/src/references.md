@@ -1,7 +1,6 @@
 # References
 
-The scientific publications cited in Agate's formulation documentation are
-listed below.
+The publications cited in Agate's documentation are listed below.
 
 ```@bibliography
 ```

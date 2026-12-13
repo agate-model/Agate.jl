@@ -79,4 +79,19 @@ end
     @test isapprox(wrapped_fd, finite_difference(true, 5e-8); rtol=1e-4)
     @test isapprox(wrapped_fd, finite_difference(false, 1e-7); rtol=1e-10)
     @test isapprox(gradient, wrapped_fd; rtol=1e-5)
+
+    # One forward-mode direction through the same host and numerical objective.
+    model = make_model(mu, true)
+    tangent = only(
+        Enzyme.autodiff(
+            Enzyme.set_runtime_activity(Enzyme.Forward),
+            _spatial_ad_endpoint!,
+            Enzyme.Duplicated,
+            Enzyme.Duplicated([mu], [1.0]),
+            Enzyme.Duplicated(model, Enzyme.make_zero(model)),
+            Enzyme.Const(dt),
+            Enzyme.Const(nsteps),
+        ),
+    )
+    @test isapprox(tangent, wrapped_fd; rtol=1e-5)
 end

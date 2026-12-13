@@ -13,6 +13,16 @@ withenv("JULIA_PKG_PRECOMPILE_AUTO" => "0") do
 end
 Pkg.instantiate()
 
+const BUILD_COLUMN_EXAMPLE =
+    lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
+
+# Generate the annual adjoint in a fresh process before loading the other examples.
+# This isolates Enzyme compilation and avoids overlapping their peak memory use.
+if BUILD_COLUMN_EXAMPLE
+    generator = joinpath(@__DIR__, "generate_example.jl")
+    run(`$(Base.julia_cmd()) --project=$(@__DIR__) $generator reverse_mode_ad_column`)
+end
+
 push!(LOAD_PATH, "../src/")
 using Documenter, Literate
 using DocumenterCitations
@@ -38,11 +48,7 @@ write(
 
 # Examples
 
-const EXAMPLES_DIR = joinpath(@__DIR__, "..", "examples")
-const OUTPUT_DIR = joinpath(@__DIR__, "src/generated")
-
-const BUILD_COLUMN_EXAMPLE =
-    lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
+include("generate_example.jl")
 
 configuration_examples = [
     "Size structure" => "size_structure",
@@ -60,7 +66,8 @@ simulation_examples = [
 
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
-    "Forward-mode AD sensitivity" => "forward_mode_ad_onyx_sensitivity",
+    "Forward-mode AD in a SciML box model" => "forward_mode_ad_onyx_sensitivity",
+    "Forward-mode AD in a 1D column" => "forward_mode_ad_column",
     "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]
 model_definition_examples = [
@@ -83,29 +90,13 @@ function generated_pages(entries)
     return [title => "generated/$(filename).md" for (title, filename) in entries]
 end
 
-function replace_silly_warning(content)
-    return replace(
-        content,
-        r"┌ Warning:.*\s+└ @ JLD2 ~/\.julia/packages/JLD2/.*/reconstructing_datatypes\.jl.*\n" => "",
-    )
-end
-
 for (_, filename) in example_catalogue
-    example_filepath = joinpath(EXAMPLES_DIR, filename * ".jl")
-
-    withenv("JULIA_DEBUG" => "Literate") do
-        return Literate.markdown(
-            example_filepath,
-            OUTPUT_DIR;
-            flavor=Literate.DocumenterFlavor(),
-            repo_root_url="https://github.com/agate-model/Agate.jl",
-            # Avoid JuliaFormatter rewriting NamedTuple literals like `(; x=1)` into invalid syntax.
-            format=false,
-            execute=!(filename in ("1D_column", "reverse_mode_ad_column")) ||
-                    BUILD_COLUMN_EXAMPLE,
-            postprocess=replace_silly_warning,
-        )
-    end
+    # The executable reverse-mode page was generated above.
+    BUILD_COLUMN_EXAMPLE && filename == "reverse_mode_ad_column" && continue
+    execute =
+        BUILD_COLUMN_EXAMPLE ||
+        !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
+    generate_example(filename; execute)
 end
 
 # Publish the reusable plotting functions as readable Julia source.
