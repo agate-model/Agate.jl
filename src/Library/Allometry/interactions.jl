@@ -165,19 +165,28 @@ function palatability_matrix_allometric_axes(
     end
     _validate_indices(consumer_indices, n, :consumer_indices)
     _validate_indices(prey_indices, n, :prey_indices)
-    nr = length(consumer_indices)
-    nc = length(prey_indices)
-    M = zeros(T, nr, nc)
+    return _palatability_matrix(
+        T,
+        map(i -> diameters[i], consumer_indices),
+        map(i -> diameters[i], prey_indices),
+        T[optimum_predator_prey_ratio[i] for i in consumer_indices],
+        T[specificity[i] for i in consumer_indices],
+        T[protection[i] for i in prey_indices],
+        palatability_fn,
+    )
+end
 
-    @inbounds for (ii, pred) in pairs(consumer_indices)
-        predator = PalatabilityPredatorParameters(
-            diameters[pred], optimum_predator_prey_ratio[pred], specificity[pred]
-        )
-        for (jj, prey) in pairs(prey_indices)
-            prey_params = PalatabilityPreyParameters(diameters[prey], protection[prey])
-            M[ii, jj] = palatability_fn(prey_params, predator)
+# Both full-SizeClass and role-indexed inputs use the same numerical kernel.
+function _palatability_matrix(
+    ::Type{T}, consumers, prey, ratios, specificity, protection, palatability_fn
+) where {T<:Real}
+    M = zeros(T, length(consumers), length(prey))
+    @inbounds for i in eachindex(consumers)
+        predator = PalatabilityPredatorParameters(consumers[i], ratios[i], specificity[i])
+        for j in eachindex(prey)
+            resource = PalatabilityPreyParameters(prey[j], protection[j])
+            M[i, j] = palatability_fn(resource, predator)
         end
     end
-
     return M
 end

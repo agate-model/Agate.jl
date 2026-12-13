@@ -81,7 +81,7 @@ struct ActiveTraitSet{BGC,Active,Values,Labels,Selection,Overrides,Map,Construct
     construction::Construction
 end
 
-function _allometric_trait_slots!(tau, labels, prepared, parameter, selection)
+function _allometric_trait_slots!(tau, labels, prepared, parameter, selection; applicable)
     name = parameter.name
     override = get(prepared.parameter_overrides, name, nothing)
     input = _diameter_indexed_input(parameter, override)
@@ -90,8 +90,12 @@ function _allometric_trait_slots!(tau, labels, prepared, parameter, selection)
         throw(ArgumentError("parameter :$name has no active allometric law"))
     T = eltype(tau)
     indices = input.indices
+    if !isnothing(applicable)
+        storage = only(parameter.storage_labels)
+        indices = filter(i -> storage[i] in applicable, indices)
+    end
     isempty(indices) && throw(
-        ArgumentError("all SizeClasses of parameter :$name are explicitly overridden")
+        ArgumentError("parameter :$name has no applicable SizeClasses governed by the law"),
     )
     diameters = map(i -> T(input.diameters[i]), indices)
     isempty(selection) && throw(ArgumentError("select at least one coefficient of :$name"))
@@ -114,7 +118,7 @@ function _construction_trait_applicability(prepared, parameter, affected)
     outputs = Tuple(
         output for output in values(prepared.plan.parameters) if output.name in affected &&
             output.runtime_bound &&
-            hasproperty(output.definition.default.deps, parameter.name)
+            parameter.name in output.definition.default.deps
     )
     isempty(outputs) && throw(
         ArgumentError(
@@ -123,11 +127,13 @@ function _construction_trait_applicability(prepared, parameter, affected)
     )
     parameter.rank == 1 || return nothing
     labels = only(parameter.storage_labels)
+    axis = only(parameter.axes)
+    axis === :plankton && return labels
     applicable = Set{Symbol}()
     for output in outputs
-        axis = getproperty(output.definition.default.deps, parameter.name)
-        isnothing(axis) && return labels
-        union!(applicable, output.storage_labels[axis])
+        dimension = findfirst(==(axis), output.axes)
+        isnothing(dimension) && return labels
+        union!(applicable, output.storage_labels[dimension])
     end
     return Tuple(label for label in labels if label in applicable)
 end
@@ -163,7 +169,9 @@ function _trait_slots(bgc, prepared, selection, affected)
             _construction_trait_applicability(prepared, parameter, affected)
         end
         if selector isa NamedTuple
-            update = _allometric_trait_slots!(tau, labels, prepared, parameter, selector)
+            update = _allometric_trait_slots!(
+                tau, labels, prepared, parameter, selector; applicable
+            )
             return (; update, indices=map(i -> (i,), update.indices))
         end
         metadata = _parameter_metadata(bgc, name)
@@ -203,7 +211,7 @@ function _active_trait_set(bgc, prepared, selection)
     affected = Tuple(
         name for name in keys(prepared.derivations) if any(
             dep -> hasproperty(selection, dep),
-            keys(planned_parameter(prepared.plan, name).definition.default.deps),
+            planned_parameter(prepared.plan, name).definition.default.deps,
         )
     )
     slots, indices, tau, labels = _trait_slots(bgc, prepared, selection, affected)
@@ -252,9 +260,10 @@ trait_selection = (;
 
 Allometric coefficients act on SizeClasses governed by the selected law, including a
 law supplied as a parameter override. Explicit numerical SizeClass overrides remain
-fixed. For construction vectors, dimensions declared in [`DerivedDefault`](@ref)
-identify applicable SizeClasses from live derived outputs; otherwise the full storage
-axis is available. Select independent inputs rather than live derived outputs. Trait labels and
+fixed. For role-indexed construction vectors, the declared axis identifies applicable
+entries of live derived outputs; a live output without that axis retains the full
+construction storage axis, as does `axes=:plankton`.
+Select independent inputs rather than live derived outputs. Trait labels and
 `values` follow selection order; `active_parameters` contains the selected runtime
 entries and applicable live derived outputs in parameter-plan order.
 

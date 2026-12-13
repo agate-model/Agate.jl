@@ -34,23 +34,23 @@ function parameter_definitions(::OnyxFamily)
         palatability_matrix=Parameter(
             DerivedDefault(
                 AllometricPalatability();
-                deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
+                deps=(:optimum_predator_prey_ratio, :specificity, :protection),
             ),
         ),
         assimilation_matrix=Parameter(
             DerivedDefault(
-                BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
+                BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
             ),
         ),
         optimum_predator_prey_ratio=ConstructionParameter(
-            diameter_default(10.0); axes=:plankton
+            diameter_default(10.0); axes=:consumer
         ),
-        specificity=ConstructionParameter(diameter_default(0.3); axes=:plankton),
+        specificity=ConstructionParameter(diameter_default(0.3); axes=:consumer),
         protection=ConstructionParameter(
-            diameter_default(0.0; default=1.0); axes=:plankton
+            diameter_default(0.0; default=1.0); axes=:resource
         ),
         assimilation_efficiency=ConstructionParameter(
-            diameter_default(0.32); axes=:plankton
+            diameter_default(0.32); axes=:consumer
         ),
     )
 end

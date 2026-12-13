@@ -329,7 +329,7 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
         map(names) do name
             parameter = planned_parameter(plan, name)
             provider = parameter.definition.default
-            dependencies = keys(provider.deps)
+            dependencies = provider.deps
             missing_deps = Tuple(dep for dep in dependencies if !hasproperty(inputs, dep))
             isempty(missing_deps) || throw(
                 ArgumentError(
@@ -341,6 +341,9 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
                 name=parameter.name,
                 storage_shape=parameter.storage_shape,
                 storage_labels=parameter.storage_labels,
+                dependency_labels=NamedTuple{dependencies}(
+                    map(dep -> planned_parameter(plan, dep).storage_labels, dependencies)
+                ),
             )
             kernel = prepare_default(provider.deriver, derivation_owner, layout, metadata)
             return _derived_evaluator(kernel, Val(dependencies))

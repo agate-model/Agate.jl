@@ -89,20 +89,18 @@ parameters = (
     nutrient_half_saturation=Parameter(0.2),
     maximum_predation_rate=Parameter(0.4 / day),
     holling_half_saturation=Parameter(0.15),
-    optimum_predator_prey_ratio=ConstructionParameter(4.0; axes=:plankton),
-    specificity=ConstructionParameter(0.5; axes=:plankton),
-    protection=ConstructionParameter(0.0; axes=:plankton),
-    assimilation_efficiency=ConstructionParameter(0.65; axes=:plankton),
+    optimum_predator_prey_ratio=ConstructionParameter(4.0; axes=:consumer),
+    specificity=ConstructionParameter(0.5; axes=:consumer),
+    protection=ConstructionParameter(0.0; axes=:resource),
+    assimilation_efficiency=ConstructionParameter(0.65; axes=:consumer),
     palatability_matrix=Parameter(
         DerivedDefault(
             AllometricPalatability();
-            deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
+            deps=(:optimum_predator_prey_ratio, :specificity, :protection),
         ),
     ),
     assimilation_matrix=Parameter(
-        DerivedDefault(
-            BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
-        ),
+        DerivedDefault(BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,))
     ),
 )
 nothing #hide

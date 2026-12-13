@@ -77,7 +77,7 @@ end
         @test params == realized((;
             maximum_growth_rate=fill(3e-5, 3),
             palatability_matrix=fill(0.4, 2, 3),
-            assimilation_efficiency=fill(0.6, 5),
+            assimilation_efficiency=fill(0.6, 2),
         ))
         @test params.assimilation_matrix == fill(0.6f0, 2, 3)
         @test eltype(params.maximum_growth_rate) ===
@@ -89,6 +89,7 @@ end
             (maximum_growth_rate=true,),
             (maximum_growth_rate=[1.0],),
             (assimilation_matrix=1.1,),
+            (assimilation_efficiency=fill(0.6, 5),),
             (palatability_matrix=fill(0.4, 3, 2),),
         )
             @test_throws ArgumentError realized(invalid)
@@ -106,14 +107,15 @@ end
         @test resolved_top((base=4.0, top=99.0)) == 99.0
         @test_throws ArgumentError resolved_top((top=nothing,))
         @test !hasproperty(Agate.Construction.construct(definition).parameters, :base)
-        for axis in (0, -1, true)
-            @test_throws ArgumentError DerivedDefault(AddOneDefault(); deps=(; base=axis))
+        for deps in ((; base=1), (:base, :base), (1,))
+            @test_throws ArgumentError DerivedDefault(AddOneDefault(); deps)
         end
-        invalid_default = DerivedDefault(AddOneDefault(); deps=(; base=1))
         invalid = Agate.ModelDefinition(;
             components=definition.components,
             processes=definition.processes,
-            parameters=merge(definition.parameters, (; top=Parameter(invalid_default))),
+            parameters=merge(
+                definition.parameters, (; base=ConstructionParameter(2.0; axes=:consumer))
+            ),
         )
         @test_throws ArgumentError Agate.Construction.construct(invalid)
     end
@@ -236,9 +238,7 @@ end
                     Agate.Parameters.AllometricPalatability(;
                         specificity=:preference_width
                     );
-                    deps=(;
-                        optimum_predator_prey_ratio=1, preference_width=1, protection=2
-                    ),
+                    deps=(:optimum_predator_prey_ratio, :preference_width, :protection),
                 ),
             ),
         ),
@@ -336,24 +336,20 @@ end
     end
 end
 
-# An external deriver prepares consumer indices and resource weights once.
+# An external deriver uses its declared trait axes and prepares resource weights once.
 # Its numerical kernel retains only immutable numeric data, not ModelLayout.
 struct AsymmetricPalatability end
 
 function prepare_default(::AsymmetricPalatability, _owner, layout, parameter)
     consumers, resources = parameter.storage_labels
-    entity_indices(labels) =
-        map(name -> something(findfirst(==(name), layout.size_classes)), labels)
-    consumer_indices = entity_indices(consumers)
-    resource_indices = entity_indices(resources)
+    nconsumers = length(consumers)
     T = layout.scalar_type
     weights = T.(1:length(resources)) ./ T(100)
     unit = one(T)
     return params -> [
         params.specificity[i] *
         (unit + params.optimum_predator_prey_ratio[i] * weights[j]) *
-        (unit - params.protection[resource_indices[j]]) for
-        i in consumer_indices, j in eachindex(weights)
+        (unit - params.protection[j]) for i in 1:nconsumers, j in eachindex(weights)
     ]
 end
 
@@ -368,7 +364,7 @@ end
             palatability_matrix=Parameter(
                 DerivedDefault(
                     AsymmetricPalatability();
-                    deps=(; specificity=1, optimum_predator_prey_ratio=1, protection=2),
+                    deps=(:specificity, :optimum_predator_prey_ratio, :protection),
                 ),
             ),
         ),

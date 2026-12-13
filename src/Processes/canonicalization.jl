@@ -123,7 +123,7 @@ function _resolve_parameter_definitions(definitions)
     for (name, parameter) in pairs(definitions)
         default = parameter.default
         default isa DerivedDefault || continue
-        for dependency in keys(default.deps)
+        for dependency in default.deps
             dependency in definition_set || throw(
                 ArgumentError(
                     "parameter :$name default depends on undeclared parameter :$dependency",

@@ -130,8 +130,8 @@ The keyed parameter block separates runtime process parameters from construction
 Scientific slots and realized process applicability determine `Parameter` vector or matrix storage
 automatically, so runtime parameters never restate axes. `ConstructionParameter` values feed
 `DerivedDefault` calculations during construction and subsequent trait evaluations;
-shaped construction parameters use the global
-`axes=:plankton` construction domain. Family-level properties that affect
+construction vectors declare their own axis, such as `axes=:consumer`, `axes=:resource`,
+or `axes=:plankton` for all SizeClasses. Family-level properties that affect
 the realized model but are not inputs to an individual process equation use
 `ModelSetting`. Slot-to-parameter relationships are authored beside each
 process or factor through `bindings=`.
@@ -292,12 +292,22 @@ p = realize_trait_parameters(traits, traits.values)
 Allometric coefficients apply to SizeClasses governed by the corresponding law;
 explicit numerical overrides remain fixed. The trait set also includes applicable
 runtime entries of live `DerivedDefault` outputs, collecting shared outputs once.
-For construction vectors, declare the corresponding output dimensions in
-[`DerivedDefault`](@ref), for example `deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2)` for a consumer-by-prey matrix. Then
-`optimum_predator_prey_ratio=true` selects every predator independently, and
-`protection=true` selects the prey. Model authors choose their own dependency names;
-`AllometricPalatability(; ratio=:preferred_ratio)` binds a different name to its
-predator-ratio input.
+Construction vectors use their declared scientific axis. For example:
+
+```julia
+using Agate.Parameters: ConstructionParameter
+
+optimum_predator_prey_ratio = ConstructionParameter(10.0; axes=:consumer)
+protection = ConstructionParameter(0.0; axes=:resource)
+```
+
+Then `optimum_predator_prey_ratio=true` selects each consumer independently and
+`protection=true` selects the resources. `DerivedDefault` declares dependencies as a
+plain tuple of names. Shared construction inputs span the matching axes of their
+outputs; selection follows the outputs that remain derived. Model authors choose their
+own parameter names; `AllometricPalatability(; ratio=:preferred_ratio)` binds a different
+name to its predator-ratio input.
+
 The input vector follows the selection order, while the runtime vector follows
 `traits.active_parameters`. The same map supports family recipes and external model
 providers, and the model structure remains fixed across evaluations.

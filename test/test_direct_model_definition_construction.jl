@@ -170,14 +170,14 @@ end
         assimilation_other=Parameter(0.5),
         assimilation_local=Parameter(
             DerivedDefault(
-                BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
+                BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
             ),
         ),
-        assimilation_efficiency=ConstructionParameter(0.5; axes=:plankton),
+        assimilation_efficiency=ConstructionParameter(0.5; axes=:consumer),
     )
     bgc = construct(
         ModelDefinition(; components, processes, parameters);
-        parameter_overrides=(assimilation_efficiency=[0.0, 0.0, 0.6, 0.7],),
+        parameter_overrides=(assimilation_efficiency=[0.7],),
     )
 
     @test bgc.parameters.assimilation_local == fill(0.7, 1, 1)
@@ -198,7 +198,7 @@ end
         (
             palatability_shared=Parameter(
                 DerivedDefault(
-                    BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
+                    BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
                 ),
             ),
         ),
@@ -207,7 +207,7 @@ end
     function selected_traits(fixed=(;))
         return Agate.Construction.active_traits(
             definition;
-            parameter_overrides=(; assimilation_efficiency=[0.0, 0.0, 0.6, 0.7], fixed...),
+            parameter_overrides=(; assimilation_efficiency=[0.6, 0.7], fixed...),
             trait_selection=(assimilation_efficiency=true,),
         )
     end

@@ -42,8 +42,10 @@ Parameter(default) = Parameter(ConstantDefault(default))
 """A construction-only parameter used to derive one or more runtime parameters.
 
 `ConstructionParameter` values are materialized during setup but are not stored in the runtime
-biogeochemistry. Shaped construction parameters use `axes=:plankton`; omitting `axes` defines a
-scalar construction parameter.
+biogeochemistry. Omitting `axes` defines a scalar. Use `axes=:plankton` for all realized
+SizeClasses, or an axis of a dependent runtime parameter (for example `axes=:consumer`
+or `axes=:resource`) to store values only for the entities on that axis. Shared inputs
+span the union of the matching axes of their dependent parameters.
 """
 struct ConstructionParameter{Default<:AbstractDefaultProvider,Axes}
     default::Default
@@ -53,8 +55,8 @@ end
 function ConstructionParameter(
     default::Default; axes=nothing
 ) where {Default<:AbstractDefaultProvider}
-    (isnothing(axes) || axes === :plankton) ||
-        throw(ArgumentError("ConstructionParameter axes must be `nothing` or `:plankton`"))
+    (isnothing(axes) || axes isa Symbol) ||
+        throw(ArgumentError("ConstructionParameter axes must be `nothing` or a Symbol"))
     return ConstructionParameter{Default,typeof(axes)}(default, axes)
 end
 
@@ -69,31 +71,19 @@ end
 or [`prepare_default`](@ref) when the derivation uses realized storage metadata.
 `deps` names ordinary runtime parameters and/or construction-only
 [`ConstructionParameter`](@ref) values available to the derivation. Dependencies must be non-derived parameters.
-Use a tuple of names, or a named tuple associating vector dependencies with dimensions
-of the derived output, for example `deps=(; preference=1, protection=2)` for a
-consumer-by-prey matrix. A dimension identifies applicable SizeClasses for scientific
-input selection; `nothing` leaves the full dependency storage axis available.
+Declare these names as a tuple. Each dependency's own definition determines its storage axes.
 Evaluation follows materialization of direct defaults and explicit overrides.
 Construction-trait evaluation recomputes affected derived defaults at fixed model
 structure; explicitly overridden outputs stay fixed.
 """
-struct DerivedDefault{Deriver,Dependencies<:NamedTuple} <: AbstractDefaultProvider
+struct DerivedDefault{Deriver,Dependencies<:Tuple} <: AbstractDefaultProvider
     deriver::Deriver
     deps::Dependencies
 end
 
 function DerivedDefault(deriver; deps=())
-    if deps isa Tuple
-        all(dep -> dep isa Symbol, deps) && allunique(deps) ||
-            throw(ArgumentError("deps must contain distinct parameter names."))
-        deps = NamedTuple{deps}(map(_ -> nothing, deps))
-    end
-    deps isa NamedTuple &&
-    all(axis -> isnothing(axis) || (axis isa Int && axis > 0), values(deps)) || throw(
-        ArgumentError(
-            "deps must declare parameter names with positive output dimensions or nothing.",
-        ),
-    )
+    deps isa Tuple && all(dep -> dep isa Symbol, deps) && allunique(deps) ||
+        throw(ArgumentError("deps must be a tuple of distinct parameter names."))
     return DerivedDefault(deriver, deps)
 end
 
@@ -115,9 +105,10 @@ end
 
 Called once after realization of the model structure. `owner` is the model family or
 `ModelDefinition`, `layout` is the fixed realized layout, and `parameter` is a
-`NamedTuple` with `name`, `storage_shape` and `storage_labels` from the parameter
-plan. Return a callable `kernel(params::NamedTuple)` where `params` contains exactly
-the dependencies declared by `deps` in their declared order.
+`NamedTuple` with `name`, `storage_shape`, `storage_labels` and `dependency_labels`
+from the parameter plan. `dependency_labels` maps each declared dependency to its
+realized storage labels (one tuple per axis). Return a callable `kernel(params::NamedTuple)`
+where `params` contains exactly the dependencies declared by `deps` in their declared order.
 
 Specialize this method to resolve structural axes and indices once, and capture only
 those prepared constants in the kernel. This keeps subsequent active-trait updates

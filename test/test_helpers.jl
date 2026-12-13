@@ -222,27 +222,26 @@ function direct_npz_definition()
         maximum_predation_rate=Params.Parameter(Params.ConstantDefault(5e-5)),
         holling_half_saturation=Params.Parameter(Params.ConstantDefault(0.1)),
         optimum_predator_prey_ratio=Params.ConstructionParameter(
-            Params.ConstantDefault(10.0); axes=:plankton
+            Params.ConstantDefault(10.0); axes=:consumer
         ),
         specificity=Params.ConstructionParameter(
-            Params.ConstantDefault(0.3); axes=:plankton
+            Params.ConstantDefault(0.3); axes=:consumer
         ),
         protection=Params.ConstructionParameter(
-            Params.ConstantDefault(0.0); axes=:plankton
+            Params.ConstantDefault(0.0); axes=:resource
         ),
         assimilation_efficiency=Params.ConstructionParameter(
-            Params.ConstantDefault(0.7); axes=:plankton
+            Params.ConstantDefault(0.7); axes=:consumer
         ),
         palatability_matrix=Params.Parameter(
             Params.DerivedDefault(
                 Params.AllometricPalatability();
-                deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
+                deps=(:optimum_predator_prey_ratio, :specificity, :protection),
             ),
         ),
         assimilation_matrix=Params.Parameter(
             Params.DerivedDefault(
-                Params.BroadcastConsumerAcrossResources();
-                deps=(; assimilation_efficiency=1),
+                Params.BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
             ),
         ),
     )

@@ -94,6 +94,24 @@ function _planned_parameter_axes(definition, name, parameter::Parameter)
     return definition.parameter_bindings[index].axes
 end
 
+# A role-indexed construction input uses the axes of the parameters it derives.
+# The binding metadata is available before any parameter values are materialized.
+function _construction_axis_entities(definition, binding_entities, name, axis)
+    entities = Tuple[]
+    for (binding, labels) in zip(definition.parameter_bindings, binding_entities)
+        default = getproperty(definition.parameters, binding.parameter).default
+        default isa DerivedDefault && name in default.deps || continue
+        dimension = findfirst(==(axis), binding.axes)
+        isnothing(dimension) || push!(entities, (labels[dimension],))
+    end
+    isempty(entities) && throw(
+        ArgumentError(
+            "construction parameter :$name has no dependent parameter with axis :$axis"
+        ),
+    )
+    return Tuple(entities)
+end
+
 function _parameter_storage_labels(layout, name, axes, axis_entities)
     rank = length(axes)
     rank == 0 && return ()
@@ -148,6 +166,11 @@ function _planned_parameter(
         definition.parameter_bindings, binding_entities, name
     )
     axes = _planned_parameter_axes(definition, name, parameter)
+    if parameter isa ConstructionParameter && !isempty(axes) && axes != (:plankton,)
+        axis_entities = _construction_axis_entities(
+            definition, binding_entities, name, only(axes)
+        )
+    end
     rank = length(axes)
     labels = _parameter_storage_labels(layout, name, axes, axis_entities)
     return PlannedParameter(
@@ -182,21 +205,7 @@ function build_parameter_plan(definition::CanonicalModelDefinition, layout::Mode
             )
         end,
     )
-    plan = ParameterPlan(parameters)
-    for output in values(parameters)
-        default = output.definition.default
-        default isa DerivedDefault || continue
-        for (name, axis) in pairs(default.deps)
-            isnothing(axis) && continue
-            dependency = planned_parameter(plan, name)
-            dependency.rank == 1 && axis <= output.rank || throw(
-                ArgumentError(
-                    "dependency :$name must be a vector mapped to a storage dimension of :$(output.name)",
-                ),
-            )
-        end
-    end
-    return plan
+    return ParameterPlan(parameters)
 end
 
 function planned_parameter(plan::ParameterPlan, name::Symbol)
@@ -247,7 +256,7 @@ function parameter_plan_metadata(definition::CanonicalModelDefinition, plan::Par
             derived_runtime_parameters = Tuple(
                 target for target in runtime_parameter_names if begin
                     default = getproperty(plan.parameters, target).definition.default
-                    default isa DerivedDefault && hasproperty(default.deps, names[i])
+                    default isa DerivedDefault && names[i] in default.deps
                 end
             )
             domains = Tuple(
