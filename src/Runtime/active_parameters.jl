@@ -116,12 +116,8 @@ end
     return evaluate_tendency(bgc_p, val_name, args...)
 end
 
-"""Selected active parameters for a BGC.
-
-Returned by [`active_parameters`](@ref). `labels` names the flat-vector entries,
-and `values` stores the corresponding values from the BGC used to create the set.
-"""
-struct ActiveParameterSet{Map,Values,Domains,StaticMap}
+# Runtime vector layout and validation metadata, prepared on the host.
+struct RuntimeParameterSet{Map,Values,Domains,StaticMap}
     map::Map
     labels::Tuple{Vararg{String}}
     values::Values
@@ -134,45 +130,141 @@ function static_active_selection(slots::Tuple)
     return Val(Tuple((slot.indices, slot.active_index) for slot in slots))
 end
 
-function ActiveParameterSet(map, labels, values, domains)
-    # Retain the ordinary map for validation and numerical trait gathering.
+function RuntimeParameterSet(map, labels, values, domains)
+    # Retain the ordinary map for validation and runtime vector gathering.
     # The static map has no runtime index payload and is prepared outside AD.
     static_map = Base.map(static_active_selection, map)
-    return ActiveParameterSet(map, labels, values, domains, static_map)
+    return RuntimeParameterSet(map, labels, values, domains, static_map)
+end
+
+Base.length(runtime::RuntimeParameterSet) = length(runtime.values)
+Base.isempty(runtime::RuntimeParameterSet) = isempty(runtime.values)
+
+"""Selected independent parameters and their mapping to runtime values.
+
+Returned by [`active_parameters`](@ref). `labels` and `values` describe the
+selected inputs. `parameter_map` maps their values to the flat runtime vector
+in `runtime_parameters.labels` order. For direct runtime selections the map
+is `identity`. Use [`realize_parameters`](@ref) to obtain runtime values for
+[`parameterized`](@ref) or [`ode_problem`](@ref).
+"""
+struct ActiveParameterSet{RuntimeSet,Values,Labels,Map,Validation}
+    runtime_parameters::RuntimeSet
+    values::Values
+    labels::Labels
+    parameter_map::Map
+    validation::Validation
+end
+
+function ActiveParameterSet(runtime::RuntimeParameterSet)
+    return ActiveParameterSet(runtime, runtime.values, runtime.labels, identity, nothing)
 end
 
 Base.length(active::ActiveParameterSet) = length(active.values)
 Base.isempty(active::ActiveParameterSet) = isempty(active.values)
 
-"""Return selected BGC parameters as a labelled flat-vector parameter set.
+_runtime_selection(active::ActiveParameterSet) = active.runtime_parameters
+_runtime_selection(active) = active
 
-The keyword arguments follow the structure of `bgc.parameters`. Scalar
-parameters are selected with `true`, vector parameters with tracer symbols, and
-matrix parameters with row-column tracer pairs.
+"""
+    realize_parameters(active, input_values) -> runtime_values
+
+Map selected input values into `active.runtime_parameters.labels` order.
+The input must be a one-based vector with `length(active)` entries.
+For direct runtime selections the input vector is returned unchanged; runtime
+parameter domains and coupled constraints are checked by `parameterized` and
+`ode_problem`. For non-identity parameter maps, the input must have
+the same floating-point element type as `active.values` and finite entries.
+Realization checks the resulting runtime domains and coupled constraints.
+The baseline model is unchanged.
+"""
+function realize_parameters(active::ActiveParameterSet, input_values::AbstractVector)
+    return _realize_parameters(active.parameter_map, active, input_values)
+end
+
+function _realize_parameters(::typeof(identity), active, input_values)
+    Base.require_one_based_indexing(input_values)
+    length(input_values) == length(active) || throw(
+        ArgumentError(
+            "expected $(length(active)) input values; got $(length(input_values))"
+        ),
+    )
+    return input_values
+end
+
+"""Select differentiable parameters of a constructed BGC.
+
+Select all applicable entries with `true`, individual vector entries with SizeClass
+symbols, and individual matrix entries with row-column pairs. All selections
+return an [`ActiveParameterSet`](@ref). Direct runtime selections can be passed
+to `parameterized` or `ode_problem` with their values unchanged.
 
 ```julia
 active = active_parameters(
     bgc;
-    maximum_growth_rate = (:P_1, :P_2),
+    maximum_growth_rate = true,
     detritus_remineralization = true,
     palatability_matrix = ((:Z_1, :P_1), (:Z_1, :P_2)),
 )
 
-θ = copy(active.values)
-parameterized(bgc, θ; active_parameters = active)
+runtime_values = copy(active.values)
+parameterized(bgc, runtime_values; active_parameters = active)
 ```
+
+To select allometric coefficients or construction parameters, include named
+coefficient selections or construction parameter names. Selecting inputs of
+live derived defaults prepares the corresponding parameter map:
+
+```julia
+active = active_parameters(
+    bgc;
+    maximum_growth_rate=(; prefactor=true),
+    optimum_predator_prey_ratio=true,
+    detritus_remineralization=true,
+)
+runtime_values = realize_parameters(active, active.values)
+parameterized(bgc, runtime_values; active_parameters=active)
+```
+
+Coefficient selection respects explicit SizeClass overrides. Construction traits
+follow their declared axes and live derived outputs. Input selection and the
+parameter map for derived inputs are prepared on the original CPU model;
+transport settings remain fixed. Treat the configured model as the baseline and
+copy the selected values before perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
 """
-function active_parameters(bgc; kwargs...)
-    active_index = Ref(1)
+active_parameters(bgc; kwargs...) = _runtime_active_parameters(bgc, (; kwargs...))
+
+function _runtime_active_parameters(bgc, selections)
+    indices = map(keys(selections), values(selections)) do name, selector
+        metadata = _parameter_metadata(bgc, name)
+        validate_runtime_active_parameter(name, metadata)
+        return _parameter_indices(name, metadata, selector)
+    end
+    runtime = _runtime_parameter_set(bgc, NamedTuple{keys(selections)}(indices))
+    return ActiveParameterSet(runtime)
+end
+
+function _runtime_parameter_set(bgc, indices)
     labels = String[]
-    values = Any[]
-    active_map = active_parameter_map!(
-        labels, values, bgc, (), bgc.parameters, (; kwargs...), active_index
+    selected_values = Any[]
+    names = keys(indices)
+    active_map = NamedTuple{names}(
+        map(names, values(indices)) do name, selected
+            metadata = _parameter_metadata(bgc, name)
+            return _active_parameter_entry!(
+                labels,
+                selected_values,
+                name,
+                getproperty(bgc.parameters, name),
+                metadata,
+                selected,
+            )
+        end,
     )
-    active_values = isempty(values) ? Float64[] : collect(promote(values...))
-    names = keys(active_map)
+    active_values =
+        isempty(selected_values) ? Float64[] : collect(promote(selected_values...))
     domains = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name).domains, names))
-    return ActiveParameterSet(active_map, Tuple(labels), active_values, domains)
+    return RuntimeParameterSet(active_map, Tuple(labels), active_values, domains)
 end
 
 """
@@ -183,15 +275,21 @@ runtime parameters are read from the flat, one-based vector `p`.
 
 This keeps the BGC structure fixed while allowing AD backends and external
 solvers to differentiate with respect to `p`. When `active_parameters` is
-provided, it should be the [`ActiveParameterSet`](@ref) returned by
-[`active_parameters`](@ref).
+provided, pass the [`ActiveParameterSet`](@ref) returned by [`active_parameters`](@ref)
+and supply the realized runtime vector in `p`. Use [`realize_parameters`](@ref)
+when the selected inputs require realization.
 """
 function parameterized(bgc, p; active_parameters=nothing)
-    validate_active_parameters(bgc, p, active_parameters)
-    active_map = active_parameters === nothing ? (;) : active_parameters.static_map
+    runtime_parameters = _runtime_selection(active_parameters)
+    validate_active_parameters(bgc, p, runtime_parameters)
+    bgc = _runtime_bgc(bgc)
+    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
     return ParameterizedBGC(bgc, parameters)
 end
+
+# Construction specializes this hook to discard setup-only parameter provenance.
+_runtime_bgc(bgc) = bgc
 
 function validate_active_parameters(bgc, p, active_parameters)
     nactive = active_parameters === nothing ? 0 : length(active_parameters)
@@ -247,163 +345,70 @@ function validate_active_parameters(bgc, p, active_parameters)
     return nothing
 end
 
-function active_parameter_map!(
-    labels, values, bgc, path::Tuple, container, selections::NamedTuple, active_index
-)
-    entries = Pair{Symbol,Any}[]
-
-    for (name, selection) in pairs(selections)
-        entry_path = (path..., name)
-        validate_runtime_active_parameter(bgc, entry_path)
-        hasproperty(container, name) || throw(
-            ArgumentError(
-                "Runtime parameter storage is missing $(path_label(entry_path))."
-            ),
-        )
-        value = getproperty(container, name)
-        slots = active_parameter_entry!(
-            labels, values, bgc, entry_path, value, selection, active_index
-        )
-        push!(entries, name => slots)
-    end
-
-    return (; entries...)
-end
-
-function active_parameter_entry!(
-    labels, values, bgc, path::Tuple, value, selected::Bool, active_index
-)
-    selected || throw(ArgumentError("Boolean active parameter selections must be true."))
-    value isa Number || throw(
+# Resolve labels against the realized storage once, before preparing numerical maps.
+# Scalars are represented by the single empty index tuple.
+function _parameter_indices(name, metadata, selector; applicable=nothing)
+    selector isa NamedTuple && throw(
         ArgumentError(
-            "Scalar active selector for $(path_label(path)) is not supported because the stored parameter is not scalar.",
-        ),
-    )
-    return push_active_value!(labels, values, active_index, path_label(path), value)
-end
-
-function active_parameter_entry!(
-    labels, values, bgc, path::Tuple, value, selection::NamedTuple, active_index
-)
-    return throw(
-        ArgumentError(
-            "Nested active-parameter selections are not supported for $(path_label(path)); " *
+            "Nested active-parameter selections are not supported for $name; " *
             "select the flat runtime parameter directly.",
         ),
     )
-end
-
-function active_parameter_entry!(
-    labels, values, bgc, path::Tuple, value, selection::Tuple, active_index
-)
-    isempty(selection) && return ()
-
-    if all(item -> item isa Symbol, selection)
-        return vector_active_parameter_entry!(
-            labels, values, bgc, path, value, selection, active_index
-        )
-    elseif all(is_pair_selection, selection)
-        return matrix_active_parameter_entry!(
-            labels, values, bgc, path, value, selection, active_index
-        )
+    rank = metadata.rank
+    if rank == 0
+        selector === true ||
+            throw(ArgumentError("select scalar parameter :$name with true"))
+        return ((),)
     end
-
-    return throw(
-        ArgumentError(
-            "Active parameter tuple selections must contain tracer symbols, such as (:P_1, :P_2), " *
-            "or row-column tracer pairs, such as ((:Z_1, :P_1), (:Z_1, :P_2)).",
-        ),
-    )
-end
-
-function push_active_value!(labels, values, active_index, label, value)
-    index = active_index[]
-    active_index[] += 1
-    push!(labels, label)
-    push!(values, value)
-    return index
-end
-
-function push_active_slot!(entries, labels, values, active_index, label, value, indices)
-    index = push_active_value!(labels, values, active_index, label, value)
-    push!(entries, (; indices, active_index=index))
-    return nothing
-end
-
-function is_pair_selection(item)
-    return item isa Tuple && length(item) == 2 && item[1] isa Symbol && item[2] isa Symbol
-end
-path_label(path::Tuple) = join(string.(path), ".")
-
-function vector_active_parameter_entry!(
-    labels, values, bgc, path::Tuple, value, selection::Tuple, active_index
-)
-    allunique(selection) || throw(
-        ArgumentError(
-            "Vector active selector for $(path_label(path)) contains duplicate entities.",
-        ),
-    )
-    value isa AbstractVector || throw(
-        ArgumentError(
-            "Vector active selector for $(path_label(path)) is not supported because the stored parameter is not a vector.",
-        ),
-    )
-
-    entries = []
-    for tracer in selection
-        index = parameter_label_index(bgc, only(path), 1, tracer)
-        push_active_slot!(
-            entries,
-            labels,
-            values,
-            active_index,
-            "$(path_label(path)).$(tracer)",
-            value[index],
-            (index,),
-        )
+    if isnothing(applicable)
+        applicable = rank == 1 ? only(metadata.labels) : metadata.applicability
     end
-
-    return Tuple(entries)
-end
-
-function matrix_active_parameter_entry!(
-    labels, values, bgc, path::Tuple, value, selection::Tuple, active_index
-)
-    allunique(selection) || throw(
-        ArgumentError(
-            "Matrix active selector for $(path_label(path)) contains duplicate row-column pairs.",
-        ),
+    selection = selector === true ? applicable : selector
+    selection isa Tuple && allunique(selection) || throw(
+        ArgumentError("select distinct entries of :$name with true or a tuple of labels"),
     )
-    value isa AbstractMatrix || throw(
-        ArgumentError(
-            "Matrix active selector for $(path_label(path)) is not supported because the stored parameter is not a matrix.",
-        ),
-    )
-
-    entries = []
-    metadata = _parameter_metadata(bgc, only(path))
-    for (row, column) in selection
-        (row, column) in metadata.applicability || throw(
+    return map(selection) do entry
+        valid = if rank == 1
+            entry isa Symbol
+        else
+            entry isa Tuple && length(entry) == rank && all(x -> x isa Symbol, entry)
+        end
+        valid && entry in applicable || throw(
             ArgumentError(
-                "Interaction ($row, $column) is not modeled for parameter :$(only(path)).",
+                "entry $entry is not applicable to :$name; expected one of $applicable"
             ),
         )
-        indices = (
-            parameter_label_index(bgc, only(path), 1, row),
-            parameter_label_index(bgc, only(path), 2, column),
-        )
-        push_active_slot!(
-            entries,
-            labels,
-            values,
-            active_index,
-            "$(path_label(path))[$row, $column]",
-            value[indices...],
-            indices,
-        )
+        labels = rank == 1 ? (entry,) : entry
+        return map(metadata.labels, labels) do axis, label
+            return findfirst(==(label), axis)
+        end
     end
+end
 
-    return Tuple(entries)
+function _push_active_value!(labels, values, label, value)
+    push!(labels, label)
+    push!(values, value)
+    return length(values)
+end
+
+# Both independent inputs and runtime outputs use the same labelled flat storage.
+function _active_parameter_entry!(labels, values, name, value, metadata, indices)
+    if metadata.rank == 0
+        value isa Number || throw(ArgumentError("parameter :$name must be scalar"))
+        return _push_active_value!(labels, values, string(name), value)
+    end
+    value isa AbstractArray && ndims(value) == metadata.rank ||
+        throw(ArgumentError("parameter :$name must have rank $(metadata.rank)"))
+    return map(indices) do index
+        entities = map(getindex, metadata.labels, index)
+        label = if metadata.rank == 1
+            "$name.$(only(entities))"
+        else
+            "$name[$(join(entities, ", "))]"
+        end
+        active_index = _push_active_value!(labels, values, label, value[index...])
+        return (; indices=index, active_index)
+    end
 end
 
 function _parameter_metadata(bgc, name::Symbol)
@@ -414,14 +419,7 @@ function _parameter_metadata(bgc, name::Symbol)
     return getproperty(axes, name)
 end
 
-function validate_runtime_active_parameter(bgc, path::Tuple)
-    length(path) == 1 || throw(
-        ArgumentError(
-            "Nested active-parameter paths are not supported; runtime parameter storage is flat.",
-        ),
-    )
-    name = only(path)
-    metadata = _parameter_metadata(bgc, name)
+function validate_runtime_active_parameter(name, metadata)
     metadata.runtime_bound && return nothing
 
     targets = metadata.derived_runtime_parameters
@@ -439,18 +437,4 @@ function validate_runtime_active_parameter(bgc, path::Tuple)
             detail,
         ),
     )
-end
-
-function parameter_label_index(bgc, parameter::Symbol, dimension::Int, label::Symbol)
-    metadata = _parameter_metadata(bgc, parameter)
-    1 <= dimension <= length(metadata.labels) ||
-        throw(ArgumentError("parameter :$parameter has no storage dimension $dimension"))
-    labels = metadata.labels[dimension]
-    index = findfirst(==(label), labels)
-    index === nothing && throw(
-        ArgumentError(
-            "Unknown realized entity :$label for parameter :$parameter; expected one of $(labels).",
-        ),
-    )
-    return index
 end

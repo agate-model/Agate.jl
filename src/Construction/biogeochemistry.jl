@@ -1,6 +1,7 @@
 using Adapt
 
 using ..Runtime: ParameterizedBGC, evaluate_tendency
+import ..Runtime: _runtime_bgc
 using Oceananigans.Biogeochemistry: AbstractContinuousFormBiogeochemistry
 using Oceananigans.Fields: ZeroField
 
@@ -44,6 +45,20 @@ end
         AuxiliaryFields,
         Adapt.adapt(to, bgc.sinking_velocities),
         adapted_metadata,
+    )
+end
+
+# Parameterized CPU models retain ordinary diagnostic metadata. The parameter
+# input plan is needed only to prepare the map on the original BGC.
+@inline function _runtime_bgc(bgc::AgateBGC)
+    hasproperty(bgc.metadata, :parameter_inputs) || return bgc
+    names = filter(!=(:parameter_inputs), keys(bgc.metadata))
+    return AgateBGC(
+        bgc.parameters,
+        bgc.equations,
+        required_biogeochemical_auxiliary_fields(bgc),
+        bgc.sinking_velocities,
+        NamedTuple{names}(bgc.metadata),
     )
 end
 

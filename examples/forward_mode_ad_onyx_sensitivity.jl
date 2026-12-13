@@ -21,26 +21,28 @@ using Oceananigans.Units: day
 # We construct the model once and let `Agate.Runtime.ode_problem` read P_1's
 # maximum growth rate from the ODE parameter vector. During ForwardDiff.jl
 # calls only this active entry becomes a dual number; the stored model parameters
-# remain ordinary floating-point values.
+# remain ordinary floating-point values. For sensitivity to allometric coefficients
+# and construction traits, use the parameter map in the
+# [reverse-mode column example](@ref reverse_mode_ad_column_example).
 
 bgc = Onyx.construct()
 active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
 @assert required_biogeochemical_tracers(bgc) == (:N, :D, :P_1, :P_2, :Z_1, :Z_2)
 
-# Here `theta[1]` is the maximum growth rate of `P_1`. The `P_2` growth rate and
+# Here `runtime_values[1]` is the maximum growth rate of `P_1`. The `P_2` growth rate and
 # omitted zooplankton entries are held fixed at the model defaults.
 
 # ## Standalone ODE problem
 
 # We define a small standalone ODE through Agate.jl's SciML problem helper.
 
-function solve_onyx(theta, bgc, active; saveat)
-    T = eltype(theta)
+function solve_onyx(runtime_values, bgc, active; saveat)
+    T = eltype(runtime_values)
     problem = Agate.Runtime.ode_problem(
         bgc,
         T[7.0, 1.0, 0.01, 0.01, 0.05, 0.05],
         (first(saveat), last(saveat));
-        p=theta,
+        p=runtime_values,
         active_parameters=active,
         auxiliary=(; PAR=t -> T(100.0)),
     )
@@ -52,8 +54,8 @@ nothing #hide
 # We expose the `P_1` trajectory (e.g. biomass values over time) as a vector-valued function of one parameter.
 # This is the function that ForwardDiff.jl differentiates.
 
-function p_1_trajectory(theta, bgc, active; saveat)
-    sol = solve_onyx(theta, bgc, active; saveat)
+function p_1_trajectory(runtime_values, bgc, active; saveat)
+    sol = solve_onyx(runtime_values, bgc, active; saveat)
     values = reduce(hcat, sol.u)
     return vec(values[3, :])
 end
@@ -68,7 +70,7 @@ saveat = collect(range(0.0, 365day; length=366))
 mu0 = 0.7 / day
 delta = mu0 * 1e-6
 
-trajectory = theta -> p_1_trajectory(theta, bgc, active; saveat)
+trajectory = runtime_values -> p_1_trajectory(runtime_values, bgc, active; saveat)
 baseline = trajectory([mu0])
 forwarddiff_sensitivity = ForwardDiff.jacobian(trajectory, [mu0])[:, 1]
 finite_difference_sensitivity =

@@ -23,12 +23,12 @@
 
 using Agate
 using Agate.Components: Plankton, Pool
-using Agate.Construction: active_traits, construct, realize_trait_parameters
+using Agate.Construction: construct
 using Agate.Introspection: interaction_matrix, tracer_indices
 using Agate.Parameters: ConstructionParameter, DerivedDefault, Parameter
 import Agate.Parameters: prepare_default
 using Agate.Processes: Consumption, ModelDefinition, PreferentialGrazing
-using Agate.Runtime: ode_problem
+using Agate.Runtime: active_parameters, realize_parameters, ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
 using Oceananigans.Units: day
@@ -166,15 +166,15 @@ matrix_fig
 
 # ## Update the numerical relationship without changing the structure
 #
-# For repeated parameter evaluation, `active_traits` prepares the same
+# For repeated parameter evaluation, `active_parameters` prepares the same
 # numerical derivation once for the fixed food-web structure. Its
-# `realize_trait_parameters` function updates the six palatability entries
+# `realize_parameters` function updates the six palatability entries
 # associated with the selected construction trait. This is also the path used
 # when computing sensitivities to construction traits.
 
-traits = active_traits(definition; trait_selection=(; preferred_ratio=true))
-p4 = realize_trait_parameters(traits, [4.0])
-p12 = realize_trait_parameters(traits, [12.0])
+active = active_parameters(ratio4; preferred_ratio=true)
+p4 = realize_parameters(active, [4.0])
+p12 = realize_parameters(active, [12.0])
 @assert length(p4) == 6 && p4 != p12 #hide
 nothing #hide
 

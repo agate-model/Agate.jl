@@ -256,7 +256,12 @@ function _construct_process_definition(
             parameter_axes=parameter_plan_metadata(canonical, parameter_plan),
             parameter_constraints=constraints,
         ),
-        (; model_settings, process_rates, diagnostic_provider),
+        (;
+            model_settings,
+            process_rates,
+            diagnostic_provider,
+            parameter_inputs=_parameter_input_metadata(prepared, parameter_overrides, arch),
+        ),
     )
     sinking_velocities = if isnothing(sinking_tracers)
         nothing
@@ -288,7 +293,7 @@ function _construct_process_definition(
         nothing
     end
 
-    return on_architecture(arch, bgc), manifest, prepared
+    return on_architecture(arch, bgc), manifest
 end
 
 """Choose a formulation-specific provider without changing the recipe family identity."""
@@ -392,7 +397,7 @@ and scalar precision remain execution choices.
 The family also supplies model-specific methods of `Agate.Diagnostics.diagnostic_terms`.
 """
 function construct(family::AbstractModelFamily; kwargs...)
-    bgc, _, _ = _construct_family_model(family; kwargs...)
+    bgc, _ = _construct_family_model(family; kwargs...)
     return bgc
 end
 
@@ -427,7 +432,7 @@ function construct(
     arch=nothing,
     scalar_type=nothing,
 )
-    bgc, _, _ = _construct_process_definition(
+    bgc, _ = _construct_process_definition(
         definition;
         plankton_pfts,
         parameter_overrides,
@@ -449,7 +454,7 @@ function construct(
     arch=nothing,
     scalar_type=nothing,
 )
-    bgc, _, _ = _construct_recipe(family, recipe; grid, arch, scalar_type)
+    bgc, _ = _construct_recipe(family, recipe; grid, arch, scalar_type)
     return bgc
 end
 
@@ -491,7 +496,7 @@ function construct_plus_manifest(
     arch=nothing,
     scalar_type=nothing,
 )
-    bgc, manifest, _ = _construct_recipe(
+    bgc, manifest = _construct_recipe(
         family, recipe; grid, arch, scalar_type, build_manifest=true
     )
     return bgc, manifest

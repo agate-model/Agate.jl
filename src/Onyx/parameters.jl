@@ -43,14 +43,14 @@ function parameter_definitions(::OnyxFamily)
             ),
         ),
         optimum_predator_prey_ratio=ConstructionParameter(
-            diameter_default(10.0); axes=:plankton
+            diameter_default(10.0); axes=:consumer
         ),
-        specificity=ConstructionParameter(diameter_default(0.3); axes=:plankton),
+        specificity=ConstructionParameter(diameter_default(0.3); axes=:consumer),
         protection=ConstructionParameter(
-            diameter_default(0.0; default=1.0); axes=:plankton
+            diameter_default(0.0; default=1.0); axes=:resource
         ),
         assimilation_efficiency=ConstructionParameter(
-            diameter_default(0.32); axes=:plankton
+            diameter_default(0.32); axes=:consumer
         ),
     )
 end

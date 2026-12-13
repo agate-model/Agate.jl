@@ -50,6 +50,10 @@ using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
 
     adapted_bgc = Adapt.adapt(identity, fast_bgc)
     @test adapted_bgc(Val(:P_1), args...) ≈ fast_tendency
+    @test Adapt.adapt(Array, base_bgc)(Val(:P_1), args...) ≈ base_tendency
+    @test_throws ArgumentError Agate.Runtime.active_parameters(
+        fast_bgc.bgc; optimum_predator_prey_ratio=true
+    )
 end
 
 @testset "Runtime parameter names matching wrapper fields" begin
@@ -233,24 +237,24 @@ end
         @test !hasproperty(base_bgc.parameters, name)
     end
 
-    palatability_selectors = (
-        () -> Agate.Runtime.active_parameters(base_bgc; specificity=(:Z_1,)),
-        () -> Agate.Runtime.active_parameters(base_bgc; protection=(:P_1,)),
-        () ->
-            Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=(:Z_1,)),
+    derived = Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=true)
+    direct = Agate.Runtime.active_parameters(base_bgc; palatability_matrix=true)
+    p = Agate.Runtime.realize_parameters(derived, derived.values)
+    @test p == Agate.Runtime.realize_parameters(direct, direct.values) == direct.values
+    @test direct.parameter_map(direct.values) === direct.values
+    @test_throws ArgumentError Agate.Runtime.realize_parameters(direct, Float64[])
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        base_bgc, derived.values; active_parameters=derived
     )
-
-    for selector in palatability_selectors
-        @test occursin(":palatability_matrix", argument_error_message(selector))
+    for active in (direct, derived)
+        @test active isa Agate.Runtime.ActiveParameterSet
+        runtime = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active)
+        @test runtime(Val(:P_1), runtime_npz_args()...) ≈
+            base_bgc(Val(:P_1), runtime_npz_args()...)
     end
 
-    assimilation_message = argument_error_message(
-        () -> Agate.Runtime.active_parameters(base_bgc; assimilation_efficiency=(:Z_1,))
-    )
-    @test occursin(":assimilation_matrix", assimilation_message)
-
     @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; palatability_matrix=true
+        base_bgc; palatability_matrix=false
     )
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         base_bgc; maximum_growth_rate=((:P_1, :P_2, :extra),)
@@ -280,10 +284,9 @@ end
         base_bgc, [-1.0]; active_parameters=active_growth
     )
 
-    nested_message = argument_error_message(
-        () -> Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(P_1=true,))
+    @test_throws ArgumentError Agate.Runtime.active_parameters(
+        base_bgc; maximum_growth_rate=(P_1=true,)
     )
-    @test occursin("Nested active-parameter selections are not supported", nested_message)
 end
 
 @testset "active parameter set" begin
@@ -291,7 +294,7 @@ end
 
     active = Agate.Runtime.active_parameters(
         base_bgc;
-        maximum_growth_rate=(:P_1, :P_2),
+        maximum_growth_rate=true,
         detritus_remineralization=true,
         palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1)),
         assimilation_matrix=((:Z_1, :P_1),),

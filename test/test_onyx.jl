@@ -1,7 +1,8 @@
 using Agate: Onyx
 using Agate.Introspection: interaction_matrix, plankton_diameters
-using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
 using Agate.Construction: export_recipe, import_recipe
+using Agate.Runtime: active_parameters, realize_parameters
 using ForwardDiff
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry:
@@ -69,11 +70,22 @@ using Oceananigans.Units: day
     @test biogeochemical_drift_velocity(sinking, Val(:Z_1)).w == ZeroField()
     @test_throws ArgumentError Onyx.construct(; sinking_tracers=(D=-1.0,))
 
-    overrides = (detritus_remineralization=1e-5,)
+    law = AllometricParam(
+        SplitPowerLaw();
+        prefactor=0.5,
+        breakpoint=5.0,
+        small_exponent=-0.25,
+        large_exponent=-0.1,
+    )
+    overrides = (;
+        detritus_remineralization=1e-5,
+        maximum_growth_rate=law,
+        palatability_matrix=fill(0.3, 2, 2),
+    )
+    grid = BoxModelGrid(Float32)
+    size_structure = (; phytoplankton=(; P=[2.0, 8.0]))
     constructed, recipe = Onyx.construct_plus_recipe(;
-        grid=BoxModelGrid(Float32),
-        size_structure=(phytoplankton=(P=[2.0, 8.0],),),
-        parameters=overrides,
+        grid, size_structure, parameters=overrides
     )
     @test recipe.family == :Onyx
     @test recipe.formulation == :default
@@ -82,10 +94,20 @@ using Oceananigans.Units: day
         export_recipe(path, recipe)
         imported = import_recipe(path)
         @test imported == recipe
-        replayed = Onyx.construct(imported; grid=BoxModelGrid(Float32))
+        replayed = Onyx.construct(imported; grid)
         @test required_biogeochemical_tracers(replayed) ==
             required_biogeochemical_tracers(constructed)
         @test replayed.parameters == constructed.parameters
+
+        derived = active_parameters(
+            replayed;
+            maximum_growth_rate=(; prefactor=true),
+            palatability_matrix=((:Z_1, :P_2),),
+        )
+        @test derived.values == Float32[0.5, 0.3]
+        # Doubling the prefactor doubles both rates, on either side of the breakpoint.
+        expected = [2 .* replayed.parameters.maximum_growth_rate; 0.4f0]
+        @test realize_parameters(derived, Float32[1.0, 0.4]) ≈ expected
     end
 end
 

@@ -130,8 +130,8 @@ The keyed parameter block separates runtime process parameters from construction
 Scientific slots and realized process applicability determine `Parameter` vector or matrix storage
 automatically, so runtime parameters never restate axes. `ConstructionParameter` values feed
 `DerivedDefault` calculations during construction and subsequent trait evaluations;
-shaped construction parameters use the global
-`axes=:plankton` construction domain. Family-level properties that affect
+construction vectors declare their own axis, such as `axes=:consumer`, `axes=:resource`,
+or `axes=:plankton` for all SizeClasses. Family-level properties that affect
 the realized model but are not inputs to an individual process equation use
 `ModelSetting`. Slot-to-parameter relationships are authored beside each
 process or factor through `bindings=`.
@@ -179,8 +179,8 @@ ratios) are separate from process parameters. Constructors translate package-spe
 into `plankton_pfts`, `parameter_overrides`, and `setting_overrides`, and call
 `Construction.construct(family; formulation=:alternative, ...)`. A package may expose this as
 `MyModel.construct(:alternative)`. `construct_plus_recipe` captures the choice;
-`construct(family, recipe)` and `construct_plus_manifest` replay it; `active_traits` selects
-the same scientific provider for sensitivity analysis. `plankton_realization` supports the
+`construct(family, recipe)` and `construct_plus_manifest` replay it. Select differentiable
+inputs from the reconstructed model with `active_parameters`. `plankton_realization` supports the
 same `formulation` keyword for named PFT size structures. `recipe_schema` reports the
 serialization version, and `import_recipe(path)` reads stored model configurations.
 
@@ -265,63 +265,82 @@ pal.matrix
 
 ## Sensitivity analysis
 
-### Construction traits
+### Selecting parameters of a constructed model
 
-Agate supports differentiation with respect to continuous construction traits,
-automatically propagating their influence through derived runtime parameters to model
-objectives. Select traits with `active_traits` from a `ModelDefinition`, a family
-configuration, or a family and recipe. Scalar traits are selected with `true` and
-vector traits with realized SizeClass symbols. The resulting trait set includes all
-applicable runtime entries of the declared `DerivedDefault` outputs, collects shared
-outputs once, and retains explicitly overridden outputs as fixed parameters. Trait
-labels follow input selection order; runtime labels follow the corresponding active
-parameter set. The model structure is fixed across trait evaluations.
+Use `active_parameters` to select the inputs of a configured model. Select all
+applicable entries with `true`, individual SizeClasses with tuples of symbols,
+individual matrix entries with row-column pairs, and allometric coefficients
+with named tuples of coefficient names set to `true`.
 
 ```julia
-using Agate.Construction: active_traits, realize_trait_parameters
-using Agate.Runtime: ode_problem
+using Agate: Onyx
+using Agate.Runtime: active_parameters, realize_parameters, parameterized
 
-# family and recipe specify the fixed scientific configuration;
-# initial_conditions, tspan and auxiliary specify the box-model experiment.
-traits = active_traits(
-    family,
-    recipe;
-    trait_selection=(specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)),
+bgc = Onyx.construct()
+active = active_parameters(
+    bgc;
+    maximum_growth_rate=(; prefactor=true, exponent=true),
+    optimum_predator_prey_ratio=true,
+    detritus_remineralization=true,
 )
-tau = copy(traits.values)
-p = realize_trait_parameters(traits, tau)
-prob = ode_problem(
-    traits.bgc,
-    initial_conditions,
-    tspan;
-    p,
-    active_parameters=traits.active_parameters,
-    auxiliary,
-)
+runtime_values = realize_parameters(active, active.values)
+runtime = parameterized(bgc, runtime_values; active_parameters=active)
 ```
 
-For subsequent trait vectors, call `realize_trait_parameters(traits, tau)` before
-remaking the ODE problem with the resulting `p`. Each call checks finite trait values,
-declared runtime parameter domains and coupled constraints. Model providers or
-optimization setups specify biological bounds on the construction traits.
-The supported AD path uses Enzyme with `set_runtime_activity(Reverse)`.
-`traits.parameter_map` is the numerical map for an already checked, one-based trait
-vector with the same floating-point element type as `traits.values`. Recompute the
-runtime objective gradient at each current `p`, then differentiate the weighted sum
-of `parameter_map(tau)` with those runtime gradient weights held fixed. This applies
-the chain rule without recompiling model equations. Custom numerical derivers must
-support Enzyme differentiation and treat dependency values and retained context as read-only.
-The original configuration and recipe retain their baseline scientific meaning;
-updated trait vectors are independent inference inputs.
-See the [reverse-mode column example](@ref reverse_mode_ad_column_example) for
-differentiating an ecological objective and the
-[forward-mode column example](@ref forward_mode_ad_column_example) for a
-finite-difference comparison of Onyx construction-trait sensitivities.
+The selection works on directly authored models, named families and models
+constructed from recipes. Allometric coefficients apply to SizeClasses governed
+by the selected law; explicit numerical overrides remain fixed. Construction
+traits follow their declared scientific axes and live derived outputs. For example:
+
+```julia
+using Agate.Parameters: ConstructionParameter
+
+optimum_predator_prey_ratio = ConstructionParameter(10.0; axes=:consumer)
+protection = ConstructionParameter(0.0; axes=:resource)
+```
+
+`optimum_predator_prey_ratio=true` selects each consumer independently and
+`protection=true` selects the resources. `DerivedDefault` declares dependencies as a
+plain tuple of names. Shared inputs span the applicable axes of their live outputs.
+Model authors choose their own parameter names; `AllometricPalatability(; ratio=:preferred_ratio)`
+binds a different name to its predator-ratio input.
+
+### Numerical evaluation and gradients
+
+All selections return an `ActiveParameterSet`. For direct runtime selections,
+`active.parameter_map` is `identity` and the selected values are already in runtime
+order. Pass them directly to `parameterized` or `ode_problem`:
+
+```julia
+active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
+runtime = parameterized(bgc, copy(active.values); active_parameters=active)
+```
+
+The set's `labels` and `values` describe the independent inputs in selection
+order. When these inputs govern an allometric law or a live derived default,
+`realize_parameters(active, input_values)` evaluates the parameter map and checks
+runtime domains and coupled constraints. The resulting vector follows
+`active.runtime_parameters.labels`. Pass this runtime vector, rather than the
+independent inputs, to `parameterized` or `ode_problem` with the same active set.
+Select a derived output directly or select its independent inputs.
+
+For a non-identity parameter map, `active.parameter_map` supports Enzyme
+differentiation with runtime activity enabled. It accepts a one-based vector
+with the same floating-point element type as `active.values`. For reverse mode,
+first compute the runtime objective gradient, then differentiate the weighted sum
+of the realised parameters with the gradient held fixed. Custom numerical derivers treat dependency values and retained context
+as read-only. Prepare the selection on the original CPU model; the numerical
+runtime representation is separate from the host parameter input metadata.
+
+See the [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
+[forward-mode column](@ref forward_mode_ad_column_example) and
+[reverse-mode column](@ref reverse_mode_ad_column_example) for complete workflows.
 
 ```@docs
-Agate.Construction.active_traits
-Agate.Construction.ActiveTraitSet
-Agate.Construction.realize_trait_parameters
+Agate.Runtime.active_parameters
+Agate.Runtime.ActiveParameterSet
+Agate.Runtime.realize_parameters
+Agate.Runtime.parameterized
 ```
 
 ## Extensions and integrations

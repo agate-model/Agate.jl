@@ -206,12 +206,12 @@ function _require_allometric_diameters(parameter, diameters, value, indices)
     return nothing
 end
 
-function materialize_parameter_default(
-    provider::DiameterIndexedVectorDefault,
-    parameter,
-    ::Type{T};
-    overridden_labels::Tuple=(),
-) where {T<:Real}
+# Resolve the effective law and its governed entries in the same way for
+# ordinary construction and allometric coefficient selection.
+function _diameter_indexed_input(parameter, override)
+    provider = parameter.definition.default
+    provider isa DiameterIndexedVectorDefault ||
+        throw(ArgumentError("parameter :$(parameter.name) has no diameter-indexed default"))
     parameter.rank == 1 || throw(
         ArgumentError("DiameterIndexedVectorDefault requires vector parameter storage.")
     )
@@ -221,11 +221,21 @@ function materialize_parameter_default(
             "parameter :$(parameter.name) has no realized diameter axis for DiameterIndexedVectorDefault",
         ),
     )
+    value = isnothing(override) || override isa NamedTuple ? provider.value : override
+    fixed = override isa NamedTuple ? keys(override) : ()
     labels = only(parameter.storage_labels)
-    indices = Tuple(i for i in eachindex(labels) if labels[i] ∉ overridden_labels)
-    _require_allometric_diameters(parameter, diameters, provider.value, indices)
-    default = T(provider.default)
-    return resolve_diameter_indexed_vector(T, diameters, indices, provider.value; default)
+    indices = Tuple(i for i in eachindex(labels) if labels[i] ∉ fixed)
+    _require_allometric_diameters(parameter, diameters, value, indices)
+    return (; value, diameters, indices)
+end
+
+function materialize_parameter_default(
+    provider::DiameterIndexedVectorDefault, parameter, ::Type{T}; override=nothing
+) where {T<:Real}
+    (; value, diameters, indices) = _diameter_indexed_input(parameter, override)
+    return resolve_diameter_indexed_vector(
+        T, diameters, indices, value; default=T(provider.default)
+    )
 end
 
 function materialize_parameter_defaults(
@@ -246,9 +256,7 @@ function materialize_parameter_defaults(
                     ),
                 )
             end
-            value = materialize_parameter_default(
-                provider, parameter, T; overridden_labels=Tuple(keys(override))
-            )
+            value = materialize_parameter_default(provider, parameter, T; override)
             push!(entries, name => value)
         else
             push!(entries, name => materialize_parameter_default(provider, parameter, T))
@@ -266,22 +274,7 @@ function materialize_parameter_law_override(
             "parameter :$(parameter.name) only supports parameter-law overrides with a diameter-indexed vector default provider (DiameterIndexedVectorDefault).",
         ),
     )
-    parameter.rank == 1 || throw(
-        ArgumentError(
-            "parameter :$(parameter.name) diameter-indexed override requires vector storage",
-        ),
-    )
-    diameters = parameter.storage_diameters
-    diameters === nothing && throw(
-        ArgumentError(
-            "parameter :$(parameter.name) has no realized diameter axis for a diameter-indexed override",
-        ),
-    )
-    indices = Tuple(eachindex(diameters))
-    _require_allometric_diameters(parameter, diameters, value, indices)
-    return resolve_diameter_indexed_vector(
-        T, diameters, indices, value; default=T(provider.default)
-    )
+    return materialize_parameter_default(provider, parameter, T; override=value)
 end
 
 function materialize_parameter_overrides(
@@ -336,7 +329,8 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
         map(names) do name
             parameter = planned_parameter(plan, name)
             provider = parameter.definition.default
-            missing_deps = Tuple(dep for dep in provider.deps if !hasproperty(inputs, dep))
+            dependencies = provider.deps
+            missing_deps = Tuple(dep for dep in dependencies if !hasproperty(inputs, dep))
             isempty(missing_deps) || throw(
                 ArgumentError(
                     "derived default :$name is missing dependencies: " *
@@ -347,9 +341,12 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
                 name=parameter.name,
                 storage_shape=parameter.storage_shape,
                 storage_labels=parameter.storage_labels,
+                dependency_labels=NamedTuple{dependencies}(
+                    map(dep -> planned_parameter(plan, dep).storage_labels, dependencies)
+                ),
             )
             kernel = prepare_default(provider.deriver, derivation_owner, layout, metadata)
-            return _derived_evaluator(kernel, Val(provider.deps))
+            return _derived_evaluator(kernel, Val(dependencies))
         end,
     )
 end
@@ -359,9 +356,8 @@ end
 end
 
 function _checked_parameter_values(
-    canonical, layout, plan, resolved, derivations, constraints
-)
-    T = layout.scalar_type
+    plan, ::Type{T}, bindings, resolved, derivations, constraints
+) where {T<:Real}
     required = keys(plan.parameters)
     missing_names = Tuple(name for name in required if !hasproperty(resolved, name))
     isempty(missing_names) || throw(
@@ -370,7 +366,7 @@ function _checked_parameter_values(
     ordered = NamedTuple{required}(resolved)
     reject_missing_parameter_values(ordered)
     validate_parameter_storage(plan, ordered, T; derived=keys(derivations))
-    validate_realized_parameters(canonical, ordered, constraints)
+    validate_realized_parameters(bindings, ordered, constraints)
     return ordered
 end
 
@@ -386,11 +382,11 @@ function _prepare_parameter_realization(
     constraints = parameter_constraints(canonical, layout, plan)
     resolved = _evaluate_derived_defaults(inputs, derivations)
     values = _checked_parameter_values(
-        canonical, layout, plan, resolved, derivations, constraints
+        plan, T, canonical.parameter_bindings, resolved, derivations, constraints
     )
     return (;
-        canonical,
-        layout,
+        scalar_type=T,
+        bindings=canonical.parameter_bindings,
         plan,
         constraints,
         values,
@@ -399,30 +395,57 @@ function _prepare_parameter_realization(
     )
 end
 
+# Host-only provenance for selecting independent inputs after construction.
+# Runtime values already live in bgc.parameters; retain only construction values,
+# live derivations and the effective allometric laws (not arbitrary overrides).
+function _parameter_input_metadata(prepared, overrides, arch)
+    plan = prepared.plan
+    names = Tuple(name for (name, p) in pairs(plan.parameters) if !p.runtime_bound)
+    construction_values = NamedTuple{names}(prepared.values)
+    law_names = Tuple(
+        name for (name, p) in pairs(plan.parameters) if
+        p.definition.default isa DiameterIndexedVectorDefault
+    )
+    laws = map(law_names) do name
+        p = planned_parameter(plan, name)
+        override = get(overrides, name, nothing)
+        value = if isnothing(override) || override isa NamedTuple
+            p.definition.default.value
+        else
+            override
+        end
+        value isa AllometricParam || return nothing
+        return _diameter_indexed_input(p, override)
+    end
+    return (;
+        plan,
+        prepared.scalar_type,
+        prepared.bindings,
+        construction_values,
+        prepared.derivations,
+        laws=NamedTuple{law_names}(laws),
+        cpu=arch isa CPU,
+    )
+end
+
 _copy_parameter_value(x) = x isa AbstractArray ? copy(x) : x
 
 # Retain only the affected numerical derivations. The public preparation path
-# has already validated the selected traits and discovered the active outputs.
-function _prepare_trait_realization(prepared, traits::Tuple, active)
-    targets = Tuple(
-        name for name in keys(prepared.derivations) if any(
-            dep -> dep in traits,
-            planned_parameter(prepared.plan, name).definition.default.deps,
-        )
-    )
+# has already validated the selected inputs and discovered the active outputs.
+function _prepare_parameter_realization(prepared, targets::Tuple, active)
     derivations = NamedTuple{targets}(prepared.derivations)
     # Explicit output overrides were excluded at preparation. Other derived
-    # outputs retain their baseline values, even when traits are updated repeatedly.
-    numerics = (; baseline=map(_copy_parameter_value, prepared.values), derivations)
-    return (; numerics, gather=_prepare_runtime_gather(active))
+    # outputs retain their baseline values, even when inputs are updated repeatedly.
+    realization = (; baseline=map(_copy_parameter_value, prepared.values), derivations)
+    return (; realization, runtime_map=_prepare_runtime_gather(active))
 end
 
-function _validate_trait_input(value, name)
+function _validate_parameter_input(value, name)
     entries = value isa Real ? (value,) : value
-    entries isa Union{Tuple,NamedTuple,AbstractVector} &&
+    entries isa Union{Tuple,NamedTuple,AbstractArray} &&
         all(v -> v isa Real && !(v isa Bool) && isfinite(v), entries) &&
         return nothing
-    return throw(ArgumentError("construction trait :$name must contain finite real values"))
+    return throw(ArgumentError("parameter input :$name must contain finite real values"))
 end
 
 # Keep one typed slot vector per output parameter. A tuple per runtime entry

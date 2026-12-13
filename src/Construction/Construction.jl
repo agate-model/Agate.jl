@@ -3,7 +3,6 @@ module Construction
 
 import Oceananigans
 export construct, construct_plus_manifest, construct_plus_recipe
-export active_traits, realize_trait_parameters
 export ModelRecipe, ModelManifest
 export capture_model_recipe, recipe_schema
 export plankton_realization
@@ -17,6 +16,6 @@ include("recipe_hash.jl")
 include("biogeochemistry.jl")
 include("parameter_realization.jl")
 include("construct.jl")
-include("active_traits.jl")
+include("active_parameters.jl")
 
 end

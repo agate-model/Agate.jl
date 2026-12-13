@@ -683,7 +683,9 @@ end
         bindings=(rate=:shared_mortality,),
     )
     @test_throws MethodError Parameter(ConstantDefault(0.1); axes=:plankton)
-    @test_throws ArgumentError ConstructionParameter(ConstantDefault(0.1); axes=:consumer)
+    @test_throws ArgumentError ConstructionParameter(
+        ConstantDefault(0.1); axes=(:consumer,)
+    )
 
     construction_bound_error = canonicalization_error_message(
         ModelDefinition(;

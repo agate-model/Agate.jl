@@ -100,10 +100,10 @@ parameters = (
     reference_temperature=Parameter(20.0),
     maximum_predation_rate=Parameter(0.6 / day),
     holling_half_saturation=Parameter(0.1),
-    optimum_predator_prey_ratio=ConstructionParameter(12.5; axes=:plankton),
-    specificity=ConstructionParameter(0.4; axes=:plankton),
-    protection=ConstructionParameter(0.0; axes=:plankton),
-    assimilation_efficiency=ConstructionParameter(0.7; axes=:plankton),
+    optimum_predator_prey_ratio=ConstructionParameter(12.5; axes=:consumer),
+    specificity=ConstructionParameter(0.4; axes=:consumer),
+    protection=ConstructionParameter(0.0; axes=:resource),
+    assimilation_efficiency=ConstructionParameter(0.7; axes=:consumer),
     living_palatability=Parameter(
         DerivedDefault(
             AllometricPalatability();

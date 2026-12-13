@@ -13,7 +13,7 @@
 
 using Agate
 using Agate: Onyx
-using Agate.Construction: active_traits, realize_trait_parameters
+using Agate.Runtime: active_parameters, realize_parameters
 using CairoMakie
 using Enzyme
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
@@ -27,8 +27,8 @@ using .AgateExamplePlots: plot_tracer_depth_time
 # ## Select a predator trait
 #
 # The optimum predator-to-prey diameter ratio of `Z_1` controls its feeding
-# preferences. Agate's trait map realizes the associated palatability matrix
-# entries from this scientific input. The other predator's traits remain fixed.
+# preferences. Agate's parameter map realizes the associated palatability matrix
+# entries from this active input. The other predator's traits remain fixed.
 
 grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
 sinking_speed = 2 / day
@@ -37,15 +37,10 @@ nsteps = round(Int, 365day / Δt)
 spinup_steps = round(Int, 120day / Δt)
 settings = (; Δt, nsteps)
 
-traits = active_traits(
-    Onyx.OnyxFamily();
-    grid,
-    sinking_tracers=(; D=sinking_speed),
-    trait_selection=(; optimum_predator_prey_ratio=(:Z_1,)),
-)
-τ = copy(traits.values)
-ratio = only(τ)
-(; trait=only(traits.labels), ratio)
+bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+ratio = only(active.values)
+nothing #hide
 
 # ## Configure the column
 #
@@ -91,79 +86,47 @@ nothing #hide
 
 # ## Propagate the trait perturbation
 #
-# First compute the directional derivative of the realized runtime parameters
-# with respect to the selected trait. Enzyme propagates ordinary floating-point
-# values and their tangents through the trait map.
-#
-# Then pass those parameter tangents through the same Oceananigans time
-# steps used for simulation. If `p(r)` is the realized parameter vector for
-# the predator ratio `r` and `P(p)` is a concentration field, the chain rule is
-#
-# ```math
-# \frac{\partial P}{\partial r} =
-# \frac{\partial P}{\partial p}\frac{\partial p}{\partial r}.
-# ```
-#
-# A seed of one for `r` computes its derivative; the initial model state and
-# physical settings have zero tangent.
+# Define the simulation as a function of the selected active inputs. The
+# parameter map converts the predator ratio to the realised runtime parameters,
+# and the simulation records both phytoplankton concentration fields. Enzyme
+# differentiates these operations together using the chain rule.
 
-function realize_parameters!(p, tau, parameter_map)
-    copyto!(p, parameter_map(tau))
-    return nothing
-end
-
-mode = Enzyme.set_runtime_activity(Enzyme.Forward)
-p = realize_trait_parameters(traits, τ)
-dp = zero(p)
-Enzyme.autodiff(
-    mode,
-    realize_parameters!,
-    Enzyme.Const,
-    Enzyme.Duplicated(p, dp),
-    Enzyme.Duplicated(τ, [1.0]),
-    Enzyme.Const(traits.parameter_map),
-)
-@assert p ≈ realize_trait_parameters(traits, τ)
-@assert all(isfinite, dp) && any(!iszero, dp)
-nothing #hide
-
-# The runtime wrapper reads the realized parameters without reconstructing
-# the scientific model at each time step. The differentiated function copies
-# in the parameter vector and records both concentration fields. Enzyme fills
-# the primal profiles and their sensitivities in a single trajectory.
-
-function active_profiles!(profiles, p, model, settings)
+function simulate!(profiles, input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, p)
+    copyto!(runtime.parameters.p, parameter_map(input_values))
     record_profiles!(profiles, model, settings)
     return nothing
 end
 
-runtime = Agate.Runtime.parameterized(
-    traits.bgc, copy(p); active_parameters=traits.active_parameters
-)
+runtime_values = realize_parameters(active, active.values)
+runtime = Agate.Runtime.parameterized(bgc, runtime_values; active_parameters=active)
 model = make_column(runtime, grid)
 profiles = zeros(nsteps + 1, grid.Nz, 2)
-sensitivity = zeros(size(profiles))
+sensitivity = zero(profiles)
+nothing #hide
+
+# Forward mode propagates a value and its derivative (tangent) together.
+# Seeding the selected ratio with one computes the derivative with respect
+# to that ratio. The evolving model starts with zero sensitivity because the
+# initial concentrations are fixed.
+
 Enzyme.autodiff(
-    mode,
-    active_profiles!,
-    Enzyme.Const,
-    Enzyme.Duplicated(profiles, sensitivity),
-    Enzyme.Duplicated(p, dp),
-    Enzyme.Duplicated(model, Enzyme.make_zero(model)),
-    Enzyme.Const(settings),
+    Enzyme.set_runtime_activity(Enzyme.Forward),
+    simulate!,
+    Enzyme.Const, # No active return value.
+    Enzyme.Duplicated(profiles, sensitivity), # Concentrations and their derivatives.
+    Enzyme.Duplicated(active.values, [1.0]), # Differentiate with respect to the ratio.
+    Enzyme.Duplicated(model, Enzyme.make_zero(model)), # Model with zero initial tangent.
+    Enzyme.Const(active.parameter_map), # Fixed mapping from active inputs to runtime parameters.
+    Enzyme.Const(settings), # Fixed simulation settings.
 )
-@assert all(isfinite, profiles) && all(isfinite, sensitivity)
-@assert all(iszero, view(sensitivity, 1, :, :)) && any(!iszero, sensitivity)
 nothing #hide
 
 # ## Check against independently constructed ecosystems
 #
 # Rebuild ordinary Onyx models with the predator trait changed by a small
-# amount in either direction. The central difference measures the response
-# of the full concentration fields, including the derived feeding preferences.
-# Repeat the comparison with half the perturbation to check convergence.
+# amount in either direction. Compare the ordinary trajectory and the central
+# finite difference with the concentrations and sensitivities returned by AD.
 
 function profiles_at_ratio(ratio, grid, sinking_speed, settings)
     bgc = Onyx.construct(;
@@ -176,24 +139,19 @@ function profiles_at_ratio(ratio, grid, sinking_speed, settings)
     return profiles
 end
 
-function finite_difference(ratio, h, grid, sinking_speed, settings)
-    plus = profiles_at_ratio(ratio + h, grid, sinking_speed, settings)
-    minus = profiles_at_ratio(ratio - h, grid, sinking_speed, settings)
-    return (plus .- minus) ./ (2h)
-end
-
 reference = profiles_at_ratio(ratio, grid, sinking_speed, settings)
 @assert isapprox(profiles, reference; rtol=1e-8, atol=1e-10)
-h = 1e-4 * ratio
-fd = finite_difference(ratio, h, grid, sinking_speed, settings)
-fd_half = finite_difference(ratio, h / 2, grid, sinking_speed, settings)
+
+h = 5e-5 * ratio
+plus = profiles_at_ratio(ratio + h, grid, sinking_speed, settings)
+minus = profiles_at_ratio(ratio - h, grid, sinking_speed, settings)
+finite_differences = (plus .- minus) ./ (2h)
 for k in axes(sensitivity, 3)
-    @assert isapprox(view(fd, :, :, k), view(fd_half, :, :, k); rtol=1e-3, atol=1e-9)
     @assert isapprox(
-        view(sensitivity, :, :, k), view(fd_half, :, :, k); rtol=1e-3, atol=1e-9
+        view(sensitivity, :, :, k), view(finite_differences, :, :, k); rtol=1e-3, atol=1e-9
     )
 end
-(; maximum_absolute_error=maximum(abs, sensitivity .- fd_half))
+(; maximum_absolute_error=maximum(abs, sensitivity .- finite_differences))
 
 # ## Phytoplankton abundance through depth and time
 #

@@ -94,6 +94,24 @@ function _planned_parameter_axes(definition, name, parameter::Parameter)
     return definition.parameter_bindings[index].axes
 end
 
+# A role-indexed construction input uses the axes of the parameters it derives.
+# The binding metadata is available before any parameter values are materialized.
+function _construction_axis_entities(definition, binding_entities, name, axis)
+    entities = Tuple[]
+    for (binding, labels) in zip(definition.parameter_bindings, binding_entities)
+        default = getproperty(definition.parameters, binding.parameter).default
+        default isa DerivedDefault && name in default.deps || continue
+        dimension = findfirst(==(axis), binding.axes)
+        isnothing(dimension) || push!(entities, (labels[dimension],))
+    end
+    isempty(entities) && throw(
+        ArgumentError(
+            "construction parameter :$name has no dependent parameter with axis :$axis"
+        ),
+    )
+    return Tuple(entities)
+end
+
 function _parameter_storage_labels(layout, name, axes, axis_entities)
     rank = length(axes)
     rank == 0 && return ()
@@ -148,6 +166,11 @@ function _planned_parameter(
         definition.parameter_bindings, binding_entities, name
     )
     axes = _planned_parameter_axes(definition, name, parameter)
+    if parameter isa ConstructionParameter && !isempty(axes) && axes != (:plankton,)
+        axis_entities = _construction_axis_entities(
+            definition, binding_entities, name, only(axes)
+        )
+    end
     rank = length(axes)
     labels = _parameter_storage_labels(layout, name, axes, axis_entities)
     return PlannedParameter(

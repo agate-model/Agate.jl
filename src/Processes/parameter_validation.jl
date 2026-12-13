@@ -11,10 +11,8 @@ end
 _parameter_entries(value::Number) = (value,)
 _parameter_entries(value) = value
 
-function _validate_parameter_domains(
-    definition::CanonicalModelDefinition, parameter_values::NamedTuple
-)
-    for binding in definition.parameter_bindings
+function _validate_parameter_domains(bindings::Tuple, parameter_values::NamedTuple)
+    for binding in bindings
         value = getproperty(parameter_values, binding.parameter)
         for entry in _parameter_entries(value)
             parameter_domain_valid(entry, binding.domain) && continue
@@ -290,9 +288,9 @@ end
 
 """Validate formulation-owned scientific domains and coupled constraints on realized values."""
 function validate_realized_parameters(
-    definition::CanonicalModelDefinition, parameter_values::NamedTuple, constraints::Tuple
+    bindings::Tuple, parameter_values::NamedTuple, constraints::Tuple
 )
-    _validate_parameter_domains(definition, parameter_values)
+    _validate_parameter_domains(bindings, parameter_values)
     validate_parameter_constraints(parameter_values, constraints)
     return nothing
 end

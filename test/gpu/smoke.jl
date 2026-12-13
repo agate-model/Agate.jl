@@ -113,10 +113,10 @@ using .DiagnosticMetrics
                 mortality_rate=Agate.Parameters.Parameter(1e-6),
                 maximum_predation_rate=Agate.Parameters.Parameter(5e-5),
                 holling_half_saturation=Agate.Parameters.Parameter(0.1),
-                optimum_predator_prey_ratio=CP(10.0; axes=:plankton),
-                specificity=CP(0.3; axes=:plankton),
-                protection=CP(0.0; axes=:plankton),
-                assimilation_efficiency=CP(0.7; axes=:plankton),
+                optimum_predator_prey_ratio=CP(10.0; axes=:consumer),
+                specificity=CP(0.3; axes=:consumer),
+                protection=CP(0.0; axes=:resource),
+                assimilation_efficiency=CP(0.7; axes=:consumer),
                 palatability_matrix=Agate.Parameters.Parameter(
                     D(
                         Agate.Parameters.AllometricPalatability();
@@ -139,6 +139,9 @@ using .DiagnosticMetrics
         sinking_rate = 2.5f0 / Float32(day)
         direct = Agate.Construction.construct(
             definition; grid, sinking_tracers=(P_1=sinking_rate,)
+        )
+        @test_throws ArgumentError Agate.Runtime.active_parameters(
+            direct; optimum_predator_prey_ratio=true
         )
         @test !isempty(keys(biogeochemical_diagnostics(direct, Agate.Diagnostics.Tendency)))
         @test direct.parameters.maximum_growth_rate isa array_type(GPU())
