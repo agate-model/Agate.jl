@@ -250,7 +250,7 @@ end
     @test occursin(":assimilation_matrix", assimilation_message)
 
     @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; palatability_matrix=true
+        base_bgc; palatability_matrix=false
     )
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         base_bgc; maximum_growth_rate=((:P_1, :P_2, :extra),)
@@ -291,7 +291,7 @@ end
 
     active = Agate.Runtime.active_parameters(
         base_bgc;
-        maximum_growth_rate=(:P_1, :P_2),
+        maximum_growth_rate=true,
         detritus_remineralization=true,
         palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1)),
         assimilation_matrix=((:Z_1, :P_1),),

@@ -25,6 +25,14 @@ result is a consumer-by-resource matrix whose rows repeat the corresponding cons
 """
 struct BroadcastConsumerAcrossResources end
 
+function derived_dependency_axis(::AllometricPalatability, dependency::Symbol)
+    dependency in (:optimum_predator_prey_ratio, :specificity) && return 1
+    dependency === :protection && return 2
+    return nothing
+end
+
+derived_dependency_axis(::BroadcastConsumerAcrossResources, ::Symbol) = 1
+
 function _plankton_entity_indices(
     layout::ModelLayout, labels::Tuple, parameter_name::Symbol, axis_name::Symbol
 )

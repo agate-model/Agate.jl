@@ -7,6 +7,7 @@ export NoDefault
 export DiameterIndexedVectorDefault
 export derive_default
 export prepare_default
+export derived_dependency_axis
 
 """Abstract supertype for construction-time default providers.
 
@@ -117,6 +118,19 @@ and differentiation focused on numerical operations. Simple providers can implem
 function prepare_default(deriver, owner, layout, parameter)
     return params -> derive_default(deriver, owner, layout, params)
 end
+
+"""
+    derived_dependency_axis(deriver, dependency::Symbol)
+
+Return the realized output storage dimension whose entity labels identify the
+applicable entries of a vector dependency. For example, a consumer-indexed
+input to a consumer-by-resource matrix uses dimension `1`. The default `nothing`
+selects the full dependency storage axis. Implement this optional method for a
+custom deriver when its dependency has the same entity labels as an output axis.
+Used during scientific input selection, including unions across live derived
+outputs; numerical derivation continues to use [`prepare_default`](@ref).
+"""
+derived_dependency_axis(deriver, dependency::Symbol) = nothing
 
 """Indicates that a parameter has no default value.
 

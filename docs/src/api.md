@@ -143,6 +143,7 @@ Agate.Parameters.AbstractDefaultProvider
 Agate.Parameters.DerivedDefault
 Agate.Parameters.derive_default
 Agate.Parameters.prepare_default
+Agate.Parameters.derived_dependency_axis
 Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
@@ -270,9 +271,9 @@ pal.matrix
 Agate supports differentiation with respect to allometric coefficients, construction
 traits and ordinary runtime parameters through a common scientific input vector.
 `active_traits` accepts a `ModelDefinition`, a family configuration, or a family and
-recipe. Select scalar inputs with `true`, vector entries with SizeClass symbols,
-matrix entries with row-column pairs, and allometric coefficients with named tuples
-of coefficient names set to `true`.
+recipe. Select all applicable entries with `true`, individual vector entries with
+SizeClass symbols, matrix entries with row-column pairs, and allometric coefficients
+with named tuples of coefficient names set to `true`.
 
 ```julia
 using Agate: Onyx
@@ -282,7 +283,7 @@ traits = active_traits(
     Onyx.OnyxFamily();
     trait_selection=(;
         maximum_growth_rate=(; prefactor=true, exponent=true),
-        optimum_predator_prey_ratio=(:Z_1,),
+        optimum_predator_prey_ratio=true,
         detritus_remineralization=true,
     ),
 )
@@ -292,6 +293,9 @@ p = realize_trait_parameters(traits, traits.values)
 Allometric coefficients apply to SizeClasses governed by the corresponding law;
 explicit numerical overrides remain fixed. The trait set also includes applicable
 runtime entries of live `DerivedDefault` outputs, collecting shared outputs once.
+For construction vectors, derivers can identify applicable SizeClasses through
+[`derived_dependency_axis`](@ref). For example, `optimum_predator_prey_ratio=true`
+selects every predator independently, and `protection=true` selects the prey.
 The input vector follows the selection order, while the runtime vector follows
 `traits.active_parameters`. The same map supports family recipes and external model
 providers, and the model structure remains fixed across evaluations.

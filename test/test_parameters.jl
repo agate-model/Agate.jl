@@ -224,9 +224,9 @@ end
     for T in (Float32, Float64), fixed in ((;), (palatability_matrix=fill(0.25, 1, 1),))
         overrides = merge(initial, fixed)
         selection = if isempty(fixed)
-            (specificity=(:Z_1,), assimilation_efficiency=(:Z_1,))
+            (specificity=true, assimilation_efficiency=true)
         else
-            (assimilation_efficiency=(:Z_1,),)
+            (assimilation_efficiency=true,)
         end
         traits = active_traits(
             definition;
@@ -269,7 +269,8 @@ end
                 @test_throws ArgumentError realize_trait_parameters(traits, invalid)
             end
             for selection in (
-                (specificity=true,),
+                (specificity=false,),
+                (specificity=(:P_1,),),
                 (specificity=(:unknown,),),
                 (specificity=(:Z_1, :Z_1),),
                 (specificity=(),),
@@ -307,6 +308,12 @@ end
 # An external deriver prepares consumer indices and resource weights once.
 # Its numerical kernel retains only immutable numeric data, not ModelLayout.
 struct AsymmetricPalatability end
+
+function Agate.Parameters.derived_dependency_axis(
+    ::AsymmetricPalatability, dependency::Symbol
+)
+    return dependency === :protection ? 2 : 1
+end
 
 function prepare_default(::AsymmetricPalatability, _owner, layout, parameter)
     consumers, resources = parameter.storage_labels
@@ -382,10 +389,10 @@ end
         definition;
         plankton_pfts=pfts,
         parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
-        trait_selection=(
-            base=true, specificity=(:Z_1,), optimum_predator_prey_ratio=(:Z_1,)
-        ),
+        trait_selection=(base=true, specificity=true, optimum_predator_prey_ratio=(:Z_1,)),
     )
+    @test traits.labels ==
+        ("base", ("specificity.Z_$i" for i in 1:6)..., "optimum_predator_prey_ratio.Z_1")
     tau = copy(traits.values)
     f = traits.parameter_map
     @test f(tau) == realize_trait_parameters(traits, tau) == traits.active_parameters.values
@@ -417,7 +424,8 @@ end
     )
     selection = (;
         maximum_growth_rate=(; prefactor=true, exponent=true),
-        optimum_predator_prey_ratio=(:Z_1,),
+        optimum_predator_prey_ratio=true,
+        protection=true,
         detritus_remineralization=true,
         maximum_predation_rate=(:Z_2,),
     )
@@ -429,18 +437,22 @@ end
             "maximum_growth_rate.prefactor",
             "maximum_growth_rate.exponent",
             "optimum_predator_prey_ratio.Z_1",
+            "optimum_predator_prey_ratio.Z_2",
+            "protection.P_1",
+            "protection.P_2",
             "detritus_remineralization",
             "maximum_predation_rate.Z_2",
         )
         function reference(tau)
-            a, b, ratio, remin, predation = tau
+            a, b, ratio1, ratio2, protection1, protection2, remin, predation = tau
             growth = a .* (T(pi / 6) .* T[2, 10] .^ 3) .^ b
             isempty(fixed) || (growth[1] = T(fixed.maximum_growth_rate.P_1))
             bgc = runtime_npz_model(;
                 scalar_type=T,
                 parameters=(;
                     maximum_growth_rate=growth,
-                    optimum_predator_prey_ratio=(; Z_1=ratio),
+                    optimum_predator_prey_ratio=(; Z_1=ratio1, Z_2=ratio2),
+                    protection=(; P_1=protection1, P_2=protection2),
                     detritus_remineralization=remin,
                     maximum_predation_rate=(; Z_2=predation),
                 ),
@@ -455,7 +467,7 @@ end
                 ),
             )
         end
-        tau = T[0.7, -0.2, 8.0, 0.02, 0.1]
+        tau = T[0.7, -0.2, 8.0, 9.0, 0.1, 0.2, 0.02, 0.1]
         expected = reference(tau)
         f = traits.parameter_map
         p = realize_trait_parameters(traits, tau)

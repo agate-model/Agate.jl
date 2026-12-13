@@ -206,12 +206,12 @@ function _require_allometric_diameters(parameter, diameters, value, indices)
     return nothing
 end
 
-function materialize_parameter_default(
-    provider::DiameterIndexedVectorDefault,
-    parameter,
-    ::Type{T};
-    overridden_labels::Tuple=(),
-) where {T<:Real}
+# Resolve the effective law and its governed entries in the same way for
+# ordinary construction and scientific coefficient selection.
+function _diameter_indexed_input(parameter, override)
+    provider = parameter.definition.default
+    provider isa DiameterIndexedVectorDefault ||
+        throw(ArgumentError("parameter :$(parameter.name) has no diameter-indexed default"))
     parameter.rank == 1 || throw(
         ArgumentError("DiameterIndexedVectorDefault requires vector parameter storage.")
     )
@@ -221,11 +221,21 @@ function materialize_parameter_default(
             "parameter :$(parameter.name) has no realized diameter axis for DiameterIndexedVectorDefault",
         ),
     )
+    value = isnothing(override) || override isa NamedTuple ? provider.value : override
+    fixed = override isa NamedTuple ? keys(override) : ()
     labels = only(parameter.storage_labels)
-    indices = Tuple(i for i in eachindex(labels) if labels[i] ∉ overridden_labels)
-    _require_allometric_diameters(parameter, diameters, provider.value, indices)
-    default = T(provider.default)
-    return resolve_diameter_indexed_vector(T, diameters, indices, provider.value; default)
+    indices = Tuple(i for i in eachindex(labels) if labels[i] ∉ fixed)
+    _require_allometric_diameters(parameter, diameters, value, indices)
+    return (; value, diameters, indices)
+end
+
+function materialize_parameter_default(
+    provider::DiameterIndexedVectorDefault, parameter, ::Type{T}; override=nothing
+) where {T<:Real}
+    (; value, diameters, indices) = _diameter_indexed_input(parameter, override)
+    return resolve_diameter_indexed_vector(
+        T, diameters, indices, value; default=T(provider.default)
+    )
 end
 
 function materialize_parameter_defaults(
@@ -246,9 +256,7 @@ function materialize_parameter_defaults(
                     ),
                 )
             end
-            value = materialize_parameter_default(
-                provider, parameter, T; overridden_labels=Tuple(keys(override))
-            )
+            value = materialize_parameter_default(provider, parameter, T; override)
             push!(entries, name => value)
         else
             push!(entries, name => materialize_parameter_default(provider, parameter, T))
@@ -266,22 +274,7 @@ function materialize_parameter_law_override(
             "parameter :$(parameter.name) only supports parameter-law overrides with a diameter-indexed vector default provider (DiameterIndexedVectorDefault).",
         ),
     )
-    parameter.rank == 1 || throw(
-        ArgumentError(
-            "parameter :$(parameter.name) diameter-indexed override requires vector storage",
-        ),
-    )
-    diameters = parameter.storage_diameters
-    diameters === nothing && throw(
-        ArgumentError(
-            "parameter :$(parameter.name) has no realized diameter axis for a diameter-indexed override",
-        ),
-    )
-    indices = Tuple(eachindex(diameters))
-    _require_allometric_diameters(parameter, diameters, value, indices)
-    return resolve_diameter_indexed_vector(
-        T, diameters, indices, value; default=T(provider.default)
-    )
+    return materialize_parameter_default(provider, parameter, T; override=value)
 end
 
 function materialize_parameter_overrides(
@@ -404,13 +397,7 @@ _copy_parameter_value(x) = x isa AbstractArray ? copy(x) : x
 
 # Retain only the affected numerical derivations. The public preparation path
 # has already validated the selected traits and discovered the active outputs.
-function _prepare_trait_realization(prepared, traits::Tuple, active)
-    targets = Tuple(
-        name for name in keys(prepared.derivations) if any(
-            dep -> dep in traits,
-            planned_parameter(prepared.plan, name).definition.default.deps,
-        )
-    )
+function _prepare_trait_realization(prepared, targets::Tuple, active)
     derivations = NamedTuple{targets}(prepared.derivations)
     # Explicit output overrides were excluded at preparation. Other derived
     # outputs retain their baseline values, even when traits are updated repeatedly.

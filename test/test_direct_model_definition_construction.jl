@@ -183,6 +183,10 @@ end
     @test bgc.parameters.assimilation_local == fill(0.7, 1, 1)
     shared = Agate.Introspection.interaction_matrix(bgc, :palatability_shared)
     @test Set(shared.edges) == Set(((:Z1_1, :P1_1), (:Z2_1, :P2_1)))
+    active = Agate.Runtime.active_parameters(bgc; palatability_shared=true)
+    @test active.labels ==
+        ("palatability_shared[Z1_1, P1_1]", "palatability_shared[Z2_1, P2_1]")
+    @test active.values == [0.5, 0.5]
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         bgc; palatability_shared=((:Z1_1, :P2_1),)
     )
@@ -199,17 +203,25 @@ end
             ),
         ),
     )
-    traits = Agate.Construction.active_traits(
-        ModelDefinition(; components, processes, parameters=derived);
-        parameter_overrides=(assimilation_efficiency=[0.0, 0.0, 0.6, 0.7],),
-        trait_selection=(assimilation_efficiency=(:Z2_1,),),
-    )
+    definition = ModelDefinition(; components, processes, parameters=derived)
+    function selected_traits(fixed=(;))
+        return Agate.Construction.active_traits(
+            definition;
+            parameter_overrides=(; assimilation_efficiency=[0.0, 0.0, 0.6, 0.7], fixed...),
+            trait_selection=(assimilation_efficiency=true,),
+        )
+    end
+    traits = selected_traits()
+    @test traits.labels == ("assimilation_efficiency.Z1_1", "assimilation_efficiency.Z2_1")
     @test traits.active_parameters.labels == (
         "assimilation_local[Z2_1, P2_1]",
         "palatability_shared[Z1_1, P1_1]",
         "palatability_shared[Z2_1, P2_1]",
     )
-    @test Agate.Construction.realize_trait_parameters(traits, [0.4]) == [0.4, 0.6, 0.4]
+    @test Agate.Construction.realize_trait_parameters(traits, [0.6, 0.4]) == [0.4, 0.6, 0.4]
+    fixed = selected_traits((; palatability_shared=0.5))
+    @test fixed.labels == ("assimilation_efficiency.Z2_1",)
+    @test Agate.Construction.realize_trait_parameters(fixed, [0.4]) == [0.4]
 end
 
 struct ProductFractionDefault end

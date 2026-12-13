@@ -1,5 +1,11 @@
 using ..Library.Allometry: cast_paramdef
-using ..Runtime: active_parameters
+using ..Parameters: derived_dependency_axis
+using ..Runtime:
+    _parameter_metadata,
+    _parameter_indices,
+    _push_active_value!,
+    _active_parameter_entry!,
+    _active_parameter_set
 
 # The numerical map retains only the fixed numeric baseline, derivations and
 # index maps. Structural validation and compilation happen on the host.
@@ -78,26 +84,17 @@ end
 
 function _allometric_trait_slots!(tau, labels, prepared, parameter, selection)
     name = parameter.name
-    provider = parameter.definition.default
-    provider isa DiameterIndexedVectorDefault ||
-        throw(ArgumentError("parameter :$name has no diameter-indexed allometric law"))
     override = get(prepared.parameter_overrides, name, nothing)
-    law = if isnothing(override) || override isa NamedTuple
-        provider.value
-    else
-        override
-    end
+    input = _diameter_indexed_input(parameter, override)
+    law = input.value
     law isa AllometricParam && law.coeffs isa NamedTuple ||
         throw(ArgumentError("parameter :$name has no active allometric law"))
     T = eltype(tau)
-    axis = only(parameter.storage_labels)
-    fixed = override isa NamedTuple ? keys(override) : ()
-    indices = Tuple(i for i in eachindex(axis) if axis[i] ∉ fixed)
+    indices = input.indices
     isempty(indices) && throw(
         ArgumentError("all SizeClasses of parameter :$name are explicitly overridden")
     )
-    _require_allometric_diameters(parameter, parameter.storage_diameters, law, indices)
-    diameters = map(i -> T(parameter.storage_diameters[i]), indices)
+    diameters = map(i -> T(input.diameters[i]), indices)
     isempty(selection) && throw(ArgumentError("select at least one coefficient of :$name"))
     coefficients = map(keys(selection), values(selection)) do coefficient, selected
         hasproperty(law.coeffs, coefficient) && selected === true ||
@@ -105,136 +102,115 @@ function _allometric_trait_slots!(tau, labels, prepared, parameter, selection)
         value = getproperty(law.coeffs, coefficient)
         value isa Real || throw(ArgumentError("coefficient :$coefficient must be scalar"))
         _validate_trait_input(value, name)
-        push!(tau, value)
-        push!(labels, "$name.$coefficient")
-        return length(tau)
+        return _push_active_value!(labels, tau, "$name.$coefficient", value)
     end
     return AllometricTraitSlots(
         cast_paramdef(T, law), indices, diameters, NamedTuple{keys(selection)}(coefficients)
     )
 end
 
-function _runtime_trait_slots!(tau, labels, bgc, parameter, baseline, selector)
-    name = parameter.name
-    active = active_parameters(bgc; NamedTuple{(name,)}((selector,))...)
-    isempty(active) && throw(ArgumentError("select at least one entry of :$name"))
-    offset = length(tau)
-    append!(tau, active.values)
-    append!(labels, active.labels)
-    selection = getproperty(active.map, name)
-    selection isa Int && return offset + selection
-    indices = zeros(Int, size(baseline))
-    for slot in selection
-        indices[slot.indices...] = offset + slot.active_index
+# Only construction-only inputs need dependency-specific applicability; runtime
+# parameters already have process-derived storage axes.
+function _construction_trait_applicability(prepared, parameter, affected)
+    outputs = Tuple(
+        output for output in values(prepared.plan.parameters) if output.name in affected &&
+            output.runtime_bound &&
+            parameter.name in output.definition.default.deps
+    )
+    isempty(outputs) && throw(
+        ArgumentError(
+            "construction trait :$(parameter.name) has no live derived runtime output (check explicit output overrides)",
+        ),
+    )
+    parameter.rank == 1 || return nothing
+    labels = only(parameter.storage_labels)
+    applicable = Set{Symbol}()
+    for output in outputs
+        axis = derived_dependency_axis(output.definition.default.deriver, parameter.name)
+        isnothing(axis) && return labels
+        union!(applicable, output.storage_labels[axis])
     end
-    return parameter.rank == 1 ? Tuple(indices) : indices
+    return Tuple(label for label in labels if label in applicable)
 end
 
-function _trait_slots(bgc, prepared, selection)
+_trait_update_indices(index::Int, baseline) = index
+
+function _trait_update_indices(slots::Tuple, baseline)
+    indices = zeros(Int, size(baseline))
+    for slot in slots
+        indices[slot.indices...] = slot.active_index
+    end
+    return baseline isa AbstractVector ? Tuple(indices) : indices
+end
+
+function _trait_slots(bgc, prepared, selection, affected)
     T = prepared.layout.scalar_type
     T <: AbstractFloat ||
         throw(ArgumentError("trait realization requires floating-point parameters"))
     isempty(selection) && throw(ArgumentError("select at least one scientific input"))
     tau = T[]
     labels = String[]
-    slots = map(keys(selection), values(selection)) do name, selector
+    names = keys(selection)
+    selected = map(names, values(selection)) do name, selector
         parameter = planned_parameter(prepared.plan, name)
         hasproperty(prepared.derivations, name) && throw(
             ArgumentError("parameter :$name is derived; select its independent inputs")
         )
         baseline = getproperty(prepared.values, name)
         _validate_trait_input(baseline, name)
+        applicable = if parameter.runtime_bound
+            nothing
+        else
+            _construction_trait_applicability(prepared, parameter, affected)
+        end
         if selector isa NamedTuple
-            return _allometric_trait_slots!(tau, labels, prepared, parameter, selector)
-        elseif parameter.runtime_bound
-            return _runtime_trait_slots!(tau, labels, bgc, parameter, baseline, selector)
-        elseif parameter.rank == 0
-            selector === true ||
-                throw(ArgumentError("select scalar trait :$name with true"))
-            push!(tau, baseline)
-            push!(labels, string(name))
-            return length(tau)
+            update = _allometric_trait_slots!(tau, labels, prepared, parameter, selector)
+            return (; update, indices=map(i -> (i,), update.indices))
         end
-        selector isa Tuple &&
-        !isempty(selector) &&
-        all(x -> x isa Symbol, selector) &&
-        allunique(selector) || throw(
-            ArgumentError(
-                "select vector trait :$name with a nonempty tuple of distinct SizeClass symbols",
-            ),
-        )
-        axis = only(parameter.storage_labels)
-        indices = zeros(Int, length(axis))
-        for label in selector
-            i = findfirst(==(label), axis)
-            isnothing(i) && throw(
-                ArgumentError(
-                    "unknown SizeClass :$label for trait :$name; expected one of $axis"
-                ),
-            )
-            push!(tau, baseline[i])
-            push!(labels, "$name.$label")
-            indices[i] = length(tau)
-        end
-        return Tuple(indices)
+        metadata = _parameter_metadata(bgc, name)
+        indices = _parameter_indices(name, metadata, selector; applicable)
+        isempty(indices) && throw(ArgumentError("select at least one entry of :$name"))
+        slots = _active_parameter_entry!(labels, tau, name, baseline, metadata, indices)
+        return (; update=_trait_update_indices(slots, baseline), indices)
     end
-    return NamedTuple{keys(selection)}(slots), tau, Tuple(labels)
+    slots = NamedTuple{names}(map(entry -> entry.update, selected))
+    indices = NamedTuple{names}(map(entry -> entry.indices, selected))
+    return slots, indices, tau, Tuple(labels)
 end
 
-function _trait_runtime_selection(prepared, selection, slots)
-    traits = keys(selection)
-    derived = Tuple(
-        name for name in keys(prepared.derivations) if begin
-            parameter = planned_parameter(prepared.plan, name)
-            parameter.runtime_bound &&
-                any(dep -> dep in traits, parameter.definition.default.deps)
-        end
-    )
-    for trait in traits
-        planned_parameter(prepared.plan, trait).runtime_bound && continue
-        any(
-            name -> trait in planned_parameter(prepared.plan, name).definition.default.deps,
-            derived,
-        ) || throw(
-            ArgumentError(
-                "construction trait :$trait has no live derived runtime output (check explicit output overrides)",
-            ),
-        )
-    end
+function _trait_runtime_indices(bgc, prepared, indices, affected)
     targets = Tuple(
         name for (name, parameter) in pairs(prepared.plan.parameters) if
-        parameter.runtime_bound && (name in traits || name in derived)
+        parameter.runtime_bound && (hasproperty(indices, name) || name in affected)
     )
     return NamedTuple{targets}(
         map(targets) do name
-            parameter = planned_parameter(prepared.plan, name)
-            if name in traits
-                slot = getproperty(slots, name)
-                if slot isa AllometricTraitSlots
-                    axis = only(parameter.storage_labels)
-                    return map(i -> axis[i], slot.indices)
-                end
-                return getproperty(selection, name)
-            elseif parameter.rank == 0
-                typeof(getproperty(prepared.values, name)) ===
-                prepared.layout.scalar_type || throw(
+            hasproperty(indices, name) && return getproperty(indices, name)
+            metadata = _parameter_metadata(bgc, name)
+            if metadata.rank == 0 &&
+                typeof(getproperty(prepared.values, name)) !== prepared.layout.scalar_type
+                throw(
                     ArgumentError(
                         "derived runtime parameter :$name must be a continuous numeric value",
                     ),
                 )
-                return true
             end
-            parameter.rank == 1 && return only(parameter.storage_labels)
-            return parameter.applicability
+            return _parameter_indices(name, metadata, true)
         end,
     )
 end
 
 function _active_trait_set(bgc, prepared, selection)
-    slots, tau, labels = _trait_slots(bgc, prepared, selection)
-    runtime_selection = _trait_runtime_selection(prepared, selection, slots)
-    active = active_parameters(bgc; runtime_selection...)
-    numerical = _prepare_trait_realization(prepared, keys(selection), active)
+    affected = Tuple(
+        name for name in keys(prepared.derivations) if any(
+            dep -> hasproperty(selection, dep),
+            planned_parameter(prepared.plan, name).definition.default.deps,
+        )
+    )
+    slots, indices, tau, labels = _trait_slots(bgc, prepared, selection, affected)
+    runtime_indices = _trait_runtime_indices(bgc, prepared, indices, affected)
+    active = _active_parameter_set(bgc, runtime_indices)
+    numerical = _prepare_trait_realization(prepared, affected, active)
     T = prepared.layout.scalar_type
     f = TraitParameterMap{
         T,typeof(numerical.numerics),typeof(slots),typeof(numerical.gather)
@@ -262,22 +238,24 @@ end
     active_traits(family::AbstractModelFamily, recipe::ModelRecipe; trait_selection, kwargs...)
 
 Select continuous scientific inputs for sensitivity analysis in a fixed CPU model.
-Construction keywords match `construct` for the corresponding source. Select scalar
-inputs with `true`, vector entries with tuples of realized SizeClass symbols, matrix
-entries with tuples of row-column symbols, and allometric coefficients with a named tuple
-of coefficient names set to `true`. For example:
+Construction keywords match `construct` for the corresponding source. Select all
+applicable entries with `true`, individual vector entries with tuples of realized
+SizeClass symbols, matrix entries with tuples of row-column symbols, and allometric
+coefficients with a named tuple of coefficient names set to `true`. For example:
 
 ```julia
 trait_selection = (;
     maximum_growth_rate=(; prefactor=true, exponent=true),
-    optimum_predator_prey_ratio=(:Z_1,),
+    optimum_predator_prey_ratio=true,
     detritus_remineralization=true,
 )
 ```
 
 Allometric coefficients act on SizeClasses governed by the selected law, including a
 law supplied as a parameter override. Explicit numerical SizeClass overrides remain
-fixed. Select independent inputs rather than live derived outputs. Trait labels and
+fixed. For construction vectors, [`derived_dependency_axis`](@ref) identifies
+applicable SizeClasses from live derived outputs; otherwise the full storage axis is
+available. Select independent inputs rather than live derived outputs. Trait labels and
 `values` follow selection order; `active_parameters` contains the selected runtime
 entries and applicable live derived outputs in parameter-plan order.
 
