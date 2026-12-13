@@ -313,8 +313,10 @@ the chain rule without recompiling model equations. Custom numerical derivers mu
 support Enzyme differentiation and treat dependency values and retained context as read-only.
 The original configuration and recipe retain their baseline scientific meaning;
 updated trait vectors are independent inference inputs.
-See the [reverse-mode AD sensitivity example](@ref reverse_mode_ad_onyx_sensitivity_example)
-for an end-to-end Onyx construction-trait gradient and finite-difference comparison.
+See the [reverse-mode column example](@ref reverse_mode_ad_column_example) for
+differentiating an ecological objective and the
+[forward-mode column example](@ref forward_mode_ad_column_example) for a
+finite-difference comparison of Onyx construction-trait sensitivities.
 
 ```@docs
 Agate.Construction.active_traits
