@@ -96,8 +96,9 @@ end
 for (_, filename) in example_catalogue
     # The executable reverse-mode page was generated above.
     BUILD_COLUMN_EXAMPLE && filename == "reverse_mode_ad_column" && continue
-    execute = BUILD_COLUMN_EXAMPLE ||
-              !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
+    execute =
+        BUILD_COLUMN_EXAMPLE ||
+        !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
     generate_example(filename; execute)
 end
 
