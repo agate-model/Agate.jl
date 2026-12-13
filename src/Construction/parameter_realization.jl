@@ -207,7 +207,7 @@ function _require_allometric_diameters(parameter, diameters, value, indices)
 end
 
 # Resolve the effective law and its governed entries in the same way for
-# ordinary construction and scientific coefficient selection.
+# ordinary construction and allometric coefficient selection.
 function _diameter_indexed_input(parameter, override)
     provider = parameter.definition.default
     provider isa DiameterIndexedVectorDefault ||
@@ -398,7 +398,7 @@ end
 # Host-only provenance for selecting independent inputs after construction.
 # Runtime values already live in bgc.parameters; retain only construction values,
 # live derivations and the effective allometric laws (not arbitrary overrides).
-function _scientific_parameter_metadata(prepared, overrides, arch)
+function _parameter_input_metadata(prepared, overrides, arch)
     plan = prepared.plan
     names = Tuple(name for (name, p) in pairs(plan.parameters) if !p.runtime_bound)
     construction_values = NamedTuple{names}(prepared.values)
@@ -432,7 +432,7 @@ _copy_parameter_value(x) = x isa AbstractArray ? copy(x) : x
 
 # Retain only the affected numerical derivations. The public preparation path
 # has already validated the selected inputs and discovered the active outputs.
-function _prepare_scientific_realization(prepared, targets::Tuple, active)
+function _prepare_parameter_realization(prepared, targets::Tuple, active)
     derivations = NamedTuple{targets}(prepared.derivations)
     # Explicit output overrides were excluded at preparation. Other derived
     # outputs retain their baseline values, even when inputs are updated repeatedly.
@@ -440,12 +440,12 @@ function _prepare_scientific_realization(prepared, targets::Tuple, active)
     return (; realization, runtime_map=_prepare_runtime_gather(active))
 end
 
-function _validate_scientific_input(value, name)
+function _validate_parameter_input(value, name)
     entries = value isa Real ? (value,) : value
     entries isa Union{Tuple,NamedTuple,AbstractArray} &&
         all(v -> v isa Real && !(v isa Bool) && isfinite(v), entries) &&
         return nothing
-    return throw(ArgumentError("scientific input :$name must contain finite real values"))
+    return throw(ArgumentError("parameter input :$name must contain finite real values"))
 end
 
 # Keep one typed slot vector per output parameter. A tuple per runtime entry

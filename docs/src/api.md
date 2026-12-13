@@ -283,8 +283,8 @@ active = active_parameters(
     optimum_predator_prey_ratio=true,
     detritus_remineralization=true,
 )
-p = realize_parameters(active, active.values)
-runtime = parameterized(bgc, p; active_parameters=active.runtime_parameters)
+runtime_values = realize_parameters(active, active.values)
+runtime = parameterized(bgc, runtime_values; active_parameters=active)
 ```
 
 The selection works on directly authored models, named families and models
@@ -307,28 +307,30 @@ binds a different name to its predator-ratio input.
 
 ### Numerical evaluation and gradients
 
-Direct selections of realised runtime parameters return an `ActiveParameterSet`.
-Pass this set and its numerical values directly to `parameterized` or `ode_problem`:
+All selections return an `ActiveParameterSet`. For direct runtime selections,
+`active.parameter_map` is `identity` and the selected values are already in runtime
+order. Pass them directly to `parameterized` or `ode_problem`:
 
 ```julia
 active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
 runtime = parameterized(bgc, copy(active.values); active_parameters=active)
 ```
 
-When selected inputs govern an allometric law or a live derived default,
-`active_parameters` returns an `ActiveScientificParameterSet`. Its `labels` and
-`values` describe the independent inputs in selection order. The numerical vector
-returned by `realize_parameters(active, input_values)` follows `active.runtime_parameters`
-and is checked against the declared runtime domains and coupled constraints.
+The set's `labels` and `values` describe the independent inputs in selection
+order. When these inputs govern an allometric law or a live derived default,
+`realize_parameters(active, input_values)` evaluates the parameter map and checks
+runtime domains and coupled constraints. The resulting vector follows
+`active.runtime_parameters.labels`. Pass this runtime vector, rather than the
+independent inputs, to `parameterized` or `ode_problem` with the same active set.
 Select a derived output directly or select its independent inputs.
 
-The map `active.parameter_map` supports Enzyme differentiation with runtime activity
-enabled. It accepts a one-based vector with the same floating-point element type as
-`active.values`. For reverse mode, first compute the runtime objective gradient,
-then differentiate the weighted sum of the realised parameters with the gradient
-held fixed. Custom numerical derivers treat dependency values and retained context
+For a non-identity parameter map, `active.parameter_map` supports Enzyme
+differentiation with runtime activity enabled. It accepts a one-based vector
+with the same floating-point element type as `active.values`. For reverse mode,
+first compute the runtime objective gradient, then differentiate the weighted sum
+of the realised parameters with the gradient held fixed. Custom numerical derivers treat dependency values and retained context
 as read-only. Prepare the selection on the original CPU model; the numerical
-runtime representation is separate from the host scientific metadata.
+runtime representation is separate from the host parameter input metadata.
 
 See the [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
 [forward-mode column](@ref forward_mode_ad_column_example) and
@@ -337,7 +339,6 @@ See the [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
 ```@docs
 Agate.Runtime.active_parameters
 Agate.Runtime.ActiveParameterSet
-Agate.Construction.ActiveScientificParameterSet
 Agate.Runtime.realize_parameters
 Agate.Runtime.parameterized
 ```

@@ -260,9 +260,7 @@ function _construct_process_definition(
             model_settings,
             process_rates,
             diagnostic_provider,
-            scientific_inputs=_scientific_parameter_metadata(
-                prepared, parameter_overrides, arch
-            ),
+            parameter_inputs=_parameter_input_metadata(prepared, parameter_overrides, arch),
         ),
     )
     sinking_velocities = if isnothing(sinking_tracers)

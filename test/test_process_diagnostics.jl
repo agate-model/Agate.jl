@@ -184,13 +184,13 @@ end
         replayed, prepared
     )
     @test_throws "this model construction" prepared(replayed, state; auxiliary)
-    scientific = active_parameters(replayed; specificity=(:Z_1,))
-    input_values = scientific.values .+ 0.1
-    p = Agate.Runtime.realize_parameters(scientific, input_values)
+    derived = active_parameters(replayed; specificity=(:Z_1,))
+    input_values = derived.values .+ 0.1
+    p = Agate.Runtime.realize_parameters(derived, input_values)
     updated = Agate.Construction.construct(
         family; plankton_pfts, parameter_overrides=(specificity=(Z_1=only(input_values),),)
     )
-    current = parameterized(replayed, p; active_parameters=scientific.runtime_parameters)
+    current = parameterized(replayed, p; active_parameters=derived)
     @test diagnostic_at(current, state, GrazingGain; auxiliary).GrazingGain_Z_1 ≈
         diagnostic_at(updated, state, GrazingGain; auxiliary).GrazingGain_Z_1
 end
@@ -256,11 +256,11 @@ end
     definition = ModelDefinition(family)
     selectors = (Photosynthesis, Respiration, NPP)
     direct = construct(definition; plankton_pfts, diagnostic_provider=family)
-    scientific = active_parameters(direct; specificity=(:Z_1,))
-    p = Agate.Runtime.realize_parameters(scientific, scientific.values)
+    derived = active_parameters(direct; specificity=(:Z_1,))
+    p = Agate.Runtime.realize_parameters(derived, derived.values)
     expected = only(diagnostic_at(runtime_npz_model(), state, NPP; tracer=:P_1, auxiliary))
     expected_rates = (expected / state.P_1, 1e-6, expected / state.P_1 - 1e-6)
-    current = parameterized(direct, p; active_parameters=scientific.runtime_parameters)
+    current = parameterized(direct, p; active_parameters=derived)
     for model in (bgc, direct, current, construct(family, recipe))
         rates = diagnostic_at(model, state, selectors; tracer=:P_1, auxiliary)
         @test all(isapprox.(values(rates), state.P_1 .* expected_rates))

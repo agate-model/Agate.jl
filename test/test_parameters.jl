@@ -153,12 +153,12 @@ end
         ((Float32, (;)), (Float64, (base=4.0,)), (Float32, (base=4.0, top=99.0)))
         bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
         baseline = bgc.parameters
-        scientific = active_parameters(bgc; shift=true, base=true)
-        active = scientific.runtime_parameters
+        derived = active_parameters(bgc; shift=true, base=true)
+        runtime = derived.runtime_parameters
         targets = hasproperty(overrides, :top) ? (:other,) : (:other, :top)
-        @test scientific.labels == ("shift", "base")
-        @test active.labels == string.(targets)
-        baseline_inputs = copy(scientific.values)
+        @test derived.labels == ("shift", "base")
+        @test runtime.labels == string.(targets)
+        baseline_inputs = copy(derived.values)
         @test baseline_inputs == T[1, get(overrides, :base, 2.0)]
         input_values = T[2, 6]
         expected = Agate.Construction.construct(
@@ -168,19 +168,18 @@ end
                 overrides, (base=input_values[2], shift=input_values[1])
             ),
         )
-        p = realize_parameters(scientific, input_values)
+        p = realize_parameters(derived, input_values)
         @test p == T[getproperty(expected.parameters, name) for name in targets]
-        @test scientific.parameter_map(input_values) == p
-        @test realize_parameters(scientific, baseline_inputs) == active.values
+        @test derived.parameter_map(input_values) == p
+        @test realize_parameters(derived, baseline_inputs) == runtime.values
         @test bgc.parameters == baseline
         @test eltype(p) === T
         if T === Float64
             # Input order: (shift, base); output order = (other, top).
-            @test parameter_map_gradient(
-                input_values, scientific.parameter_map, [3.0, 2.0]
-            ) ≈ [3.0, 5.0]
+            @test parameter_map_gradient(input_values, derived.parameter_map, [3.0, 2.0]) ≈
+                [3.0, 5.0]
             for invalid in (input_values[1:1], [input_values; 0.0])
-                @test_throws DimensionMismatch scientific.parameter_map(invalid)
+                @test_throws DimensionMismatch derived.parameter_map(invalid)
             end
         end
     end
@@ -253,18 +252,18 @@ end
             (assimilation_efficiency=true,)
         end
         bgc = construct(definition; scalar_type=T, parameter_overrides=overrides)
-        scientific = active_parameters(bgc; selection...)
-        active = scientific.runtime_parameters
+        derived = active_parameters(bgc; selection...)
+        runtime = derived.runtime_parameters
         baseline = deepcopy(bgc.parameters)
-        baseline_inputs = copy(scientific.values)
+        baseline_inputs = copy(derived.values)
         @test baseline_inputs == (isempty(fixed) ? T[0.4, 0.8] : T[0.8])
-        @test scientific.labels == map(name -> "$name.Z_1", keys(selection))
+        @test derived.labels == map(name -> "$name.Z_1", keys(selection))
         targets = if isempty(fixed)
             (:assimilation_matrix, :palatability_matrix)
         else
             (:assimilation_matrix,)
         end
-        @test active.labels == map(name -> "$(name)[Z_1, P_1]", targets)
+        @test runtime.labels == map(name -> "$(name)[Z_1, P_1]", targets)
         updates = if isempty(fixed)
             (preference_width=(Z_1=0.6,), assimilation_efficiency=(Z_1=0.5,))
         else
@@ -274,15 +273,15 @@ end
             definition; scalar_type=T, parameter_overrides=merge(overrides, updates)
         )
         input_values = isempty(fixed) ? T[0.6, 0.5] : T[0.5]
-        p = realize_parameters(scientific, input_values)
+        p = realize_parameters(derived, input_values)
         @test p == T[only(getproperty(expected.parameters, name)) for name in targets]
         @test eltype(p) === T
-        @test scientific.parameter_map(input_values) == p
-        @test Agate.Runtime.parameterized(bgc, p; active_parameters=active).parameters.palatability_matrix[
+        @test derived.parameter_map(input_values) == p
+        @test Agate.Runtime.parameterized(bgc, p; active_parameters=derived).parameters.palatability_matrix[
             1, 1
         ] == expected.parameters.palatability_matrix[1, 1]
         p .= 0
-        @test realize_parameters(scientific, baseline_inputs) == active.values
+        @test realize_parameters(derived, baseline_inputs) == runtime.values
         @test bgc.parameters == baseline
 
         if T === Float64 && isempty(fixed)
@@ -292,7 +291,7 @@ end
                 [input_values[1], 1.1],
                 [input_values[1], NaN],
             )
-                @test_throws ArgumentError realize_parameters(scientific, invalid)
+                @test_throws ArgumentError realize_parameters(derived, invalid)
             end
             for selection in (
                 (preference_width=false,),
@@ -305,15 +304,15 @@ end
             end
             # Plan order: assimilation, palatability.
             gradient = parameter_map_gradient(
-                baseline_inputs, scientific.parameter_map, [3.0, 2.0]
+                baseline_inputs, derived.parameter_map, [3.0, 2.0]
             )
             @test gradient ≈ [-2log(5) * 5^(-baseline_inputs[1]), 3.0]
 
             # Check the same runtime map against an independently rebuilt RHS.
             u0 = [1.0, 0.1, 0.05]
-            p = realize_parameters(scientific, input_values)
+            p = realize_parameters(derived, input_values)
             prob = Agate.Runtime.ode_problem(
-                bgc, u0, (0.0, 1.0); p, active_parameters=active, auxiliary=(PAR=100.0,)
+                bgc, u0, (0.0, 1.0); p, active_parameters=derived, auxiliary=(PAR=100.0,)
             )
             reference = Agate.Runtime.ode_problem(
                 expected, u0, (0.0, 1.0); auxiliary=(PAR=100.0,)
@@ -345,7 +344,7 @@ end
 
 # Exercise mixed scalar/matrix outputs and enough runtime entries to expose
 # boxing from a long tuple map; two selected traits share the matrix output.
-@testset "Enzyme trait map with mixed parameter storage" begin
+@testset "Enzyme parameter map with mixed parameter storage" begin
     npz, scalar = direct_npz_definition(), derived_default_definition()
     parameters = merge(
         npz.parameters,
@@ -401,26 +400,26 @@ end
         plankton_pfts=pfts,
         parameter_overrides=(optimum_predator_prey_ratio=(Z_1=8.0,),),
     )
-    scientific = active_parameters(
+    derived = active_parameters(
         bgc; base=true, specificity=true, optimum_predator_prey_ratio=(:Z_1,)
     )
-    @test scientific.labels ==
+    @test derived.labels ==
         ("base", ("specificity.Z_$i" for i in 1:6)..., "optimum_predator_prey_ratio.Z_1")
-    input_values = copy(scientific.values)
-    parameter_map = scientific.parameter_map
+    input_values = copy(derived.values)
+    parameter_map = derived.parameter_map
     @test parameter_map(input_values) ==
-        realize_parameters(scientific, input_values) ==
-        scientific.runtime_parameters.values
-    @test length(scientific.runtime_parameters) == 38 # two scalars and a 6×6 matrix
+        realize_parameters(derived, input_values) ==
+        derived.runtime_parameters.values
+    @test length(derived.runtime_parameters) == 38 # two scalars and a 6×6 matrix
     palatability = bgc.parameters.palatability_matrix
     @test size(palatability) == (6, 6)
     @test palatability[1, 1] ≈ 0.324
     @test palatability[1, 6] ≈ 0.444
     @test palatability[6, 1] ≈ 0.33
     changed = copy(input_values)
-    changed[findfirst(==("specificity.Z_1"), scientific.labels)] = 0.5
-    @test scientific.parameter_map(changed) != parameter_map(input_values)
-    weights = collect(range(1.0, 2.0; length=length(scientific.runtime_parameters)))
+    changed[findfirst(==("specificity.Z_1"), derived.labels)] = 0.5
+    @test derived.parameter_map(changed) != parameter_map(input_values)
+    weights = collect(range(1.0, 2.0; length=length(derived.runtime_parameters)))
     gradient = parameter_map_gradient(input_values, parameter_map, weights)
     fd = input_finite_difference(
         t -> weighted_parameters(t, parameter_map, weights), input_values
@@ -429,7 +428,7 @@ end
     @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
 end
 
-@testset "Mixed scientific inputs and allometric coefficients" begin
+@testset "Mixed active inputs and allometric coefficients" begin
     base = runtime_npz_definition()
     law = AllometricParam(PowerLaw(); prefactor=0.5, exponent=-0.15)
     parameters = merge(
@@ -448,8 +447,8 @@ end
     )
     for (T, fixed) in ((Float64, (;)), (Float32, (; maximum_growth_rate=(; P_1=0.1))))
         base_bgc = construct(model; scalar_type=T, parameter_overrides=fixed)
-        scientific = active_parameters(base_bgc; selection...)
-        @test scientific.labels == (
+        derived = active_parameters(base_bgc; selection...)
+        @test derived.labels == (
             "maximum_growth_rate.prefactor",
             "maximum_growth_rate.exponent",
             "optimum_predator_prey_ratio.Z_1",
@@ -494,12 +493,12 @@ end
         end
         input_values = T[0.7, -0.2, 8.0, 9.0, 0.1, 0.2, 0.02, 0.1]
         expected = reference(input_values)
-        parameter_map = scientific.parameter_map
-        p = realize_parameters(scientific, input_values)
-        @test scientific.runtime_parameters.labels == expected.labels
+        parameter_map = derived.parameter_map
+        p = realize_parameters(derived, input_values)
+        @test derived.runtime_parameters.labels == expected.labels
         @test p ≈ expected.values
         @test parameter_map(input_values) == p
-        @test parameter_map(scientific.values) ≈ scientific.runtime_parameters.values
+        @test parameter_map(derived.values) ≈ derived.runtime_parameters.values
         @test eltype(p) === T
         if T === Float64
             weights = collect(range(1.0, 2.0; length=length(expected)))
@@ -520,9 +519,7 @@ end
             )
             @test isapprox(tangent, sum(fd); rtol=1e-6, atol=1e-8)
         else
-            bgc = Agate.Runtime.parameterized(
-                base_bgc, p; active_parameters=scientific.runtime_parameters
-            )
+            bgc = Agate.Runtime.parameterized(base_bgc, p; active_parameters=derived)
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end
     end

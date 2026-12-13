@@ -116,12 +116,8 @@ end
     return evaluate_tendency(bgc_p, val_name, args...)
 end
 
-"""Selected active parameters for a BGC.
-
-Returned by [`active_parameters`](@ref). `labels` names the flat-vector entries,
-and `values` stores the corresponding values from the BGC used to create the set.
-"""
-struct ActiveParameterSet{Map,Values,Domains,StaticMap}
+# Runtime vector layout and validation metadata, prepared on the host.
+struct RuntimeParameterSet{Map,Values,Domains,StaticMap}
     map::Map
     labels::Tuple{Vararg{String}}
     values::Values
@@ -134,22 +130,74 @@ function static_active_selection(slots::Tuple)
     return Val(Tuple((slot.indices, slot.active_index) for slot in slots))
 end
 
-function ActiveParameterSet(map, labels, values, domains)
-    # Retain the ordinary map for validation and numerical trait gathering.
+function RuntimeParameterSet(map, labels, values, domains)
+    # Retain the ordinary map for validation and runtime vector gathering.
     # The static map has no runtime index payload and is prepared outside AD.
     static_map = Base.map(static_active_selection, map)
-    return ActiveParameterSet(map, labels, values, domains, static_map)
+    return RuntimeParameterSet(map, labels, values, domains, static_map)
+end
+
+Base.length(runtime::RuntimeParameterSet) = length(runtime.values)
+Base.isempty(runtime::RuntimeParameterSet) = isempty(runtime.values)
+
+"""Selected independent parameters and their mapping to runtime values.
+
+Returned by [`active_parameters`](@ref). `labels` and `values` describe the
+selected inputs. `parameter_map` maps their values to the flat runtime vector
+in `runtime_parameters.labels` order. For direct runtime selections the map
+is `identity`. Use [`realize_parameters`](@ref) to obtain runtime values for
+[`parameterized`](@ref) or [`ode_problem`](@ref).
+"""
+struct ActiveParameterSet{RuntimeSet,Values,Labels,Map,Validation}
+    runtime_parameters::RuntimeSet
+    values::Values
+    labels::Labels
+    parameter_map::Map
+    validation::Validation
+end
+
+function ActiveParameterSet(runtime::RuntimeParameterSet)
+    return ActiveParameterSet(runtime, runtime.values, runtime.labels, identity, nothing)
 end
 
 Base.length(active::ActiveParameterSet) = length(active.values)
 Base.isempty(active::ActiveParameterSet) = isempty(active.values)
 
+_runtime_selection(active::ActiveParameterSet) = active.runtime_parameters
+_runtime_selection(active) = active
+
+"""
+    realize_parameters(active, input_values) -> runtime_values
+
+Map selected input values into `active.runtime_parameters.labels` order.
+The input must be a one-based vector with `length(active)` entries.
+For direct runtime selections the input vector is returned unchanged; runtime
+parameter domains and coupled constraints are checked by `parameterized` and
+`ode_problem`. For non-identity parameter maps, the input must have
+the same floating-point element type as `active.values` and finite entries.
+Realization checks the resulting runtime domains and coupled constraints.
+The baseline model is unchanged.
+"""
+function realize_parameters(active::ActiveParameterSet, input_values::AbstractVector)
+    return _realize_parameters(active.parameter_map, active, input_values)
+end
+
+function _realize_parameters(::typeof(identity), active, input_values)
+    Base.require_one_based_indexing(input_values)
+    length(input_values) == length(active) || throw(
+        ArgumentError(
+            "expected $(length(active)) input values; got $(length(input_values))"
+        ),
+    )
+    return input_values
+end
+
 """Select differentiable parameters of a constructed BGC.
 
 Select all applicable entries with `true`, individual vector entries with SizeClass
-symbols, and individual matrix entries with row-column pairs. Direct numerical
-selections return an [`ActiveParameterSet`](@ref), ready for `parameterized` or
-`ode_problem`.
+symbols, and individual matrix entries with row-column pairs. All selections
+return an [`ActiveParameterSet`](@ref). Direct runtime selections can be passed
+to `parameterized` or `ode_problem` with their values unchanged.
 
 ```julia
 active = active_parameters(
@@ -163,10 +211,9 @@ runtime_values = copy(active.values)
 parameterized(bgc, runtime_values; active_parameters = active)
 ```
 
-To select independent scientific inputs, include construction traits or named
-allometric coefficients. Selecting inputs of live derived defaults also prepares
-the corresponding derivations. These selections return an
-`Agate.Construction.ActiveScientificParameterSet` with a numerical parameter map:
+To select allometric coefficients or construction parameters, include named
+coefficient selections or construction parameter names. Selecting inputs of
+live derived defaults prepares the corresponding parameter map:
 
 ```julia
 active = active_parameters(
@@ -176,14 +223,14 @@ active = active_parameters(
     detritus_remineralization=true,
 )
 runtime_values = realize_parameters(active, active.values)
-parameterized(bgc, runtime_values; active_parameters=active.runtime_parameters)
+parameterized(bgc, runtime_values; active_parameters=active)
 ```
 
 Coefficient selection respects explicit SizeClass overrides. Construction traits
 follow their declared axes and live derived outputs. Input selection and the
-numerical map are prepared on the original CPU model; transport settings remain
-fixed. Treat the configured model as the baseline and copy the selected values before
-perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
+parameter map for derived inputs are prepared on the original CPU model;
+transport settings remain fixed. Treat the configured model as the baseline and
+copy the selected values before perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
 """
 active_parameters(bgc; kwargs...) = _runtime_active_parameters(bgc, (; kwargs...))
 
@@ -193,10 +240,11 @@ function _runtime_active_parameters(bgc, selections)
         validate_runtime_active_parameter(name, metadata)
         return _parameter_indices(name, metadata, selector)
     end
-    return _active_parameter_set(bgc, NamedTuple{keys(selections)}(indices))
+    runtime = _runtime_parameter_set(bgc, NamedTuple{keys(selections)}(indices))
+    return ActiveParameterSet(runtime)
 end
 
-function _active_parameter_set(bgc, indices)
+function _runtime_parameter_set(bgc, indices)
     labels = String[]
     selected_values = Any[]
     names = keys(indices)
@@ -216,7 +264,7 @@ function _active_parameter_set(bgc, indices)
     active_values =
         isempty(selected_values) ? Float64[] : collect(promote(selected_values...))
     domains = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name).domains, names))
-    return ActiveParameterSet(active_map, Tuple(labels), active_values, domains)
+    return RuntimeParameterSet(active_map, Tuple(labels), active_values, domains)
 end
 
 """
@@ -227,19 +275,20 @@ runtime parameters are read from the flat, one-based vector `p`.
 
 This keeps the BGC structure fixed while allowing AD backends and external
 solvers to differentiate with respect to `p`. When `active_parameters` is
-provided, it should be the [`ActiveParameterSet`](@ref) returned by
-[`active_parameters`](@ref) for direct selections, or `active.runtime_parameters`
-for scientific selections with a realized numerical vector.
+provided, pass the [`ActiveParameterSet`](@ref) returned by [`active_parameters`](@ref)
+and supply the realized runtime vector in `p`. Use [`realize_parameters`](@ref)
+when the selected inputs require realization.
 """
 function parameterized(bgc, p; active_parameters=nothing)
-    validate_active_parameters(bgc, p, active_parameters)
+    runtime_parameters = _runtime_selection(active_parameters)
+    validate_active_parameters(bgc, p, runtime_parameters)
     bgc = _runtime_bgc(bgc)
-    active_map = active_parameters === nothing ? (;) : active_parameters.static_map
+    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
     return ParameterizedBGC(bgc, parameters)
 end
 
-# Construction specializes this hook to discard setup-only scientific provenance.
+# Construction specializes this hook to discard setup-only parameter provenance.
 _runtime_bgc(bgc) = bgc
 
 function validate_active_parameters(bgc, p, active_parameters)
@@ -342,7 +391,7 @@ function _push_active_value!(labels, values, label, value)
     return length(values)
 end
 
-# Both scientific inputs and runtime outputs use the same labelled flat storage.
+# Both independent inputs and runtime outputs use the same labelled flat storage.
 function _active_parameter_entry!(labels, values, name, value, metadata, indices)
     if metadata.rank == 0
         value isa Number || throw(ArgumentError("parameter :$name must be scalar"))

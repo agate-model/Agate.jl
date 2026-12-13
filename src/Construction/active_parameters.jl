@@ -1,16 +1,16 @@
 using ..Library.Allometry: cast_paramdef
-import ..Runtime: active_parameters, realize_parameters, validate_active_parameters
-using ..Runtime: _runtime_active_parameters
+import ..Runtime: active_parameters, _realize_parameters
+using ..Runtime: ActiveParameterSet, _runtime_active_parameters
 using ..Runtime:
     _parameter_metadata,
     _parameter_indices,
     _push_active_value!,
     _active_parameter_entry!,
-    _active_parameter_set
+    _runtime_parameter_set
 
 # The numerical map retains only the fixed numeric baseline, derivations and
 # index maps. Structural validation and compilation happen on the host.
-struct ScientificParameterMap{T,Realization,InputMap,RuntimeMap}
+struct ParameterMap{T,Realization,InputMap,RuntimeMap}
     realization::Realization
     input_map::InputMap
     runtime_map::RuntimeMap
@@ -63,9 +63,7 @@ end
     )
 end
 
-@inline function _realize_parameter_values(
-    parameter_map::ScientificParameterMap, input_values
-)
+@inline function _realize_parameter_values(parameter_map::ParameterMap, input_values)
     updates = _update_parameter_values(
         input_values, parameter_map.realization.baseline, parameter_map.input_map
     )
@@ -73,43 +71,16 @@ end
     return _evaluate_derived_defaults(inputs, parameter_map.realization.derivations)
 end
 
-@inline function (parameter_map::ScientificParameterMap{T})(
-    input_values::AbstractVector{T}
-) where {T}
+@inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector{T}) where {T}
     length(input_values) == parameter_map.ninputs || throw(
         DimensionMismatch(
-            "expected $(parameter_map.ninputs) scientific input values; got $(length(input_values))",
+            "expected $(parameter_map.ninputs) parameter input values; got $(length(input_values))",
         ),
     )
     Base.require_one_based_indexing(input_values)
     resolved = _realize_parameter_values(parameter_map, input_values)
     return _gather_runtime_vector(
         T, resolved, parameter_map.runtime_map, parameter_map.nruntime_parameters
-    )
-end
-
-"""Selected scientific inputs and their numerical runtime map.
-
-`labels` and `values` describe the independent input vector. `runtime_parameters`
-selects the corresponding flat numerical vector consumed by `parameterized` and
-`ode_problem`; `parameter_map` maps the inputs to that vector.
-"""
-struct ActiveScientificParameterSet{Active,Values,Labels,Map,Validation}
-    runtime_parameters::Active
-    values::Values
-    labels::Labels
-    parameter_map::Map
-    validation::Validation
-end
-
-Base.length(active::ActiveScientificParameterSet) = length(active.values)
-Base.isempty(active::ActiveScientificParameterSet) = isempty(active.values)
-
-function validate_active_parameters(bgc, p, active::ActiveScientificParameterSet)
-    return throw(
-        ArgumentError(
-            "realize scientific inputs with realize_parameters and pass active.runtime_parameters",
-        ),
     )
 end
 
@@ -137,7 +108,7 @@ function _allometric_coefficient_map!(
             throw(ArgumentError("select a coefficient of :$name with $coefficient=true"))
         value = getproperty(law.coeffs, coefficient)
         value isa Real || throw(ArgumentError("coefficient :$coefficient must be scalar"))
-        _validate_scientific_input(value, name)
+        _validate_parameter_input(value, name)
         return _push_active_value!(labels, input_values, "$name.$coefficient", value)
     end
     return AllometricCoefficientMap(
@@ -187,12 +158,9 @@ end
 
 function _prepare_input_map(bgc, prepared, selection, derived_outputs)
     T = prepared.scalar_type
-    T <: AbstractFloat || throw(
-        ArgumentError(
-            "scientific parameter realization requires floating-point parameters"
-        ),
-    )
-    isempty(selection) && throw(ArgumentError("select at least one scientific input"))
+    T <: AbstractFloat ||
+        throw(ArgumentError("parameter realization requires floating-point parameters"))
+    isempty(selection) && throw(ArgumentError("select at least one parameter input"))
     input_values = T[]
     labels = String[]
     names = keys(selection)
@@ -200,11 +168,11 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
         parameter = planned_parameter(prepared.plan, name)
         name in derived_outputs && throw(
             ArgumentError(
-                "parameter :$name depends on a selected scientific input; select one representation",
+                "parameter :$name depends on a selected parameter input; select one representation",
             ),
         )
         baseline = getproperty(prepared.values, name)
-        _validate_scientific_input(baseline, name)
+        _validate_parameter_input(baseline, name)
         applicable = if parameter.runtime_bound
             nothing
         else
@@ -229,7 +197,7 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
     return input_map, indices, input_values, Tuple(labels)
 end
 
-function _scientific_runtime_indices(bgc, prepared, indices, derived_outputs)
+function _mapped_runtime_indices(bgc, prepared, indices, derived_outputs)
     targets = Tuple(
         name for (name, parameter) in pairs(prepared.plan.parameters) if
         parameter.runtime_bound && (hasproperty(indices, name) || name in derived_outputs)
@@ -251,7 +219,7 @@ function _scientific_runtime_indices(bgc, prepared, indices, derived_outputs)
     )
 end
 
-function _active_scientific_parameters(bgc, prepared, selection)
+function _mapped_active_parameters(bgc, prepared, selection)
     derived_outputs = Tuple(
         name for name in keys(prepared.derivations) if any(
             dep -> hasproperty(selection, dep),
@@ -261,13 +229,13 @@ function _active_scientific_parameters(bgc, prepared, selection)
     input_map, indices, input_values, labels = _prepare_input_map(
         bgc, prepared, selection, derived_outputs
     )
-    runtime_indices = _scientific_runtime_indices(bgc, prepared, indices, derived_outputs)
-    runtime_parameters = _active_parameter_set(bgc, runtime_indices)
-    prepared_map = _prepare_scientific_realization(
+    runtime_indices = _mapped_runtime_indices(bgc, prepared, indices, derived_outputs)
+    runtime_parameters = _runtime_parameter_set(bgc, runtime_indices)
+    prepared_map = _prepare_parameter_realization(
         prepared, derived_outputs, runtime_parameters
     )
     T = prepared.scalar_type
-    parameter_map = ScientificParameterMap{
+    parameter_map = ParameterMap{
         T,
         typeof(prepared_map.realization),
         typeof(input_map),
@@ -282,68 +250,54 @@ function _active_scientific_parameters(bgc, prepared, selection)
     validation = (;
         prepared.plan, prepared.scalar_type, prepared.bindings, prepared.constraints
     )
-    return ActiveScientificParameterSet(
+    return ActiveParameterSet(
         runtime_parameters, input_values, labels, parameter_map, validation
     )
 end
 
-# Direct numerical selection keeps the existing lightweight runtime set. Only
-# coefficient or construction selections need the scientific realization map.
+# Direct runtime selections use the identity map. Only coefficients and
+# inputs to live derivations require a prepared parameter map.
 function active_parameters(bgc::AgateBGC; kwargs...)
     selection = (; kwargs...)
-    scientific_metadata =
-        isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :scientific_inputs, nothing)
-    requires_scientific_map = any(keys(selection)) do name
+    parameter_metadata =
+        isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :parameter_inputs, nothing)
+    requires_parameter_map = any(keys(selection)) do name
         metadata = _parameter_metadata(bgc, name)
         derived =
-            !isnothing(scientific_metadata) && any(
-                target -> hasproperty(scientific_metadata.derivations, target),
+            !isnothing(parameter_metadata) && any(
+                target -> hasproperty(parameter_metadata.derivations, target),
                 metadata.derived_runtime_parameters,
             )
         return !metadata.runtime_bound ||
                getproperty(selection, name) isa NamedTuple ||
                derived
     end
-    requires_scientific_map || return _runtime_active_parameters(bgc, selection)
-    !isnothing(scientific_metadata) ||
-        throw(ArgumentError("select scientific inputs on the original constructed model"))
-    scientific_metadata.cpu ||
-        throw(ArgumentError("scientific input selection requires a CPU model"))
-    resolved = NamedTuple{keys(scientific_metadata.plan.parameters)}(
-        merge(scientific_metadata.construction_values, bgc.parameters)
+    requires_parameter_map || return _runtime_active_parameters(bgc, selection)
+    !isnothing(parameter_metadata) ||
+        throw(ArgumentError("select parameter inputs on the original constructed model"))
+    parameter_metadata.cpu ||
+        throw(ArgumentError("parameter input selection requires a CPU model"))
+    resolved = NamedTuple{keys(parameter_metadata.plan.parameters)}(
+        merge(parameter_metadata.construction_values, bgc.parameters)
     )
     prepared = merge(
-        scientific_metadata,
+        parameter_metadata,
         (; values=resolved, constraints=bgc.metadata.parameter_constraints),
     )
-    return _active_scientific_parameters(bgc, prepared, selection)
+    return _mapped_active_parameters(bgc, prepared, selection)
 end
 
-"""
-    realize_parameters(active, input_values) -> runtime_values
-
-Realize the dependent runtime vector in `active.runtime_parameters` order.
-`input_values` must be a one-based vector of finite values with the same floating-point element
-type and length as `active.values`. Pass `runtime_values` and `active.runtime_parameters` to
-`parameterized` or `ode_problem` with the original constructed model. Each call checks
-declared runtime parameter domains and coupled constraints, and leaves the baseline
-unchanged. Model providers or optimization setups are responsible for biological
-bounds on the scientific inputs.
-"""
-function realize_parameters(
-    active::ActiveScientificParameterSet, input_values::AbstractVector
-)
+function _realize_parameters(parameter_map::ParameterMap, active, input_values)
     validation = active.validation
     T = validation.scalar_type
     length(input_values) == length(active.values) &&
     eltype(input_values) === T &&
     all(isfinite, input_values) || throw(
         ArgumentError(
-            "expected $(length(active.values)) finite scientific input values with eltype $T",
+            "expected $(length(active.values)) finite parameter input values with eltype $T",
         ),
     )
     Base.require_one_based_indexing(input_values)
-    parameter_map = active.parameter_map
     resolved = _realize_parameter_values(parameter_map, input_values)
     checked = _checked_parameter_values(
         validation.plan,

@@ -59,13 +59,9 @@ end
         ),
     )
     bgc = Agate.Construction.construct(definition; grid)
-    scientific = active_parameters(
-        bgc; maximum_growth_rate=(; prefactor=true, exponent=true)
-    )
-    p = realize_parameters(scientific, scientific.values)
-    runtime() = Agate.Runtime.parameterized(
-        bgc, copy(p); active_parameters=scientific.runtime_parameters
-    )
+    derived = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
+    p = realize_parameters(derived, derived.values)
+    runtime() = Agate.Runtime.parameterized(bgc, copy(p); active_parameters=derived)
     function make_model(biology, wrapped)
         biology = wrapped ? OceanBioME.Biogeochemistry(biology) : biology
         model = Oceananigans.HydrostaticFreeSurfaceModel(
@@ -104,7 +100,7 @@ end
     @test isapprox(wrapped_fd, finite_difference(false, 1e-7); rtol=1e-10)
     @test isapprox(gradient, wrapped_fd; rtol=1e-5)
 
-    # Propagate one scientific-input direction through the map and the host.
+    # Propagate one active-input direction through the map and the host.
     function realize_parameters!(p, input_values, parameter_map)
         copyto!(p, parameter_map(input_values))
         return nothing
@@ -116,8 +112,8 @@ end
         realize_parameters!,
         Enzyme.Const,
         Enzyme.Duplicated(p, dp),
-        Enzyme.Duplicated(copy(scientific.values), [0.0, 1.0]),
-        Enzyme.Const(scientific.parameter_map),
+        Enzyme.Duplicated(copy(derived.values), [0.0, 1.0]),
+        Enzyme.Const(derived.parameter_map),
     )
     model = make_model(runtime(), true)
     tangent = only(
@@ -132,19 +128,19 @@ end
         ),
     )
 
-    # Pull back the same simulation gradient to the scientific inputs.
+    # Pull back the same simulation gradient to the active inputs.
     weighted_parameters(input_values, parameter_map, weights) =
         sum(parameter_map(input_values) .* weights)
-    scientific_gradient = Enzyme.gradient(
+    input_gradient = Enzyme.gradient(
         mode,
         weighted_parameters,
-        copy(scientific.values),
-        Enzyme.Const(scientific.parameter_map),
+        copy(derived.values),
+        Enzyme.Const(derived.parameter_map),
         Enzyme.Const(result.derivs[1]),
     ).derivs[1]
     h = 1e-4
     exponent_fd = (objective(law(mu, h), true) - objective(law(mu, -h), true)) / (2h)
-    @test scientific_gradient[1] ≈ gradient
-    @test isapprox(scientific_gradient[2], exponent_fd; rtol=1e-5)
+    @test input_gradient[1] ≈ gradient
+    @test isapprox(input_gradient[2], exponent_fd; rtol=1e-5)
     @test isapprox(tangent, exponent_fd; rtol=1e-5)
 end

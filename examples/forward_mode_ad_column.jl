@@ -27,8 +27,8 @@ using .AgateExamplePlots: plot_tracer_depth_time
 # ## Select a predator trait
 #
 # The optimum predator-to-prey diameter ratio of `Z_1` controls its feeding
-# preferences. Agate's trait map realizes the associated palatability matrix
-# entries from this scientific input. The other predator's traits remain fixed.
+# preferences. Agate's parameter map realizes the associated palatability matrix
+# entries from this active input. The other predator's traits remain fixed.
 
 grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
 sinking_speed = 2 / day
@@ -86,7 +86,7 @@ nothing #hide
 
 # ## Propagate the trait perturbation
 #
-# Define the simulation as a function of the selected scientific inputs. The
+# Define the simulation as a function of the selected active inputs. The
 # parameter map converts the predator ratio to the realised runtime parameters,
 # and the simulation records both phytoplankton concentration fields. Enzyme
 # differentiates these operations together using the chain rule.
@@ -99,9 +99,7 @@ function simulate!(profiles, input_values, model, parameter_map, settings)
 end
 
 runtime_values = realize_parameters(active, active.values)
-runtime = Agate.Runtime.parameterized(
-    bgc, runtime_values; active_parameters=active.runtime_parameters
-)
+runtime = Agate.Runtime.parameterized(bgc, runtime_values; active_parameters=active)
 model = make_column(runtime, grid)
 profiles = zeros(nsteps + 1, grid.Nz, 2)
 sensitivity = zero(profiles)
@@ -119,7 +117,7 @@ Enzyme.autodiff(
     Enzyme.Duplicated(profiles, sensitivity), # Concentrations and their derivatives.
     Enzyme.Duplicated(active.values, [1.0]), # Differentiate with respect to the ratio.
     Enzyme.Duplicated(model, Enzyme.make_zero(model)), # Model with zero initial tangent.
-    Enzyme.Const(active.parameter_map), # Fixed mapping from scientific inputs to runtime parameters.
+    Enzyme.Const(active.parameter_map), # Fixed mapping from active inputs to runtime parameters.
     Enzyme.Const(settings), # Fixed simulation settings.
 )
 nothing #hide

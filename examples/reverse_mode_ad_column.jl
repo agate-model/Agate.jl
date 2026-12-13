@@ -19,7 +19,7 @@ using Oceananigans
 using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
-# ## Select the scientific inputs
+# ## Select the active inputs
 
 # Onyx's default growth, nutrient-affinity and predation rates follow a power
 # law in cell volume, `p(V) = a V^b`. We differentiate the prefactor `a` while
@@ -36,7 +36,7 @@ export_index = 11 # Cell immediately above 100 m.
 settings = (; Δt, nsteps, spinup_steps, sinking_speed, export_index)
 nothing #hide
 
-# Select four independent scientific inputs. The two allometric prefactors
+# Select four independent active inputs. The two allometric prefactors
 # each govern both corresponding size-class rates. The predator size preference
 # determines the derived grazing interactions, and remineralisation is a scalar rate.
 bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
@@ -147,9 +147,7 @@ function active_export!(runtime_values, model, settings)
 end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-runtime = Agate.Runtime.parameterized(
-    bgc, copy(runtime_values); active_parameters=active.runtime_parameters
-)
+runtime = Agate.Runtime.parameterized(bgc, copy(runtime_values); active_parameters=active)
 nothing #hide
 # Only the biological inputs are differentiated; the simulation settings
 # are fixed for each gradient evaluation and can be edited between runs.
@@ -166,8 +164,8 @@ parameter_gradient = result.derivs[1]
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
 (; cumulative_export=result.val)
 
-# The parameter map takes the scientific inputs `input_values` (θ) to the realised
-# `runtime_values` (p). Applying the chain rule gives the scientific gradient:
+# The parameter map takes the active inputs `input_values` (θ) to the realised
+# `runtime_values` (p). Applying the chain rule gives the input gradient:
 #
 # ```math
 # \nabla_θ J = \left(\frac{\partial p}{\partial θ}\right)^T \nabla_p J.
@@ -181,21 +179,21 @@ function weighted_parameters(input_values, parameter_map, weights)
     return sum(parameter_map(input_values) .* weights)
 end
 
-scientific_gradient = Enzyme.gradient(
+input_gradient = Enzyme.gradient(
     mode,
     weighted_parameters,
     copy(input_values),
     Enzyme.Const(active.parameter_map),
     Enzyme.Const(parameter_gradient),
 ).derivs[1]
-@assert all(isfinite, scientific_gradient)
+@assert all(isfinite, input_gradient)
 nothing #hide
 
 # ## Elasticity of cumulative export
 
 # Elasticity measures the fractional response of an output to a fractional
 # change in a parameter. For cumulative particulate export `J` and a positive
-# scientific parameter `θ`, the local elasticity is
+# active parameter `θ`, the local elasticity is
 #
 # ```math
 # E_θ = \frac{θ}{J}\frac{\partial J}{\partial θ}
@@ -210,16 +208,16 @@ nothing #hide
 # Normalised local sensitivities are also used for ocean particle export
 # ([Dinauer et al., 2022](https://doi.org/10.1029/2021GB007131)).
 #
-# The scientific gradient is already ordered by `active.labels`. Each elasticity
-# therefore describes the response to an independent scientific input.
+# The input gradient is already ordered by `active.labels`. Each elasticity
+# therefore describes the response to an independent active input.
 
-elasticities = input_values .* scientific_gradient ./ result.val
+elasticities = input_values .* input_gradient ./ result.val
 nothing #hide
 
-# ## Validate the scientific sensitivities
+# ## Validate the parameter sensitivities
 #
 # Compare with central finite differences from ordinary Onyx columns. Each
-# perturbation changes one scientific input and reconstructs the affected rates
+# perturbation changes one active input and reconstructs the affected rates
 # and grazing interactions, holding the default growth and predation exponents
 # (-0.15 and -0.16) fixed.
 

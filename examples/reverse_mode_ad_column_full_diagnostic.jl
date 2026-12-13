@@ -19,7 +19,7 @@ using Oceananigans
 using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
-# ## Select the scientific inputs
+# ## Select the active inputs
 
 # Onyx's default growth, nutrient-affinity and predation rates follow a power
 # law in cell volume, `p(V) = a V^b`. We differentiate the prefactor `a` while
@@ -49,8 +49,8 @@ const TRAIT_SELECTION = if FULL_TRAITS
 else
     (; optimum_predator_prey_ratio=(:Z_1,))
 end
-const BGC = Onyx.construct(; grid=GRID, sinking_tracers=(; D=SINKING_SPEED))
-const SCIENTIFIC_INPUTS = active_parameters(BGC; TRAIT_SELECTION...)
+bgc = Onyx.construct(; grid=GRID, sinking_tracers=(; D=SINKING_SPEED))
+active = active_parameters(bgc; TRAIT_SELECTION...)
 
 const PALATABILITY = Tuple((z, p) for z in (:Z_1, :Z_2) for p in (:P_1, :P_2))
 const LEAN_NUMERIC_SELECTION = (;
@@ -77,7 +77,7 @@ elseif AD_CASE === :alpha_only
 else
     LEAN_NUMERIC_SELECTION
 end
-const RUNTIME_PARAMETERS = Agate.Runtime.active_parameters(BGC; NUMERIC_SELECTION...)
+const RUNTIME_PARAMETERS = Agate.Runtime.active_parameters(bgc; NUMERIC_SELECTION...)
 const BASELINE_RUNTIME_VALUES = copy(RUNTIME_PARAMETERS.values)
 nothing #hide
 
@@ -140,7 +140,7 @@ function reference_trajectory(bgc)
     return (; days, P1, P2, fluxes, cumulative)
 end
 
-reference = reference_trajectory(BGC)
+reference = reference_trajectory(bgc)
 nothing #hide
 
 # ### Phytoplankton abundance through depth and time
@@ -205,7 +205,7 @@ end
 
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
 runtime = Agate.Runtime.parameterized(
-    BGC, copy(BASELINE_RUNTIME_VALUES); active_parameters=RUNTIME_PARAMETERS
+    bgc, copy(BASELINE_RUNTIME_VALUES); active_parameters=RUNTIME_PARAMETERS
 )
 result = Enzyme.gradient(
     mode, active_export!, copy(BASELINE_RUNTIME_VALUES), make_column(runtime)
@@ -214,7 +214,7 @@ parameter_gradient = result.derivs[1]
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
 println(
     "AD case $(AD_CASE): $(length(BASELINE_RUNTIME_VALUES)) numerical entries, " *
-    "$(length(SCIENTIFIC_INPUTS.values)) traits, annual export = $(result.val)",
+    "$(length(active.values)) traits, annual export = $(result.val)",
 )
 
 # Mixed selections are diagnostic probes; the full case retains the original
@@ -226,7 +226,7 @@ AD_CASE === :full || exit()
 
 # Elasticity measures the fractional response of an output to a fractional
 # change in a parameter. For annual particulate export `J` and a positive
-# scientific parameter `θ`, the local elasticity is
+# active parameter `θ`, the local elasticity is
 #
 # ```math
 # E_θ = \frac{θ}{J}\frac{\partial J}{\partial θ}
@@ -250,7 +250,7 @@ AD_CASE === :full || exit()
 # ```
 #
 # Predator size-preference traits are differentiated through their derived
-# grazing interactions, so the ranking shows independent scientific inputs
+# grazing interactions, so the ranking shows independent active inputs
 # rather than separate size-class rates or interaction-matrix entries.
 
 const LAW_CLASSES = (;
@@ -280,31 +280,29 @@ function weighted_parameters(input_values, parameter_map, weights)
     return total
 end
 
-function predator_trait_sensitivities()
+function predator_trait_sensitivities(active)
     indices = [
         only(findall(==(label), RUNTIME_PARAMETERS.labels)) for
-        label in SCIENTIFIC_INPUTS.runtime_parameters.labels
+        label in active.runtime_parameters.labels
     ]
-    scientific_gradient = zeros(length(SCIENTIFIC_INPUTS.values))
+    input_gradient = zeros(length(active.values))
     Enzyme.autodiff(
         Enzyme.set_runtime_activity(Enzyme.Reverse),
         Enzyme.Const(weighted_parameters),
         Enzyme.Active,
-        Enzyme.Duplicated(copy(SCIENTIFIC_INPUTS.values), scientific_gradient),
-        Enzyme.Const(SCIENTIFIC_INPUTS.parameter_map),
+        Enzyme.Duplicated(copy(active.values), input_gradient),
+        Enzyme.Const(active.parameter_map),
         Enzyme.Const(parameter_gradient[indices]),
     )
-    return SCIENTIFIC_INPUTS.values .* scientific_gradient ./ result.val
+    return active.values .* input_gradient ./ result.val
 end
 
 # Every value has the same interpretation: percent change in annual export
-# for a 1% increase in the indicated positive scientific parameter.
+# for a 1% increase in the indicated positive active parameter.
 allometric_sensitivities = [
     ("$name.a", law_elasticity(name, classes)) for (name, classes) in pairs(LAW_CLASSES)
 ]
-predator_sensitivities = collect(
-    zip(SCIENTIFIC_INPUTS.labels, predator_trait_sensitivities())
-)
+predator_sensitivities = collect(zip(active.labels, predator_trait_sensitivities(active)))
 other_parameters = (
     :alpha,
     :linear_mortality,

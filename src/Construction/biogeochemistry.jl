@@ -48,11 +48,11 @@ end
     )
 end
 
-# Parameterized CPU models retain ordinary diagnostic metadata, but the scientific
-# input plan is needed only to prepare the parameter map on the original BGC.
+# Parameterized CPU models retain ordinary diagnostic metadata. The parameter
+# input plan is needed only to prepare the map on the original BGC.
 @inline function _runtime_bgc(bgc::AgateBGC)
-    hasproperty(bgc.metadata, :scientific_inputs) || return bgc
-    names = filter(!=(:scientific_inputs), keys(bgc.metadata))
+    hasproperty(bgc.metadata, :parameter_inputs) || return bgc
+    names = filter(!=(:parameter_inputs), keys(bgc.metadata))
     return AgateBGC(
         bgc.parameters,
         bgc.equations,

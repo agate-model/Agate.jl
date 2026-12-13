@@ -22,7 +22,7 @@ using Oceananigans.Units: day
 # maximum growth rate from the ODE parameter vector. During ForwardDiff.jl
 # calls only this active entry becomes a dual number; the stored model parameters
 # remain ordinary floating-point values. For sensitivity to allometric coefficients
-# and construction traits, use the scientific input map in the
+# and construction traits, use the parameter map in the
 # [reverse-mode column example](@ref reverse_mode_ad_column_example).
 
 bgc = Onyx.construct()

@@ -56,12 +56,12 @@ end
     # The family and recipe routes share one construction path. Selecting two
     # traits of the same output collects its four entries just once.
     selection = (specificity=(:Z_2, :Z_1), optimum_predator_prey_ratio=(:Z_1,))
-    scientific = Agate.Runtime.active_parameters(replayed; selection...)
+    derived = Agate.Runtime.active_parameters(replayed; selection...)
     configured = Agate.Runtime.active_parameters(bgc; selection...)
-    @test scientific.labels ==
+    @test derived.labels ==
         ("specificity.Z_2", "specificity.Z_1", "optimum_predator_prey_ratio.Z_1")
-    @test scientific.runtime_parameters.labels == configured.runtime_parameters.labels
-    @test length(scientific.runtime_parameters) == 4
+    @test derived.runtime_parameters.labels == configured.runtime_parameters.labels
+    @test length(derived.runtime_parameters) == 4
     input_values = Float32[0.6, 0.4, 8.0]
     expected = construct(
         family;
@@ -71,7 +71,7 @@ end
             specificity=(Z_2=0.6, Z_1=0.4), optimum_predator_prey_ratio=(Z_1=8.0,)
         ),
     )
-    p = Agate.Runtime.realize_parameters(scientific, input_values)
+    p = Agate.Runtime.realize_parameters(derived, input_values)
     @test p == Agate.Runtime.realize_parameters(configured, input_values)
     @test p == Agate.Runtime.active_parameters(
         expected;

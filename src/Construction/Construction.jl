@@ -16,6 +16,6 @@ include("recipe_hash.jl")
 include("biogeochemistry.jl")
 include("parameter_realization.jl")
 include("construct.jl")
-include("scientific_parameters.jl")
+include("active_parameters.jl")
 
 end

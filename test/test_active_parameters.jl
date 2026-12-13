@@ -237,13 +237,21 @@ end
         @test !hasproperty(base_bgc.parameters, name)
     end
 
-    scientific = Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=true)
+    derived = Agate.Runtime.active_parameters(base_bgc; optimum_predator_prey_ratio=true)
     direct = Agate.Runtime.active_parameters(base_bgc; palatability_matrix=true)
-    p = Agate.Runtime.realize_parameters(scientific, scientific.values)
-    @test p == direct.values
+    p = Agate.Runtime.realize_parameters(derived, derived.values)
+    @test p == Agate.Runtime.realize_parameters(direct, direct.values) == direct.values
+    @test direct.parameter_map(direct.values) === direct.values
+    @test_throws ArgumentError Agate.Runtime.realize_parameters(direct, Float64[])
     @test_throws ArgumentError Agate.Runtime.parameterized(
-        base_bgc, p; active_parameters=scientific
+        base_bgc, derived.values; active_parameters=derived
     )
+    for active in (direct, derived)
+        @test active isa Agate.Runtime.ActiveParameterSet
+        runtime = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active)
+        @test runtime(Val(:P_1), runtime_npz_args()...) ≈
+            base_bgc(Val(:P_1), runtime_npz_args()...)
+    end
 
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         base_bgc; palatability_matrix=false

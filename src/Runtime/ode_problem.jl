@@ -14,8 +14,9 @@ tracer names. Their numeric values are promoted to a common element type.
 `fixed_tracers=(:N,)` to hold their concentrations at their initial values
 while other tracers evolve. Biological process rates and diagnostics are
 unchanged; the zeroed net tendencies imply compensating external fluxes.
-Active parameter vectors must use one-based indexing, including when remaking
-the problem.
+Pass the selection from `active_parameters` and the realized runtime vector `p`.
+Use `realize_parameters` when selected inputs require realization. Runtime
+parameter vectors must use one-based indexing, including when remaking the problem.
 
 Pass diagnostic selectors or a prepared [`biogeochemical_diagnostics`](@ref Agate.Diagnostics.biogeochemical_diagnostics)
 evaluator as `diagnostics`. Cumulative integrals of the selected rates are appended
@@ -38,8 +39,9 @@ function ode_problem(
     diagnostics=(),
     fixed_tracers=(),
 )
-    validate_active_parameters(bgc, p, active_parameters)
-    active_map = active_parameters === nothing ? (;) : active_parameters.static_map
+    runtime_parameters = _runtime_selection(active_parameters)
+    validate_active_parameters(bgc, p, runtime_parameters)
+    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)
