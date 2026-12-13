@@ -182,7 +182,21 @@ function build_parameter_plan(definition::CanonicalModelDefinition, layout::Mode
             )
         end,
     )
-    return ParameterPlan(parameters)
+    plan = ParameterPlan(parameters)
+    for output in values(parameters)
+        default = output.definition.default
+        default isa DerivedDefault || continue
+        for (name, axis) in pairs(default.deps)
+            isnothing(axis) && continue
+            dependency = planned_parameter(plan, name)
+            dependency.rank == 1 && axis <= output.rank || throw(
+                ArgumentError(
+                    "dependency :$name must be a vector mapped to a storage dimension of :$(output.name)",
+                ),
+            )
+        end
+    end
+    return plan
 end
 
 function planned_parameter(plan::ParameterPlan, name::Symbol)
@@ -233,7 +247,7 @@ function parameter_plan_metadata(definition::CanonicalModelDefinition, plan::Par
             derived_runtime_parameters = Tuple(
                 target for target in runtime_parameter_names if begin
                     default = getproperty(plan.parameters, target).definition.default
-                    default isa DerivedDefault && names[i] in default.deps
+                    default isa DerivedDefault && hasproperty(default.deps, names[i])
                 end
             )
             domains = Tuple(

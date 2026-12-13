@@ -15,23 +15,29 @@ using ..Library.Allometry: palatability_matrix_allometric_axes
     )
 end
 
-"""Derive consumer-by-prey palatability from size traits, with optional prey protection."""
-struct AllometricPalatability end
+"""Derive consumer-by-prey palatability from size traits, with optional prey protection.
+
+The keywords `ratio`, `specificity` and `protection` bind the scientific roles to the
+model's parameter names. Declare their dependencies in `DerivedDefault`, using output
+dimension `1` for consumer traits and `2` for prey protection.
+"""
+struct AllometricPalatability{Ratio,Specificity,Protection} end
+
+function AllometricPalatability(;
+    ratio::Symbol=:optimum_predator_prey_ratio,
+    specificity::Symbol=:specificity,
+    protection::Symbol=:protection,
+)
+    return AllometricPalatability{ratio,specificity,protection}()
+end
 
 """Broadcast one consumer-indexed value across every resource for that consumer.
 
-The single declared dependency must be a vector over realized plankton SizeClasses. The
-result is a consumer-by-resource matrix whose rows repeat the corresponding consumer value.
+The single declared dependency must be a vector over realized plankton SizeClasses.
+Declare it with output dimension `1` in `DerivedDefault` to select the consumers.
+The result is a consumer-by-resource matrix whose rows repeat the corresponding consumer value.
 """
 struct BroadcastConsumerAcrossResources end
-
-function derived_dependency_axis(::AllometricPalatability, dependency::Symbol)
-    dependency in (:optimum_predator_prey_ratio, :specificity) && return 1
-    dependency === :protection && return 2
-    return nothing
-end
-
-derived_dependency_axis(::BroadcastConsumerAcrossResources, ::Symbol) = 1
 
 function _plankton_entity_indices(
     layout::ModelLayout, labels::Tuple, parameter_name::Symbol, axis_name::Symbol
@@ -50,10 +56,16 @@ end
 
 # Prepare the fixed numeric context once; both construction and trait evaluation
 # invoke the same allometric matrix kernel.
-function _prepare_palatability(::Type{T}, diameters, consumers, prey) where {T<:Real}
+function _prepare_palatability(
+    ::Type{T},
+    diameters,
+    consumers,
+    prey,
+    ::AllometricPalatability{Ratio,Specificity,Protection},
+) where {T<:Real,Ratio,Specificity,Protection}
     return function (params)
-        protection = if hasproperty(params, :protection)
-            _require_scalar_vector(T, params.protection, :protection)
+        protection = if hasproperty(params, Protection)
+            _require_scalar_vector(T, getproperty(params, Protection), Protection)
         else
             zeros(T, length(diameters))
         end
@@ -61,9 +73,11 @@ function _prepare_palatability(::Type{T}, diameters, consumers, prey) where {T<:
             T,
             diameters;
             optimum_predator_prey_ratio=_require_scalar_vector(
-                T, params.optimum_predator_prey_ratio, :optimum_predator_prey_ratio
+                T, getproperty(params, Ratio), Ratio
             ),
-            specificity=_require_scalar_vector(T, params.specificity, :specificity),
+            specificity=_require_scalar_vector(
+                T, getproperty(params, Specificity), Specificity
+            ),
             protection,
             consumer_indices=consumers,
             prey_indices=prey,
@@ -71,12 +85,14 @@ function _prepare_palatability(::Type{T}, diameters, consumers, prey) where {T<:
     end
 end
 
-function prepare_default(::AllometricPalatability, ::Any, layout::ModelLayout, parameter)
+function prepare_default(
+    deriver::AllometricPalatability, ::Any, layout::ModelLayout, parameter
+)
     consumer_labels, prey_labels = parameter.storage_labels
     consumers = _plankton_entity_indices(layout, consumer_labels, parameter.name, :consumer)
     prey = _plankton_entity_indices(layout, prey_labels, parameter.name, :prey)
     return _prepare_palatability(
-        layout.scalar_type, layout.size_class_diameters, consumers, prey
+        layout.scalar_type, layout.size_class_diameters, consumers, prey, deriver
     )
 end
 

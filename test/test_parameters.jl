@@ -106,6 +106,16 @@ end
         @test resolved_top((base=4.0, top=99.0)) == 99.0
         @test_throws ArgumentError resolved_top((top=nothing,))
         @test !hasproperty(Agate.Construction.construct(definition).parameters, :base)
+        for axis in (0, -1, true)
+            @test_throws ArgumentError DerivedDefault(AddOneDefault(); deps=(; base=axis))
+        end
+        invalid_default = DerivedDefault(AddOneDefault(); deps=(; base=1))
+        invalid = Agate.ModelDefinition(;
+            components=definition.components,
+            processes=definition.processes,
+            parameters=merge(definition.parameters, (; top=Parameter(invalid_default))),
+        )
+        @test_throws ArgumentError Agate.Construction.construct(invalid)
     end
 end
 
@@ -215,16 +225,36 @@ end
 end
 
 @testset "Active named SizeClass traits" begin
-    definition = direct_npz_definition()
+    base = direct_npz_definition()
+    names = filter(!=(:specificity), keys(base.parameters))
+    parameters = merge(
+        NamedTuple{names}(base.parameters),
+        (;
+            preference_width=base.parameters.specificity,
+            palatability_matrix=Parameter(
+                DerivedDefault(
+                    Agate.Parameters.AllometricPalatability(;
+                        specificity=:preference_width
+                    );
+                    deps=(;
+                        optimum_predator_prey_ratio=1, preference_width=1, protection=2
+                    ),
+                ),
+            ),
+        ),
+    )
+    definition = Agate.ModelDefinition(;
+        components=base.components, processes=base.processes, parameters
+    )
     initial = (;
         optimum_predator_prey_ratio=(Z_1=8.0,),
-        specificity=(Z_1=0.4,),
+        preference_width=(Z_1=0.4,),
         assimilation_efficiency=(Z_1=0.8,),
     )
     for T in (Float32, Float64), fixed in ((;), (palatability_matrix=fill(0.25, 1, 1),))
         overrides = merge(initial, fixed)
         selection = if isempty(fixed)
-            (specificity=true, assimilation_efficiency=true)
+            (preference_width=true, assimilation_efficiency=true)
         else
             (assimilation_efficiency=true,)
         end
@@ -238,6 +268,7 @@ end
         baseline = deepcopy(traits.bgc.parameters)
         tau0 = copy(traits.values)
         @test tau0 == (isempty(fixed) ? T[0.4, 0.8] : T[0.8])
+        @test traits.labels == map(name -> "$name.Z_1", keys(selection))
         targets = if isempty(fixed)
             (:assimilation_matrix, :palatability_matrix)
         else
@@ -245,7 +276,7 @@ end
         end
         @test active.labels == map(name -> "$(name)[Z_1, P_1]", targets)
         updates = if isempty(fixed)
-            (specificity=(Z_1=0.6,), assimilation_efficiency=(Z_1=0.5,))
+            (preference_width=(Z_1=0.6,), assimilation_efficiency=(Z_1=0.5,))
         else
             (assimilation_efficiency=(Z_1=0.5,),)
         end
@@ -269,11 +300,11 @@ end
                 @test_throws ArgumentError realize_trait_parameters(traits, invalid)
             end
             for selection in (
-                (specificity=false,),
-                (specificity=(:P_1,),),
-                (specificity=(:unknown,),),
-                (specificity=(:Z_1, :Z_1),),
-                (specificity=(),),
+                (preference_width=false,),
+                (preference_width=(:P_1,),),
+                (preference_width=(:unknown,),),
+                (preference_width=(:Z_1, :Z_1),),
+                (preference_width=(),),
             )
                 @test_throws ArgumentError active_traits(
                     definition; trait_selection=selection
@@ -309,12 +340,6 @@ end
 # Its numerical kernel retains only immutable numeric data, not ModelLayout.
 struct AsymmetricPalatability end
 
-function Agate.Parameters.derived_dependency_axis(
-    ::AsymmetricPalatability, dependency::Symbol
-)
-    return dependency === :protection ? 2 : 1
-end
-
 function prepare_default(::AsymmetricPalatability, _owner, layout, parameter)
     consumers, resources = parameter.storage_labels
     entity_indices(labels) =
@@ -343,7 +368,7 @@ end
             palatability_matrix=Parameter(
                 DerivedDefault(
                     AsymmetricPalatability();
-                    deps=(:specificity, :optimum_predator_prey_ratio, :protection),
+                    deps=(; specificity=1, optimum_predator_prey_ratio=1, protection=2),
                 ),
             ),
         ),

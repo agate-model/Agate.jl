@@ -1,5 +1,4 @@
 using ..Library.Allometry: cast_paramdef
-using ..Parameters: derived_dependency_axis
 using ..Runtime:
     _parameter_metadata,
     _parameter_indices,
@@ -115,7 +114,7 @@ function _construction_trait_applicability(prepared, parameter, affected)
     outputs = Tuple(
         output for output in values(prepared.plan.parameters) if output.name in affected &&
             output.runtime_bound &&
-            parameter.name in output.definition.default.deps
+            hasproperty(output.definition.default.deps, parameter.name)
     )
     isempty(outputs) && throw(
         ArgumentError(
@@ -126,7 +125,7 @@ function _construction_trait_applicability(prepared, parameter, affected)
     labels = only(parameter.storage_labels)
     applicable = Set{Symbol}()
     for output in outputs
-        axis = derived_dependency_axis(output.definition.default.deriver, parameter.name)
+        axis = getproperty(output.definition.default.deps, parameter.name)
         isnothing(axis) && return labels
         union!(applicable, output.storage_labels[axis])
     end
@@ -204,7 +203,7 @@ function _active_trait_set(bgc, prepared, selection)
     affected = Tuple(
         name for name in keys(prepared.derivations) if any(
             dep -> hasproperty(selection, dep),
-            planned_parameter(prepared.plan, name).definition.default.deps,
+            keys(planned_parameter(prepared.plan, name).definition.default.deps),
         )
     )
     slots, indices, tau, labels = _trait_slots(bgc, prepared, selection, affected)
@@ -253,9 +252,9 @@ trait_selection = (;
 
 Allometric coefficients act on SizeClasses governed by the selected law, including a
 law supplied as a parameter override. Explicit numerical SizeClass overrides remain
-fixed. For construction vectors, [`derived_dependency_axis`](@ref) identifies
-applicable SizeClasses from live derived outputs; otherwise the full storage axis is
-available. Select independent inputs rather than live derived outputs. Trait labels and
+fixed. For construction vectors, dimensions declared in [`DerivedDefault`](@ref)
+identify applicable SizeClasses from live derived outputs; otherwise the full storage
+axis is available. Select independent inputs rather than live derived outputs. Trait labels and
 `values` follow selection order; `active_parameters` contains the selected runtime
 entries and applicable live derived outputs in parameter-plan order.
 

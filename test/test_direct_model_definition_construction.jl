@@ -170,7 +170,7 @@ end
         assimilation_other=Parameter(0.5),
         assimilation_local=Parameter(
             DerivedDefault(
-                BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
+                BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
             ),
         ),
         assimilation_efficiency=ConstructionParameter(0.5; axes=:plankton),
@@ -198,7 +198,7 @@ end
         (
             palatability_shared=Parameter(
                 DerivedDefault(
-                    BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
+                    BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
                 ),
             ),
         ),

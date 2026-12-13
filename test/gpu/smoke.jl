@@ -120,13 +120,13 @@ using .DiagnosticMetrics
                 palatability_matrix=Agate.Parameters.Parameter(
                     D(
                         Agate.Parameters.AllometricPalatability();
-                        deps=(:optimum_predator_prey_ratio, :specificity, :protection),
+                        deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
                     ),
                 ),
                 assimilation_matrix=Agate.Parameters.Parameter(
                     D(
                         Agate.Parameters.BroadcastConsumerAcrossResources();
-                        deps=(:assimilation_efficiency,),
+                        deps=(; assimilation_efficiency=1),
                     ),
                 ),
             ),

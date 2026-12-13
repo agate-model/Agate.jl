@@ -96,11 +96,13 @@ parameters = (
     palatability_matrix=Parameter(
         DerivedDefault(
             AllometricPalatability();
-            deps=(:optimum_predator_prey_ratio, :specificity, :protection),
+            deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
         ),
     ),
     assimilation_matrix=Parameter(
-        DerivedDefault(BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,))
+        DerivedDefault(
+            BroadcastConsumerAcrossResources(); deps=(; assimilation_efficiency=1)
+        ),
     ),
 )
 nothing #hide

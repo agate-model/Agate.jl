@@ -329,7 +329,8 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
         map(names) do name
             parameter = planned_parameter(plan, name)
             provider = parameter.definition.default
-            missing_deps = Tuple(dep for dep in provider.deps if !hasproperty(inputs, dep))
+            dependencies = keys(provider.deps)
+            missing_deps = Tuple(dep for dep in dependencies if !hasproperty(inputs, dep))
             isempty(missing_deps) || throw(
                 ArgumentError(
                     "derived default :$name is missing dependencies: " *
@@ -342,7 +343,7 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
                 storage_labels=parameter.storage_labels,
             )
             kernel = prepare_default(provider.deriver, derivation_owner, layout, metadata)
-            return _derived_evaluator(kernel, Val(provider.deps))
+            return _derived_evaluator(kernel, Val(dependencies))
         end,
     )
 end

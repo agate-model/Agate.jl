@@ -143,7 +143,6 @@ Agate.Parameters.AbstractDefaultProvider
 Agate.Parameters.DerivedDefault
 Agate.Parameters.derive_default
 Agate.Parameters.prepare_default
-Agate.Parameters.derived_dependency_axis
 Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
@@ -293,9 +292,12 @@ p = realize_trait_parameters(traits, traits.values)
 Allometric coefficients apply to SizeClasses governed by the corresponding law;
 explicit numerical overrides remain fixed. The trait set also includes applicable
 runtime entries of live `DerivedDefault` outputs, collecting shared outputs once.
-For construction vectors, derivers can identify applicable SizeClasses through
-[`derived_dependency_axis`](@ref). For example, `optimum_predator_prey_ratio=true`
-selects every predator independently, and `protection=true` selects the prey.
+For construction vectors, declare the corresponding output dimensions in
+[`DerivedDefault`](@ref), for example `deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2)` for a consumer-by-prey matrix. Then
+`optimum_predator_prey_ratio=true` selects every predator independently, and
+`protection=true` selects the prey. Model authors choose their own dependency names;
+`AllometricPalatability(; ratio=:preferred_ratio)` binds a different name to its
+predator-ratio input.
 The input vector follows the selection order, while the runtime vector follows
 `traits.active_parameters`. The same map supports family recipes and external model
 providers, and the model structure remains fixed across evaluations.

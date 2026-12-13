@@ -236,12 +236,13 @@ function direct_npz_definition()
         palatability_matrix=Params.Parameter(
             Params.DerivedDefault(
                 Params.AllometricPalatability();
-                deps=(:optimum_predator_prey_ratio, :specificity, :protection),
+                deps=(; optimum_predator_prey_ratio=1, specificity=1, protection=2),
             ),
         ),
         assimilation_matrix=Params.Parameter(
             Params.DerivedDefault(
-                Params.BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
+                Params.BroadcastConsumerAcrossResources();
+                deps=(; assimilation_efficiency=1),
             ),
         ),
     )

@@ -7,7 +7,6 @@ export NoDefault
 export DiameterIndexedVectorDefault
 export derive_default
 export prepare_default
-export derived_dependency_axis
 
 """Abstract supertype for construction-time default providers.
 
@@ -70,22 +69,32 @@ end
 or [`prepare_default`](@ref) when the derivation uses realized storage metadata.
 `deps` names ordinary runtime parameters and/or construction-only
 [`ConstructionParameter`](@ref) values available to the derivation. Dependencies must be non-derived parameters.
+Use a tuple of names, or a named tuple associating vector dependencies with dimensions
+of the derived output, for example `deps=(; preference=1, protection=2)` for a
+consumer-by-prey matrix. A dimension identifies applicable SizeClasses for scientific
+input selection; `nothing` leaves the full dependency storage axis available.
 Evaluation follows materialization of direct defaults and explicit overrides.
 Construction-trait evaluation recomputes affected derived defaults at fixed model
 structure; explicitly overridden outputs stay fixed.
 """
-struct DerivedDefault{Deriver,Dependencies<:Tuple} <: AbstractDefaultProvider
+struct DerivedDefault{Deriver,Dependencies<:NamedTuple} <: AbstractDefaultProvider
     deriver::Deriver
     deps::Dependencies
 end
 
 function DerivedDefault(deriver; deps=())
-    deps isa Tuple || throw(ArgumentError("deps must be a tuple of Symbols."))
-    all(dep -> dep isa Symbol, deps) ||
-        throw(ArgumentError("deps must be a tuple of Symbols."))
-    length(Set(deps)) == length(deps) ||
-        throw(ArgumentError("deps must not contain duplicate parameter keys."))
-    return DerivedDefault{typeof(deriver),typeof(deps)}(deriver, deps)
+    if deps isa Tuple
+        all(dep -> dep isa Symbol, deps) && allunique(deps) ||
+            throw(ArgumentError("deps must contain distinct parameter names."))
+        deps = NamedTuple{deps}(map(_ -> nothing, deps))
+    end
+    deps isa NamedTuple &&
+    all(axis -> isnothing(axis) || (axis isa Int && axis > 0), values(deps)) || throw(
+        ArgumentError(
+            "deps must declare parameter names with positive output dimensions or nothing.",
+        ),
+    )
+    return DerivedDefault(deriver, deps)
 end
 
 """Compute a value for a [`DerivedDefault`](@ref) provider.
@@ -118,19 +127,6 @@ and differentiation focused on numerical operations. Simple providers can implem
 function prepare_default(deriver, owner, layout, parameter)
     return params -> derive_default(deriver, owner, layout, params)
 end
-
-"""
-    derived_dependency_axis(deriver, dependency::Symbol)
-
-Return the realized output storage dimension whose entity labels identify the
-applicable entries of a vector dependency. For example, a consumer-indexed
-input to a consumer-by-resource matrix uses dimension `1`. The default `nothing`
-selects the full dependency storage axis. Implement this optional method for a
-custom deriver when its dependency has the same entity labels as an output axis.
-Used during scientific input selection, including unions across live derived
-outputs; numerical derivation continues to use [`prepare_default`](@ref).
-"""
-derived_dependency_axis(deriver, dependency::Symbol) = nothing
 
 """Indicates that a parameter has no default value.
 
