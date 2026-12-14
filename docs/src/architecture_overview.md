@@ -138,7 +138,7 @@ the larger nutrient--plankton--detritus model. The `NPDPlankton` adapter maps
 plankton uptake and waste exchanges to the pools owned by OceanBioME, while
 Agate continues to calculate the plankton process rates. See the
 [Onyx SciML box model](@ref sciml_box_model_example) and
-[FrankenLOBSTER OceanBioME box model](@ref frankenlobster_example).
+[single-population OceanBioME box model](@ref npd_plankton_example).
 
 ### Active parameters and differentiation
 

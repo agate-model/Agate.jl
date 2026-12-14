@@ -120,8 +120,8 @@ julia --project=benchmark benchmark/grazing_scaling.jl --quick
 ## Documentation
 
 The documentation runs the examples in `examples/` with Literate.jl and builds
-the site with Documenter.jl. The bundled Onyx model is available through `Agate.Onyx`;
-FrankenLOBSTER is pinned to the Git revision recorded in `docs/make.jl`.
+the site with Documenter.jl. The box tutorials use the bundled `Agate.Onyx`
+model and a single phytoplankton population defined in `examples/npd_plankton.jl`.
 
 Build from the repository root:
 
