@@ -57,7 +57,7 @@ function process_terms(
         quantity !== :net &&
         throw(ArgumentError("Select a participant for :$quantity rates."))
     selected = _resolve_tracers(bgc, tracer)
-    entries = _process_rates(bgc)
+    entries = _rate_specs_by_process(bgc)
     process isa Symbol &&
         !any(entry -> _process_matches(entry, process), entries) &&
         throw(ArgumentError("Unknown process :$process."))
@@ -65,23 +65,25 @@ function process_terms(
     for entry in entries
         _process_matches(entry, process) &&
         filter(entry.process_type, entry.factor_definitions) || continue
-        for spec in entry.rates
-            p = spec.participants
+        for spec in entry.rate_specs
+            rate_participants = spec.participants
             if !isnothing(reference)
-                hasproperty(p, reference) || throw(
+                hasproperty(rate_participants, reference) || throw(
                     ArgumentError("Process :$(entry.name) has no :$reference participant."),
                 )
-                hasproperty(p, :inventory) && p.inventory !== p[reference] && continue
+                hasproperty(rate_participants, :inventory) &&
+                    rate_participants.inventory !== rate_participants[reference] &&
+                    continue
             end
             routes = if isnothing(participant)
                 spec.routes
             else
-                hasproperty(p, participant) || throw(
+                hasproperty(rate_participants, participant) || throw(
                     ArgumentError(
                         "Process :$(entry.name) has no :$participant participant."
                     ),
                 )
-                target = p[participant]
+                target = rate_participants[participant]
                 _matches(target, selected) || continue
                 weights = if quantity === :gross
                     (Weight{1}(),)
@@ -106,7 +108,7 @@ function process_terms(
                     rate = if !isnothing(participant) && denominator === target
                         _specific_rate(rate, participant, entry.name)
                     else
-                        _specific_rate(rate, p, denominator, entry.name)
+                        _specific_rate(rate, rate_participants, denominator, entry.name)
                     end
                 end
                 push!(fluxes, target => FluxTerm(rate, weight))
@@ -264,9 +266,9 @@ function _factor_evaluator(bgc, selector, tracer, specific)
     specific && throw(ArgumentError("Limitation factors are already dimensionless."))
     selected = _resolve_tracers(bgc, tracer)
     labels, terms = Symbol[], Any[]
-    for entry in _process_rates(bgc)
+    for entry in _rate_specs_by_process(bgc)
         _process_matches(entry, Growth) || continue
-        for spec in entry.rates
+        for spec in entry.rate_specs
             target = spec.participants.plankton
             _matches(target, selected) || continue
             _factor_terms!(

@@ -52,7 +52,7 @@ end
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
-        parameters=(;
+        parameter_definitions=(;
             maximum_growth_rate=Parameter(
                 DiameterIndexedVectorDefault(law(mu, 0.0); default=0)
             ),

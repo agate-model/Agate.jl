@@ -17,8 +17,8 @@ end
 
 Agate.Processes.formulation(::ExtensionTransfer) = ExtensionTransferRate()
 Agate.Processes.authored_parameter_bindings(process::ExtensionTransfer) = process.bindings
-function Agate.Processes.parameter_slots(::ExtensionTransferRate)
-    return (Agate.Processes.ParameterSlot(:rate; domain=:positive),)
+function Agate.Processes.parameter_requirements(::ExtensionTransferRate)
+    return (Agate.Processes.ParameterRequirement(:rate; domain=:positive),)
 end
 function Agate.Processes.participants(process::ExtensionTransfer)
     return (source=(process.source,), destination=(process.destination,))
@@ -34,7 +34,7 @@ function Agate.Processes.process_specific_rate(
     return rate
 end
 
-function Agate.Compilation.process_rates(
+function Agate.Compilation.process_rate_specs(
     named::Agate.Processes.CanonicalProcess{P}, context::CompileContext
 ) where {P<:ExtensionTransfer}
     source = only(component_tracers(context.layout, named.semantic_facts.source))
@@ -43,9 +43,10 @@ function Agate.Compilation.process_rates(
     else
         only(component_tracers(context.layout, named.semantic_facts.destination))
     end
-    parameters = process_parameter_operands(named, context)
+    parameter_operands = process_parameter_operands(named, context)
     rate = Agate.Compilation.RateOp(
-        ExtensionTransferRate(), (input_operand(context.layout, source), parameters.rate)
+        ExtensionTransferRate(),
+        (input_operand(context.layout, source), parameter_operands.rate),
     )
     routes = (
         source => Agate.Compilation.Weight{-1}(),
@@ -64,19 +65,24 @@ end
     components = (
         source=Agate.Components.Pool(:carbon), sink=Agate.Components.Pool(:carbon)
     )
-    parameters = (transfer_rate=Parameter(0.5),)
+    parameter_definitions = (transfer_rate=Parameter(0.5),)
     transfer = ExtensionTransfer(:source, :sink; bindings=(rate=:transfer_rate,))
 
-    definition = ModelDefinition(; components, processes=(transfer=transfer,), parameters)
+    definition = ModelDefinition(;
+        components, processes=(transfer=transfer,), parameter_definitions
+    )
     bgc = Agate.Construction.construct(definition)
     @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
     @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
-    events = Agate.Introspection.realized_rates(bgc, ExtensionTransfer)
+    events = Agate.Introspection.realized_rate_records(bgc, ExtensionTransfer)
     @test only(events).rate(bgc, (2.0, 1.0)) == 1.0
     duplicate = Agate.Construction.construct(
-        ModelDefinition(; components, processes=(duplicate_transfer=transfer,), parameters)
+        ModelDefinition(;
+            components, processes=(duplicate_transfer=transfer,), parameter_definitions
+        ),
     )
-    @test length(Agate.Introspection.realized_rates(duplicate, ExtensionTransfer)) == 2
+    @test length(Agate.Introspection.realized_rate_records(duplicate, ExtensionTransfer)) ==
+        2
     @test diagnostic_at(duplicate, (source=2.0, sink=1.0), Tendency) ==
         (Tendency_source=-2.0, Tendency_sink=2.0)
     @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
@@ -89,7 +95,7 @@ end
     )
 
     invalid_definition = ModelDefinition(;
-        components, processes=(invalid_transfer=transfer,), parameters
+        components, processes=(invalid_transfer=transfer,), parameter_definitions
     )
     message = argument_error_message(() -> Agate.Construction.construct(invalid_definition))
     @test occursin("unrealized targets", message)
@@ -98,12 +104,12 @@ end
 
 # An external mortality law shares the built-in conservative routing and analytic diagnostics.
 struct SaturatingMortality <: Agate.Processes.AbstractFormulation end
-function Agate.Processes.parameter_slots(::SaturatingMortality)
+function Agate.Processes.parameter_requirements(::SaturatingMortality)
     return (
-        Agate.Processes.ParameterSlot(
+        Agate.Processes.ParameterRequirement(
             :rate, (:plankton,); qualify=:plankton, domain=:nonnegative
         ),
-        Agate.Processes.ParameterSlot(
+        Agate.Processes.ParameterRequirement(
             :half, (:plankton,); qualify=:plankton, domain=:positive
         ),
     )
@@ -133,7 +139,7 @@ end
     definition = ModelDefinition(;
         components,
         processes=(mortality=process,),
-        parameters=(rate=Parameter(0.2), half=Parameter(0.5)),
+        parameter_definitions=(rate=Parameter(0.2), half=Parameter(0.5)),
     )
     bgc = Agate.Construction.construct(definition)
     state = (P_1=2.0, D=0.0)
@@ -168,9 +174,11 @@ end
             (dissolved=:DOM, inorganic=:NH4); fractions=(inorganic=:share,)
         ),
     )
-    parameters = (mu=Parameter(2.0), exudation=Parameter(0.2), share=Parameter(0.75))
+    parameter_definitions = (
+        mu=Parameter(2.0), exudation=Parameter(0.2), share=Parameter(0.75)
+    )
     bgc = Agate.Construction.construct(
-        ModelDefinition(; components, processes=(growth=process,), parameters)
+        ModelDefinition(; components, processes=(growth=process,), parameter_definitions)
     )
     test_tendencies(
         bgc, (N=10.0, DOM=0.0, NH4=0.0, P_1=3.0), (N=-6.0, P_1=4.8, NH4=0.9, DOM=0.3)

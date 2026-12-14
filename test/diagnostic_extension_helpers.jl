@@ -97,7 +97,7 @@ function metric_model(; grid=nothing)
         nitrate_uptake=uptake(:NO3, :maximum_no3),
         ammonium_uptake=uptake(:NH4, :maximum_nh4),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_no3=Parameter(0.2),
         maximum_nh4=Parameter(0.1),
         half=Parameter(1.0),
@@ -105,7 +105,7 @@ function metric_model(; grid=nothing)
         qmax=Parameter(0.2),
         hill=Parameter(2.0),
     )
-    return construct(ModelDefinition(; components, processes, parameters); grid)
+    return construct(ModelDefinition(; components, processes, parameter_definitions); grid)
 end
 
 function metric_state(::Type{T}=Float64) where {T<:AbstractFloat}

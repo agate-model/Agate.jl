@@ -134,7 +134,7 @@ using .DiagnosticMetrics
         definition = Agate.ModelDefinition(;
             components=grazing_components,
             processes=grazing_processes,
-            parameters=grazing_parameters,
+            parameter_definitions=grazing_parameters,
         )
         sinking_rate = 2.5f0 / Float32(day)
         direct = Agate.Construction.construct(
@@ -206,7 +206,7 @@ using .DiagnosticMetrics
             ),
         )
         npd_definition = Agate.ModelDefinition(;
-            components, processes=npd_processes, parameters=npd_parameters
+            components, processes=npd_processes, parameter_definitions=npd_parameters
         )
         npd_runtime = Agate.Construction.construct(
             npd_definition; grid, sinking_tracers=(P_1=sinking_rate,)

@@ -28,7 +28,9 @@ using Agate.Processes:
         factors=(light=light, nutrients=NutrientLimitation(Liebig(); responses=responses)),
     )
     definition_with(processes; components=components) = ModelDefinition(;
-        components=components, processes=processes, parameters=quota_parameters()
+        components=components,
+        processes=processes,
+        parameter_definitions=quota_parameters(),
     )
 
     mixed = growth_with((
@@ -76,7 +78,7 @@ using Agate.Processes:
     )
     @test_nowarn Agate.Processes.canonicalize_model(
         ModelDefinition(;
-            components, processes=(growth=mixed,), parameters=mixed_parameters
+            components, processes=(growth=mixed,), parameter_definitions=mixed_parameters
         ),
     )
 

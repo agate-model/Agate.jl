@@ -83,7 +83,7 @@ nothing #hide
 # corresponding scientific quantities. The interaction matrices are derived
 # from the size-related parameters when the model is constructed.
 
-parameters = (
+parameter_definitions = (
     maximum_growth_rate=Parameter(0.8 / day),
     alpha=Parameter(0.08 / day),
     nutrient_half_saturation=Parameter(0.2),
@@ -108,7 +108,7 @@ nothing #hide
 # ## Construct and inspect
 
 # The definition combines the biological components, processes, and parameters.
-definition = ModelDefinition(; components, processes, parameters)
+definition = ModelDefinition(; components, processes, parameter_definitions)
 bgc = construct(definition)
 
 println("tracers: ", tracer_names(bgc))

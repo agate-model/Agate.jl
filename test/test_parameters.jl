@@ -1,6 +1,6 @@
 using Agate
 using Enzyme
-using Agate.Introspection: parameter_names
+using Agate.Introspection: runtime_parameter_names
 using Agate.Construction: construct
 using Agate.Runtime: active_parameters, realize_parameters
 using Test
@@ -49,21 +49,21 @@ function derived_default_definition()
             bindings=(rate=(E=:other,),),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         base=ConstructionParameter(2.0),
         shift=ConstructionParameter(1.0),
         top=Parameter(DerivedDefault(AddOneDefault(); deps=(:base,))),
         other=Parameter(DerivedDefault(AddTraitsDefault(); deps=(:base, :shift))),
     )
-    return Agate.Processes.ModelDefinition(; components, processes, parameters)
+    return Agate.Processes.ModelDefinition(; components, processes, parameter_definitions)
 end
 
 @testset "Parameter definitions and derived defaults" begin
     @testset "Direct model" begin
-        definitions = runtime_npz_definition().parameters
+        definitions = runtime_npz_definition().parameter_definitions
         bgc = runtime_npz_model(; grid=dummy_grid(Float32))
 
-        @test all(name -> hasproperty(definitions, name), parameter_names(bgc))
+        @test all(name -> hasproperty(definitions, name), runtime_parameter_names(bgc))
     end
 
     @testset "Scalar overrides of indexed parameters" begin
@@ -113,8 +113,9 @@ end
         invalid = Agate.ModelDefinition(;
             components=definition.components,
             processes=definition.processes,
-            parameters=merge(
-                definition.parameters, (; base=ConstructionParameter(2.0; axes=:consumer))
+            parameter_definitions=merge(
+                definition.parameter_definitions,
+                (; base=ConstructionParameter(2.0; axes=:consumer)),
             ),
         )
         @test_throws ArgumentError Agate.Construction.construct(invalid)
@@ -209,10 +210,10 @@ end
                 ),
             ),
         ),
-        parameters=(;
+        parameter_definitions=(;
             base=Parameter(2.0),
-            shift=definition.parameters.shift,
-            other=definition.parameters.other,
+            shift=definition.parameter_definitions.shift,
+            other=definition.parameter_definitions.other,
         ),
     )
     active = active_parameters(construct(direct_input); base=true)
@@ -221,11 +222,11 @@ end
 
 @testset "Active named SizeClass traits" begin
     base = direct_npz_definition()
-    names = filter(!=(:specificity), keys(base.parameters))
-    parameters = merge(
-        NamedTuple{names}(base.parameters),
+    names = filter(!=(:specificity), keys(base.parameter_definitions))
+    parameter_definitions = merge(
+        NamedTuple{names}(base.parameter_definitions),
         (;
-            preference_width=base.parameters.specificity,
+            preference_width=base.parameter_definitions.specificity,
             palatability_matrix=Parameter(
                 DerivedDefault(
                     Agate.Parameters.AllometricPalatability(;
@@ -237,7 +238,7 @@ end
         ),
     )
     definition = Agate.ModelDefinition(;
-        components=base.components, processes=base.processes, parameters
+        components=base.components, processes=base.processes, parameter_definitions
     )
     initial = (;
         optimum_predator_prey_ratio=(Z_1=8.0,),
@@ -346,9 +347,9 @@ end
 # boxing from a long tuple map; two selected traits share the matrix output.
 @testset "Enzyme parameter map with mixed parameter storage" begin
     npz, scalar = direct_npz_definition(), derived_default_definition()
-    parameters = merge(
-        npz.parameters,
-        scalar.parameters,
+    parameter_definitions = merge(
+        npz.parameter_definitions,
+        scalar.parameter_definitions,
         (;
             palatability_matrix=Parameter(
                 DerivedDefault(
@@ -361,7 +362,7 @@ end
     definition = Agate.Processes.ModelDefinition(;
         components=merge(npz.components, scalar.components),
         processes=merge(npz.processes, scalar.processes),
-        parameters,
+        parameter_definitions,
     )
     pfts = (
         P=(P=[1.0, 1.5, 2.0, 3.0, 4.0, 6.0],), Z=(Z=[10.0, 15.0, 20.0, 30.0, 40.0, 60.0],)
@@ -431,12 +432,12 @@ end
 @testset "Mixed active inputs and allometric coefficients" begin
     base = runtime_npz_definition()
     law = AllometricParam(PowerLaw(); prefactor=0.5, exponent=-0.15)
-    parameters = merge(
-        base.parameters,
+    parameter_definitions = merge(
+        base.parameter_definitions,
         (; maximum_growth_rate=Parameter(DiameterIndexedVectorDefault(law; default=0))),
     )
     model = Agate.ModelDefinition(;
-        components=base.components, processes=base.processes, parameters
+        components=base.components, processes=base.processes, parameter_definitions
     )
     selection = (;
         maximum_growth_rate=(; prefactor=true, exponent=true),

@@ -3,7 +3,7 @@ using Agate.Processes: Growth, Grazing
 using Agate.Introspection:
     tracer_names,
     tracer_indices,
-    parameter_names,
+    runtime_parameter_names,
     parameter_domains,
     pfts,
     plankton_tracers,
@@ -11,7 +11,7 @@ using Agate.Introspection:
     nonplankton_tracers,
     tracer_groups,
     interaction_matrix,
-    realized_rates,
+    realized_rate_records,
     model_summary
 using Test
 
@@ -37,8 +37,10 @@ using Test
         sinking_bgc = runtime_npz_model(; sinking_tracers=(D=1.0,))
         @test model_summary(sinking_bgc).has_sinking_velocities
 
-        pars = parameter_names(bgc)
-        @test !isempty(pars)
+        pars = runtime_parameter_names(bgc)
+        @test pars ==
+            model_summary(bgc).runtime_parameter_names ==
+            collect(keys(bgc.parameters))
         @test :data ∉ pars
         @test :palatability_matrix in pars
         @test :assimilation_matrix in pars
@@ -112,11 +114,11 @@ using Test
                 bindings=(rate=(X=:rate,),),
             ),
         )
-        parameters = (
+        parameter_definitions = (
             rate=Agate.Parameters.Parameter(Agate.Parameters.ConstantDefault(1.0)),
         )
         model = Agate.Construction.construct(
-            Agate.Processes.ModelDefinition(; components, processes, parameters)
+            Agate.Processes.ModelDefinition(; components, processes, parameter_definitions)
         )
         groups = tracer_groups(model)
 
@@ -126,7 +128,7 @@ using Test
             ([:X, :Y], Symbol[], [:X, :Y], NamedTuple())
         @test pfts(model) == NamedTuple()
         @test isempty(plankton_diameters(model))
-        @test parameter_names(model) == [:rate]
+        @test runtime_parameter_names(model) == [:rate]
         @test_throws ArgumentError interaction_matrix(model, :palatability_matrix)
     end
 end
@@ -134,11 +136,11 @@ end
 @testset "Realized rate introspection" begin
     bgc = runtime_npz_model()
     state, args = runtime_npz_test_state(), runtime_npz_args()[5:end]
-    rows = realized_rates(bgc, Grazing)
+    rows = realized_rate_records(bgc, Grazing)
     @test length(rows) == 4
-    @test rows == realized_rates(bgc, :grazing_Z_on_P)
-    @test isempty(realized_rates(bgc, :unknown))
-    @test_throws ArgumentError realized_rates((; parameters=(;)))
+    @test rows == realized_rate_records(bgc, :grazing_Z_on_P)
+    @test isempty(realized_rate_records(bgc, :unknown))
+    @test_throws ArgumentError realized_rate_records((; parameters=(;)))
     @test all(
         abs(sum(route.term(bgc, args) for route in row.routes)) < 1e-18 for row in rows
     )

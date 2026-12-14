@@ -106,7 +106,7 @@ end
             bindings=(maximum_rate=:maximum_rate_Z,),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_rate_P=Parameter(1.0),
         maximum_rate_Z=Parameter(1.0),
         alpha=Parameter(0.1),
@@ -114,7 +114,8 @@ end
         reference_temperature=Parameter(20.0),
     )
     bgc = construct(
-        ModelDefinition(; components, processes, parameters); plankton_pfts=(P=0,)
+        ModelDefinition(; components, processes, parameter_definitions);
+        plankton_pfts=(P=0,),
     )
     @test required_biogeochemical_auxiliary_fields(bgc) == (:T,)
     @test bgc(Val(:Z_1), 0, 0, 0, 0, 4.0, 1.0, 30.0) ≈ 2.0
@@ -163,7 +164,7 @@ end
             bindings=(; common..., assimilation=:assimilation_local),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_predation_rate=Parameter(1.0),
         half_saturation=Parameter(1.0),
         palatability_shared=Parameter(0.5),
@@ -176,7 +177,7 @@ end
         assimilation_efficiency=ConstructionParameter(0.5; axes=:consumer),
     )
     bgc = construct(
-        ModelDefinition(; components, processes, parameters);
+        ModelDefinition(; components, processes, parameter_definitions);
         parameter_overrides=(assimilation_efficiency=[0.7],),
     )
 
@@ -194,7 +195,7 @@ end
     # A derived matrix can have a rectangular storage shape with only some
     # entries used by the equations. A shared trait feeds both live outputs.
     derived = merge(
-        parameters,
+        parameter_definitions,
         (
             palatability_shared=Parameter(
                 DerivedDefault(
@@ -203,7 +204,7 @@ end
             ),
         ),
     )
-    definition = ModelDefinition(; components, processes, parameters=derived)
+    definition = ModelDefinition(; components, processes, parameter_definitions=derived)
     function select_derived_inputs(overrides=(;))
         bgc = construct(
             definition;
@@ -261,7 +262,7 @@ end
             ),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         linear_mortality=Parameter(ConstantDefault(1e-6)),
         share=ConstructionParameter(0.25),
         POM_fraction=Parameter(DerivedDefault(ProductFractionDefault(); deps=(:share,))),
@@ -269,7 +270,8 @@ end
         nitrogen_to_carbon=Parameter(ConstantDefault(0.2)),
     )
     bgc = construct(
-        ModelDefinition(; components, processes, parameters); grid=dummy_grid(Float64)
+        ModelDefinition(; components, processes, parameter_definitions);
+        grid=dummy_grid(Float64),
     )
 
     tracers = required_biogeochemical_tracers(bgc)
@@ -298,7 +300,7 @@ end
         atol=1e-18,
     )
     @test_throws ArgumentError construct(
-        ModelDefinition(; components, processes, parameters);
+        ModelDefinition(; components, processes, parameter_definitions);
         parameter_overrides=(POM_fraction=0.8, XOM_fraction=0.8),
     )
 

@@ -28,14 +28,18 @@ participants(process::CanonicalProcess) = participants(process.process)
 
 # Dense parameter-binding reference collection
 
-function _resolve_slot_qualifier(slot::ParameterSlot, context::NamedTuple)
-    isnothing(slot.qualify) && return nothing
-    hasproperty(context, slot.qualify) || return nothing
-    value = getproperty(context, slot.qualify)
+function _resolve_requirement_qualifier(
+    requirement::ParameterRequirement, context::NamedTuple
+)
+    isnothing(requirement.qualify) && return nothing
+    hasproperty(context, requirement.qualify) || return nothing
+    value = getproperty(context, requirement.qualify)
     value isa Symbol || throw(
-        ArgumentError("parameter slot qualifier :$(slot.qualify) must identify one Symbol"),
+        ArgumentError(
+            "parameter requirement qualifier :$(requirement.qualify) must identify one Symbol",
+        ),
     )
-    return Qualifier(slot.qualify, value)
+    return Qualifier(requirement.qualify, value)
 end
 
 function _binding_axis_components(named::CanonicalProcess, axes::Tuple, qualifier)
@@ -51,21 +55,21 @@ function _binding_axis_components(named::CanonicalProcess, axes::Tuple, qualifie
     end
 end
 
-function _parameter_slot_metadata(
-    named::CanonicalProcess, path::Tuple, slot::ParameterSlot, qualifier
+function _parameter_use_metadata(
+    named::CanonicalProcess, path::Tuple, requirement::ParameterRequirement, qualifier
 )
     return (;
         process=process_id(named),
         path,
-        slot=slot.name,
+        requirement_name=requirement.name,
         qualifier,
-        axes=slot.axes,
-        domain=slot.domain,
-        axis_components=_binding_axis_components(named, slot.axes, qualifier),
+        axes=requirement.axes,
+        domain=requirement.domain,
+        axis_components=_binding_axis_components(named, requirement.axes, qualifier),
     )
 end
 
-function _emit_parameter_slots!(
+function _append_parameter_uses!(
     uses::Vector{Any},
     seen::Set{Any},
     named::CanonicalProcess,
@@ -73,24 +77,26 @@ function _emit_parameter_slots!(
     node;
     context::NamedTuple=NamedTuple(),
 )
-    slots = parameter_slots(_parameter_slot_source(node))
-    names = Tuple(slot.name for slot in slots)
+    requirements = parameter_requirements(_requirement_source(node))
+    names = Tuple(requirement.name for requirement in requirements)
     bindings = _resolve_authored_bindings(node)
-    refs = Vector{Int}(undef, length(slots))
-    for i in eachindex(slots)
-        slot = slots[i]
-        qualifier = _resolve_slot_qualifier(slot, context)
-        metadata = _parameter_slot_metadata(named, path, slot, qualifier)
+    refs = Vector{Int}(undef, length(requirements))
+    for i in eachindex(requirements)
+        requirement = requirements[i]
+        qualifier = _resolve_requirement_qualifier(requirement, context)
+        metadata = _parameter_use_metadata(named, path, requirement, qualifier)
         qualifier_key = isnothing(qualifier) ? nothing : (qualifier.axis, qualifier.value)
-        identity = (metadata.process, metadata.path, metadata.slot, qualifier_key)
+        identity = (
+            metadata.process, metadata.path, metadata.requirement_name, qualifier_key
+        )
         identity in seen && throw(
             ArgumentError(
                 "canonical processes declare duplicate parameter binding key $identity"
             ),
         )
         push!(seen, identity)
-        parameter, explicit, binding_qualifiers = _resolve_binding_value(
-            bindings, slot, qualifier
+        parameter, explicit, binding_qualifiers = _resolve_binding_target(
+            bindings, requirement, qualifier
         )
         push!(uses, (; metadata..., parameter, explicit, binding_qualifiers))
         refs[i] = length(uses)
@@ -98,27 +104,27 @@ function _emit_parameter_slots!(
     return NamedTuple{names}(Tuple(refs))
 end
 
-function _visit_factor_slots!(
+function _collect_factor_binding_refs!(
     uses::Vector{Any},
     seen::Set{Any},
     named::CanonicalProcess,
     path::Tuple,
     factor::AbstractFactor,
 )
-    slots = _emit_parameter_slots!(uses, seen, named, path, factor)
+    binding_refs = _append_parameter_uses!(uses, seen, named, path, factor)
     subfactors = _resolve_factor_subfactors(factor)
     names = keys(subfactors)
     subfactor_refs = NamedTuple{names}(
         Tuple(
-            _visit_factor_slots!(
+            _collect_factor_binding_refs!(
                 uses, seen, named, factor_subfactor_path(path, factor, name), subfactor
             ) for (name, subfactor) in pairs(subfactors)
         ),
     )
-    return (; slots, subfactors=subfactor_refs)
+    return (; parameters=binding_refs, subfactors=subfactor_refs)
 end
 
-function _visit_product_slots!(
+function _collect_product_binding_refs!(
     uses::Vector{Any},
     seen::Set{Any},
     named::CanonicalProcess,
@@ -128,7 +134,7 @@ function _visit_product_slots!(
     fraction_names = keys(products.fractions)
     fractions = NamedTuple{fraction_names}(
         Tuple(
-            _emit_parameter_slots!(
+            _append_parameter_uses!(
                 uses, seen, named, path, products; context=(product=product,)
             ) for product in fraction_names
         ),
@@ -137,13 +143,15 @@ function _visit_product_slots!(
     return (; fractions)
 end
 
-function _visit_process_slots!(uses::Vector{Any}, seen::Set{Any}, named::CanonicalProcess)
+function _collect_process_binding_refs!(
+    uses::Vector{Any}, seen::Set{Any}, named::CanonicalProcess
+)
     process = named.process
     process_refs = if process isa Mortality
         names = process.plankton
         NamedTuple{names}(
             Tuple(
-                _emit_parameter_slots!(
+                _append_parameter_uses!(
                     uses, seen, named, (), process; context=(plankton=plankton,)
                 ) for plankton in names
             ),
@@ -152,20 +160,20 @@ function _visit_process_slots!(uses::Vector{Any}, seen::Set{Any}, named::Canonic
         names = process.sources
         NamedTuple{names}(
             Tuple(
-                _emit_parameter_slots!(
+                _append_parameter_uses!(
                     uses, seen, named, (), process; context=(source=source,)
                 ) for source in names
             ),
         )
     else
-        _emit_parameter_slots!(uses, seen, named, (), process)
+        _append_parameter_uses!(uses, seen, named, (), process)
     end
 
     process_factors = factors(process)
     factor_names = keys(process_factors)
     factor_refs = NamedTuple{factor_names}(
         Tuple(
-            _visit_factor_slots!(uses, seen, named, (:factors, name), factor) for
+            _collect_factor_binding_refs!(uses, seen, named, (:factors, name), factor) for
             (name, factor) in pairs(process_factors)
         ),
     )
@@ -174,7 +182,7 @@ function _visit_process_slots!(uses::Vector{Any}, seen::Set{Any}, named::Canonic
     product_refs = if isnothing(products)
         nothing
     else
-        _visit_product_slots!(uses, seen, named, product_path(process), products)
+        _collect_product_binding_refs!(uses, seen, named, product_path(process), products)
     end
 
     return (; process=process_refs, factors=factor_refs, products=product_refs)

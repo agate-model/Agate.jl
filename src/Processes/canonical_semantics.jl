@@ -16,7 +16,7 @@ struct CanonicalModelDefinition{
 }
     components::ComponentMap
     processes::ProcessMap
-    parameters::ParameterDefinitions
+    parameter_definitions::ParameterDefinitions
     driver_identities::DriverIdentities
     parameter_bindings::ParameterBindings
     composition_refs::CompositionRefs
@@ -25,7 +25,7 @@ end
 """Return the canonical external-driver identities required by a canonical model."""
 driver_identities(definition::CanonicalModelDefinition) = definition.driver_identities
 
-function _resolved_slot_bindings(definition::CanonicalModelDefinition, refs::NamedTuple)
+function _bindings_from_refs(definition::CanonicalModelDefinition, refs::NamedTuple)
     names = keys(refs)
     return NamedTuple{names}(
         Tuple(definition.parameter_bindings[ref] for ref in values(refs))
@@ -191,11 +191,13 @@ function process_facts(process::NutrientUptake, id::Symbol, components::NamedTup
         id,
         "nutrient uptake resource :$(process.resource)",
     )
-    required = Tuple(slot.name for slot in parameter_slots(process.formulation))
+    required = Tuple(
+        requirement.name for requirement in parameter_requirements(process.formulation)
+    )
     missing_names = Tuple(name for name in required if !hasproperty(process.bindings, name))
     isempty(missing_names) || throw(
         ArgumentError(
-            "process :$id nutrient uptake requires explicit bindings for slots $missing_names",
+            "process :$id nutrient uptake requires explicit bindings for requirements $missing_names",
         ),
     )
     return (; target, reference, resource=process.resource)

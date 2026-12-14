@@ -198,10 +198,10 @@ end
 # A provider defines scientific quantities through the public extension hook.
 struct DiagnosticProductionFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::DiagnosticProductionFamily) = :DiagnosticProduction
-function Agate.ModelFamilies.default_components(::DiagnosticProductionFamily)
+function Agate.ModelFamilies.component_definitions(::DiagnosticProductionFamily)
     return runtime_npz_definition().components
 end
-function Agate.ModelFamilies.default_processes(::DiagnosticProductionFamily)
+function Agate.ModelFamilies.process_definitions(::DiagnosticProductionFamily)
     respiration = Mortality(
         LinearMortality();
         plankton=:P,
@@ -211,7 +211,9 @@ function Agate.ModelFamilies.default_processes(::DiagnosticProductionFamily)
     return merge(runtime_npz_definition().processes, (; respiration))
 end
 function Agate.Parameters.parameter_definitions(::DiagnosticProductionFamily)
-    return merge(runtime_npz_definition().parameters, (respiration_rate=Parameter(1e-6),))
+    return merge(
+        runtime_npz_definition().parameter_definitions, (respiration_rate=Parameter(1e-6),)
+    )
 end
 function Agate.Diagnostics.diagnostic_terms(
     ::DiagnosticProductionFamily, bgc, ::Type{Photosynthesis}; kwargs...
@@ -350,7 +352,7 @@ end
         ModelDefinition(;
             components,
             processes=(; grazing),
-            parameters=(
+            parameter_definitions=(
                 rate=Parameter(0.25),
                 palatability=Parameter(0.8),
                 assimilation=Parameter(0.6),
@@ -358,7 +360,7 @@ end
         ),
     )
     state = (P_1=2.0, D=0.0)
-    routes = only(Agate.Introspection.realized_rates(bgc, Grazing)).routes
+    routes = only(Agate.Introspection.realized_rate_records(bgc, Grazing)).routes
     @test Tuple(route.sign for route in routes if route.target === :P_1) == (-1, 1)
     for (selector, expected) in
         ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Grazing, -0.32), (Tendency, -0.32))
@@ -421,7 +423,9 @@ end
     )
     bgc = construct(
         ModelDefinition(;
-            components, processes=(; mortality), parameters=(rate=Parameter(0.25),)
+            components,
+            processes=(; mortality),
+            parameter_definitions=(rate=Parameter(0.25),),
         ),
     )
     names = required_biogeochemical_tracers(bgc)

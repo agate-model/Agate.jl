@@ -1,6 +1,6 @@
 function _mortality_rate(
     named::CanonicalProcess,
-    slot_refs::NamedTuple,
+    binding_refs::NamedTuple,
     context::CompileContext,
     participant,
     tracer::Symbol,
@@ -9,26 +9,28 @@ function _mortality_rate(
     operands = (
         input_operand(context.layout, tracer),
         input_operand(context.layout, participant.tracer),
-        (parameter_operand(ref, context, axis_positions) for ref in values(slot_refs))...,
+        (
+            parameter_operand(ref, context, axis_positions) for ref in values(binding_refs)
+        )...,
     )
     rate_factors = _factor_ops(context, named, axis_positions)
     return RateOp(formulation(named), operands; factors=rate_factors)
 end
 
-function process_rates(
+function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Mortality}
     layout = context.layout
     rates = RateSpec[]
 
     for reference in named.semantic_facts.plankton_states
-        slots = getproperty(named.binding_refs.process, reference.plankton)
+        binding_refs = getproperty(named.binding_refs.process, reference.plankton)
         state_refs = getproperty(named.semantic_facts.state_sets, reference.plankton)
         materials = getproperty(named.semantic_facts.material_sources, reference.plankton)
         for participant in _realize_participants((reference,), layout)
             for state_ref in state_refs
                 tracer = state_tracer(layout, state_ref, participant.component_index)
-                rate = _mortality_rate(named, slots, context, participant, tracer)
+                rate = _mortality_rate(named, binding_refs, context, participant, tracer)
                 participants = (; plankton=participant.tracer, inventory=tracer)
                 routes = Pair[tracer => Weight{-1}()]
                 if !isnothing(named.semantic_facts.product_targets)

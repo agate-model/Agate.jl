@@ -15,7 +15,7 @@ using ..Processes:
     QuadraticMortality,
     LinearRemineralization
 
-import ..ModelFamilies: default_components, default_processes, plankton_roles
+import ..ModelFamilies: component_definitions, process_definitions, plankton_roles
 import ..Construction: family_id
 
 """Family for the size-structured Onyx model."""
@@ -44,7 +44,7 @@ const ONYX_COMPONENTS = (
 )
 
 """Canonical logical components for Onyx."""
-default_components(::OnyxFamily) = ONYX_COMPONENTS
+component_definitions(::OnyxFamily) = ONYX_COMPONENTS
 
 const ONYX_PROCESSES = (
     growth_P=Growth(;
@@ -103,4 +103,4 @@ const ONYX_PROCESSES = (
 )
 
 """Canonical named scientific processes for Onyx."""
-default_processes(::OnyxFamily) = ONYX_PROCESSES
+process_definitions(::OnyxFamily) = ONYX_PROCESSES

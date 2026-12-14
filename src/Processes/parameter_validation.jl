@@ -18,7 +18,7 @@ function _validate_parameter_domains(bindings::Tuple, parameter_values::NamedTup
             parameter_domain_valid(entry, binding.domain) && continue
             throw(
                 ArgumentError(
-                    "process :$(binding.process) path $(binding.path) slot :$(binding.slot) " *
+                    "process :$(binding.process) path $(binding.path) requirement :$(binding.requirement_name) " *
                     "parameter :$(binding.parameter) must satisfy domain :$(binding.domain); got $entry",
                 ),
             )
@@ -119,12 +119,12 @@ end
 function _append_ordered_constraints!(
     constraints, definition, layout, plan, named, path, refs, formulation
 )
-    rules = parameter_ordered_slots(formulation)
+    rules = parameter_order_constraints(formulation)
     isempty(rules) && return nothing
-    slots = _resolved_slot_bindings(definition, refs)
+    resolved_bindings = _bindings_from_refs(definition, refs)
     for (lower, upper) in rules
-        minimum_binding = getproperty(slots, lower)
-        maximum_binding = getproperty(slots, upper)
+        minimum_binding = getproperty(resolved_bindings, lower)
+        maximum_binding = getproperty(resolved_bindings, upper)
         minimum_entities = _layout_axis_entities(
             layout, only(minimum_binding.axis_components)
         )
@@ -133,7 +133,7 @@ function _append_ordered_constraints!(
         )
         minimum_entities == maximum_entities || throw(
             ArgumentError(
-                "ordered parameter slots :$lower and :$upper for process :$(process_id(named)) path $path resolve to different entities",
+                "ordered parameter requirements :$lower and :$upper for process :$(process_id(named)) path $path resolve to different entities",
             ),
         )
         for entity in minimum_entities
@@ -160,7 +160,14 @@ function _append_factor_constraints!(
     constraints, definition, layout, plan, named, path, factor, refs
 )
     _append_ordered_constraints!(
-        constraints, definition, layout, plan, named, path, refs.slots, formulation(factor)
+        constraints,
+        definition,
+        layout,
+        plan,
+        named,
+        path,
+        refs.parameters,
+        formulation(factor),
     )
     for (name, subfactor) in pairs(factor_subfactors(factor))
         _append_factor_constraints!(
@@ -183,7 +190,7 @@ function _append_product_constraints!(constraints, definition, named)
     terms = Tuple(
         begin
             refs = getproperty(named.binding_refs.products.fractions, product)
-            binding = _resolved_slot_bindings(definition, refs).fraction
+            binding = _bindings_from_refs(definition, refs).fraction
             ParameterValueRef(binding.parameter, ())
         end for product in keys(products.fractions)
     )

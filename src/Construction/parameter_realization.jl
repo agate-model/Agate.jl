@@ -17,11 +17,11 @@ using ..Library.Allometry:
 function validate_parameter_value(
     parameter, value, ::Type{T}; derived::Bool=false
 ) where {T<:Real}
-    rank = parameter.rank
+    naxes = parameter.naxes
     name = parameter.name
     shape = parameter.storage_shape
 
-    if rank == 0
+    if naxes == 0
         value isa Bool && return nothing
         value isa Number ||
             throw(ArgumentError("parameter :$name must be scalar; got $(typeof(value))."))
@@ -33,7 +33,7 @@ function validate_parameter_value(
             )
         end
         return nothing
-    elseif rank == 1
+    elseif naxes == 1
         value isa AbstractVector ||
             throw(ArgumentError("parameter :$name must be a vector; got $(typeof(value))."))
         length(value) == only(shape) || throw(
@@ -49,7 +49,7 @@ function validate_parameter_value(
             )
         end
         return nothing
-    elseif rank == 2
+    elseif naxes == 2
         value isa AbstractMatrix ||
             throw(ArgumentError("parameter :$name must be a matrix; got $(typeof(value))."))
         size(value) == shape || throw(
@@ -65,7 +65,9 @@ function validate_parameter_value(
         return nothing
     end
 
-    return throw(ArgumentError("parameter :$name has unsupported rank $rank"))
+    return throw(
+        ArgumentError("parameter :$name has an unsupported number of axes ($naxes)")
+    )
 end
 
 function validate_parameter_storage(
@@ -83,7 +85,7 @@ function validate_parameter_storage(
 end
 
 function parameter_axis_names(parameter)
-    parameter.rank == 1 || throw(
+    parameter.naxes == 1 || throw(
         ArgumentError("parameter :$(parameter.name) does not have one vector storage axis"),
     )
     return only(parameter.storage_labels)
@@ -117,23 +119,27 @@ function expand_named_vector_override(
 end
 
 function materialize_parameter_value(parameter, value, ::Type{T}) where {T<:Real}
-    rank = parameter.rank
-    if rank == 0
+    naxes = parameter.naxes
+    if naxes == 0
         return value isa Bool ? value : T(value)
-    elseif rank == 1
+    elseif naxes == 1
         value isa AbstractVector || return value
         eltype(value) === T && return copy(value)
         out = similar(value, T, axes(value))
         copyto!(out, value)
         return out
-    elseif rank == 2
+    elseif naxes == 2
         value isa AbstractMatrix || return value
         eltype(value) === T && return copy(value)
         out = similar(value, T, axes(value))
         copyto!(out, value)
         return out
     end
-    return throw(ArgumentError("parameter :$(parameter.name) has unsupported rank $rank"))
+    return throw(
+        ArgumentError(
+            "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
+        ),
+    )
 end
 
 function validate_override_keys(plan, overrides::NamedTuple)
@@ -174,18 +180,22 @@ function materialize_parameter_default(
     provider::ConstantDefault, parameter, ::Type{T}
 ) where {T<:Real}
     value = provider.value
-    rank = parameter.rank
-    rank == 0 && return value isa Bool ? value : T(value)
+    naxes = parameter.naxes
+    naxes == 0 && return value isa Bool ? value : T(value)
 
     expected = parameter.storage_shape
-    if rank == 1
+    if naxes == 1
         value isa AbstractVector && return materialize_parameter_value(parameter, value, T)
         return fill(value isa Bool ? value : T(value), only(expected))
-    elseif rank == 2
+    elseif naxes == 2
         value isa AbstractMatrix && return materialize_parameter_value(parameter, value, T)
         return fill(value isa Bool ? value : T(value), expected...)
     end
-    return throw(ArgumentError("parameter :$(parameter.name) has unsupported rank $rank"))
+    return throw(
+        ArgumentError(
+            "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
+        ),
+    )
 end
 
 function _require_allometric_diameters(parameter, diameters, value, indices)
@@ -212,7 +222,7 @@ function _diameter_indexed_input(parameter, override)
     provider = parameter.definition.default
     provider isa DiameterIndexedVectorDefault ||
         throw(ArgumentError("parameter :$(parameter.name) has no diameter-indexed default"))
-    parameter.rank == 1 || throw(
+    parameter.naxes == 1 || throw(
         ArgumentError("DiameterIndexedVectorDefault requires vector parameter storage.")
     )
     diameters = parameter.storage_diameters
@@ -287,7 +297,7 @@ function materialize_parameter_overrides(
         if value isa AbstractParamDef
             push!(entries, key => materialize_parameter_law_override(parameter, value, T))
         elseif value isa NamedTuple
-            parameter.rank == 1 || throw(
+            parameter.naxes == 1 || throw(
                 ArgumentError(
                     "parameter :$key does not support NamedTuple overrides because it is not vector-valued.",
                 ),
@@ -303,7 +313,7 @@ function materialize_parameter_overrides(
                     parameter, getproperty(defaults, key), value, T
                 ),
             )
-        elseif parameter.rank > 0 && value isa Real && !(value isa Bool)
+        elseif parameter.naxes > 0 && value isa Real && !(value isa Bool)
             push!(
                 entries,
                 key => materialize_parameter_default(ConstantDefault(value), parameter, T),

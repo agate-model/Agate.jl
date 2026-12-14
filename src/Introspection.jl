@@ -8,7 +8,7 @@ module Introspection
 export tracer_names
 export tracer_indices
 export auxiliary_field_names
-export parameter_names
+export runtime_parameter_names
 export parameter_domains
 export model_settings
 export pfts
@@ -17,7 +17,7 @@ export plankton_diameters
 export nonplankton_tracers
 export tracer_groups
 export interaction_matrix
-export realized_rates
+export realized_rate_records
 export model_summary
 export describe
 
@@ -72,14 +72,14 @@ that appear in tracer tendencies.
     collect(required_biogeochemical_auxiliary_fields(_introspection_target(bgc)))
 
 """
-    parameter_names(bgc) -> Vector{Symbol}
+    runtime_parameter_names(bgc) -> Vector{Symbol}
 
 Return the parameter keys available on `bgc.parameters`.
 
 This list describes the resolved parameter fields available on the constructed
 biogeochemistry instance.
 """
-function parameter_names(bgc)::Vector{Symbol}
+function runtime_parameter_names(bgc)::Vector{Symbol}
     params = getproperty(_introspection_target(bgc), :parameters)
     return collect(propertynames(params))
 end
@@ -96,15 +96,15 @@ _process_matches(entry, ::Nothing) = true
 _process_matches(entry, name::Symbol) = entry.name === name
 _process_matches(entry, kind::Type) = entry.process_type <: kind
 
-function _process_rates(bgc)
+function _rate_specs_by_process(bgc)
     metadata = _model_metadata(bgc)
-    hasproperty(metadata, :process_rates) ||
+    hasproperty(metadata, :rate_specs_by_process) ||
         throw(ArgumentError("Model has no realized-rate metadata."))
-    return metadata.process_rates
+    return metadata.rate_specs_by_process
 end
 
 """
-    realized_rates(bgc, process=nothing)
+    realized_rate_records(bgc, process=nothing)
 
 Return realized rate records, optionally selected by process name or type. Each
 record has `process`, `process_type`, `participants`, `rate`, `routes` and
@@ -122,7 +122,7 @@ Distinct inventory records, duplicate events and repeated routes are preserved.
 An unmatched process returns an empty collection. Selection and metadata inspection
 take place on the host; select inventories explicitly in multi-state interactions.
 """
-function realized_rates(bgc, process=nothing)
+function realized_rate_records(bgc, process=nothing)
     return NamedTuple[
         (;
             process=entry.name,
@@ -135,8 +135,8 @@ function realized_rates(bgc, process=nothing)
                 )
             end,
             entry.factor_definitions,
-        ) for entry in _process_rates(bgc) if _process_matches(entry, process) for
-        spec in entry.rates
+        ) for entry in _rate_specs_by_process(bgc) if _process_matches(entry, process) for
+        spec in entry.rate_specs
     ]
 end
 
@@ -299,7 +299,7 @@ The returned `NamedTuple` contains:
 
 - `tracers::Vector{Symbol}`
 - `auxiliary_fields::Vector{Symbol}`
-- `parameters::Vector{Symbol}`
+- `runtime_parameter_names::Vector{Symbol}`
 - `has_sinking_velocities::Bool`
 """
 function model_summary(bgc)
@@ -307,7 +307,7 @@ function model_summary(bgc)
     return (
         tracers=tracer_names(target),
         auxiliary_fields=auxiliary_field_names(target),
-        parameters=parameter_names(target),
+        runtime_parameter_names=runtime_parameter_names(target),
         has_sinking_velocities=Base.hasproperty(target, :sinking_velocities) &&
                                getproperty(target, :sinking_velocities) !== nothing,
     )
@@ -351,9 +351,13 @@ function describe(io::IO, bgc; verbose::Bool=false)
     println(
         io,
         "  parameters (",
-        length(s.parameters),
+        length(s.runtime_parameter_names),
         "): ",
-        verbose ? join(string.(s.parameters), ", ") : preview_list(s.parameters),
+        if verbose
+            join(string.(s.runtime_parameter_names), ", ")
+        else
+            preview_list(s.runtime_parameter_names)
+        end,
     )
     println(io, "  sinking velocities: ", s.has_sinking_velocities ? "yes" : "no")
 

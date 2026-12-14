@@ -42,7 +42,7 @@ using Agate.Processes:
     ModelDefinition,
     Monod,
     NutrientResponse,
-    ParameterSlot
+    ParameterRequirement
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
@@ -56,21 +56,21 @@ nothing #hide
 
 # ## Define the formulation
 #
-# `PeakedTemperature` identifies the equation. Its two parameter slots
-# are realized for each plankton class. The ordered-slot declaration enforces
+# `PeakedTemperature` identifies the equation. It requires two temperatures
+# for each plankton class. The ordering constraint enforces
 # `minimum_temperature < maximum_temperature` during construction and parameter
 # updates, keeping the physiological temperature interval meaningful.
 # The `Temperature` wrapper below reads the prescribed `temperature` driver.
 
 struct PeakedTemperature <: AbstractFormulation end
 
-function Agate.Processes.parameter_slots(::PeakedTemperature)
+function Agate.Processes.parameter_requirements(::PeakedTemperature)
     return (
-        ParameterSlot(:minimum_temperature, (:plankton,)),
-        ParameterSlot(:maximum_temperature, (:plankton,)),
+        ParameterRequirement(:minimum_temperature, (:plankton,)),
+        ParameterRequirement(:maximum_temperature, (:plankton,)),
     )
 end
-function Agate.Processes.parameter_ordered_slots(::PeakedTemperature)
+function Agate.Processes.parameter_order_constraints(::PeakedTemperature)
     return (:minimum_temperature => :maximum_temperature,)
 end
 nothing #hide
@@ -118,14 +118,14 @@ processes = (;
     ),
 )
 
-parameters = (;
+parameter_definitions = (;
     maximum_growth_rate=Parameter(0.8 / day),
     minimum_temperature=Parameter(10.0),
     maximum_temperature=Parameter(30.0),
     nutrient_half_saturation=Parameter(0.2),
 )
 
-bgc = construct(ModelDefinition(; components, processes, parameters))
+bgc = construct(ModelDefinition(; components, processes, parameter_definitions))
 initial_conditions = (; N=5.0, P_1=0.1)
 tracer_index = tracer_indices(bgc)
 nothing #hide

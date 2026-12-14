@@ -115,15 +115,20 @@ function _validate_factor_for_process(
             "process :$id factor path $path $(nameof(typeof(factor))) is not applicable to $(nameof(typeof(process)))",
         ),
     )
-    # Process parameter inputs refer to slots on the enclosing process, independently
+    # Process parameter inputs refer to requirements on the enclosing process, independently
     # of the model parameter names chosen by its authored bindings.
     for input in _resolve_factor_inputs(factor)
-        input isa FactorProcessParameter || continue
-        slots = parameter_slots(_parameter_slot_source(process))
-        any(slot -> slot.name === input.slot && isnothing(slot.qualify), slots) || throw(
+        input isa FactorProcessRequirement || continue
+        requirements = parameter_requirements(_requirement_source(process))
+        any(
+            requirement ->
+                requirement.name === input.requirement_name &&
+                isnothing(requirement.qualify),
+            requirements,
+        ) || throw(
             ArgumentError(
                 "process :$id factor path $path requires unqualified process parameter " *
-                "slot :$(input.slot), which is not declared by $(nameof(typeof(process)))",
+                "requirement :$(input.requirement_name), which is not declared by $(nameof(typeof(process)))",
             ),
         )
     end
@@ -215,22 +220,22 @@ function _validate_state_elements(components, refs, expected, id, label)
 end
 
 function _resolve_authored_bindings(node)
-    slots = parameter_slots(_parameter_slot_source(node))
+    requirements = parameter_requirements(_requirement_source(node))
     bindings = if applicable(authored_parameter_bindings, node)
         authored_parameter_bindings(node)
     else
-        isempty(slots) || throw(
+        isempty(requirements) || throw(
             ArgumentError(
-                "slot-owning node $(typeof(node)) must implement `authored_parameter_bindings`",
+                "$(typeof(node)) declares parameter requirements and must implement `authored_parameter_bindings`",
             ),
         )
         NamedTuple()
     end
-    slot_names = Tuple(slot.name for slot in slots)
-    unknown = Tuple(name for name in keys(bindings) if !(name in slot_names))
+    requirement_names = Tuple(requirement.name for requirement in requirements)
+    unknown = Tuple(name for name in keys(bindings) if !(name in requirement_names))
     isempty(unknown) || throw(
         ArgumentError(
-            "inline bindings contain unknown slots $unknown; expected $slot_names"
+            "inline bindings contain unknown requirements $unknown; expected $requirement_names",
         ),
     )
     return bindings

@@ -172,7 +172,7 @@ function _canonical_bindings(bindings::NamedTuple)
     return NamedTuple{names_tuple}(binding_values)
 end
 
-"""Return setup-only authored model-parameter bindings for one slot-owning node."""
+"""Return setup-only authored model-parameter bindings for one node declaring requirements."""
 function authored_parameter_bindings end
 
 function _canonical_participants(role::Symbol, values)
@@ -189,9 +189,9 @@ end
 
 """Light-dependent multiplicative Growth factor.
 
-Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
+Accepts any `AbstractFormulation` with `parameter_requirements` and `factor_value` methods.
 `driver` identifies the environmental irradiance field; `bindings` maps formulation
-slots to model parameters. Smith and Geider also read the enclosing Growth rate scale.
+requirements to model parameters. Smith and Geider also read the enclosing Growth rate scale.
 """
 struct Light{Formulation<:AbstractFormulation} <: AbstractFactor
     formulation::Formulation
@@ -257,7 +257,7 @@ authored_parameter_bindings(factor::QuotaResponse) = factor.bindings
 
 """Temperature-dependent multiplicative process-rate factor.
 
-Accepts any `AbstractFormulation` with `parameter_slots` and `factor_value` methods.
+Accepts any `AbstractFormulation` with `parameter_requirements` and `factor_value` methods.
 By default temperature is read from an external driver named `:temperature`. Pass `component`
 instead to read a scalar model component such as an Oceananigans temperature tracer.
 """
@@ -350,25 +350,25 @@ struct FactorPlanktonState <: AbstractFactorInput
     reference::PlanktonStateRef
 end
 
-"""Read one unqualified parameter slot from the enclosing scientific process.
+"""Read one unqualified parameter requirement from the enclosing scientific process.
 
-The name identifies a *process slot*, not a model parameter: authored bindings on the
-process resolve its actual parameter name and participant indices. For example,
-`FactorProcessParameter(:maximum_rate)` reads the current Growth rate scale.
+The process binds the local requirement to a model parameter. Compilation resolves
+its participant indices. For example,
+`FactorProcessRequirement(:maximum_rate)` reads the current Growth rate scale.
 """
-struct FactorProcessParameter <: AbstractFactorInput
-    slot::Symbol
+struct FactorProcessRequirement <: AbstractFactorInput
+    requirement_name::Symbol
 end
 
 """Return the ordered semantic inputs passed to `factor_value`.
 
 Inputs are evaluated in declaration order, followed by the single tuple of nested
-`factor_subfactors` (if present) and then factor-owned `parameter_slots` in schema order.
+`factor_subfactors` (if present) and then factor-owned `parameter_requirements` in schema order.
 """
 factor_inputs(::AbstractFactor) = ()
 factor_inputs(factor::Light) = (FactorDriver(factor.driver),)
 function factor_inputs(factor::Light{<:Union{Smith,Geider}})
-    return (FactorDriver(factor.driver), FactorProcessParameter(:maximum_rate))
+    return (FactorDriver(factor.driver), FactorProcessRequirement(:maximum_rate))
 end
 function factor_inputs(factor::Temperature)
     return if isnothing(factor.component)

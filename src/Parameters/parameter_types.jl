@@ -26,11 +26,11 @@ struct ConstantDefault{Value} <: AbstractDefaultProvider
     value::Value
 end
 
-"""A runtime model parameter whose storage is determined by scientific process slots.
+"""A runtime model parameter whose storage is determined by scientific process requirements.
 
 The stable parameter name is the key in the enclosing `parameters` NamedTuple. Scalar,
-vector, and matrix storage are inferred from the slots that bind the parameter and their
-realized process applicability; process slots therefore determine the storage axes.
+vector, and matrix storage are inferred from the requirements that bind the parameter and their
+realized process applicability; process requirements therefore determine the storage axes.
 """
 struct Parameter{Default<:AbstractDefaultProvider}
     default::Default
@@ -128,7 +128,7 @@ struct NoDefault <: AbstractDefaultProvider end
 """Default provider for a diameter-indexed vector parameter.
 
 The provider materializes `value` over the parameter's realized storage labels. For
-slot-bound [`Parameter`](@ref) values those labels come from process applicability; for a
+requirement-bound [`Parameter`](@ref) values those labels come from process applicability; for a
 [`ConstructionParameter`](@ref) they come from its explicit construction axis.
 """
 struct DiameterIndexedVectorDefault{Value,Fallback} <: AbstractDefaultProvider

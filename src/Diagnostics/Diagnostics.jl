@@ -21,7 +21,7 @@ using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, Quo
 using ..Construction: AgateBGC
 using ..Integrations: NPDPlankton
 using ..Runtime: ParameterizedBGC, ode_auxiliary_source, ode_auxiliary_values
-using ..Introspection: _process_rates, _process_matches
+using ..Introspection: _rate_specs_by_process, _process_matches
 
 export box_model_budget
 export box_model_mass_balance

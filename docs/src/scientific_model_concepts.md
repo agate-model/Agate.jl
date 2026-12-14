@@ -129,11 +129,11 @@ requires an explicitly defined process.
 
 ## Parameters and settings
 
-`Parameter` defines a numerical value used by biological processes or factors.
-Each process or factor declares named *slots*, such as `maximum_rate`, which
-are connected to model parameter names through `bindings`. Agate determines
-how a value is stored from the participating organisms and interactions;
-model authors do not need to prescribe the array layout.
+A formulation declares its parameter requirements. For example, a growth
+formulation needs `maximum_rate`. The process can connect that requirement
+to a model parameter using `bindings=(maximum_rate=:growth_rate,)`.
+The model defines `growth_rate` and its default in `parameter_definitions`.
+Agate determines the storage layout from the participating organisms and interactions.
 
 `ConstructionParameter` and `DerivedDefault` support parameters calculated
 from other values during construction, such as size-dependent predator–prey
@@ -159,13 +159,13 @@ so model users can change parameters and PFT sizes without writing their own
 
 | Interface               | Purpose                                         |
 |:----------------------- |:----------------------------------------------- |
-| `default_components`    | Define the scientific components                |
-| `default_processes`     | Define the biological processes                 |
+| `component_definitions` | Define the scientific components                |
+| `process_definitions`   | Define the biological processes                 |
 | `parameter_definitions` | Supply named parameters and defaults            |
 | `default_plankton_pfts` | Optionally name PFTs and their default sizes    |
 | `plankton_roles`        | Map user-facing roles to component names        |
 | `setting_definitions`   | Supply optional model-level scientific settings |
-| `select_formulation`    | Optionally select a named scientific variant    |
+| `select_variant`        | Optionally select a named scientific variant    |
 
 For example, an external model package may provide
 `default_plankton_pfts(::MyFamily)` returning

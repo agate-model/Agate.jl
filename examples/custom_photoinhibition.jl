@@ -38,7 +38,7 @@ using Agate.Processes:
     ModelDefinition,
     Monod,
     NutrientResponse,
-    ParameterSlot
+    ParameterRequirement
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
@@ -56,14 +56,14 @@ nothing #hide
 # ## Define the formulation
 #
 # `Photoinhibition` identifies the scientific equation. A formulation declares
-# its parameter slots, and the `Light` wrapper supplies the environmental
+# its parameter requirements, and the `Light` wrapper supplies the environmental
 # irradiance and the model-specific parameter bindings. The optimal irradiance
 # is strictly positive for every realized plankton class.
 
 struct Photoinhibition <: AbstractFormulation end
 
-function Agate.Processes.parameter_slots(::Photoinhibition)
-    return (ParameterSlot(:optimal_irradiance, (:plankton,); domain=:positive),)
+function Agate.Processes.parameter_requirements(::Photoinhibition)
+    return (ParameterRequirement(:optimal_irradiance, (:plankton,); domain=:positive),)
 end
 nothing #hide
 
@@ -76,7 +76,7 @@ Agate.Processes.factor_value(::Photoinhibition, I, I_opt) = (I / I_opt) * exp(1 
 nothing #hide
 
 # Use `Light` to read the prescribed PAR driver. Its binding associates
-# the `optimal_irradiance` slot with the model parameter of the same name.
+# the `optimal_irradiance` requirement with the model parameter of the same name.
 # The numerical optimum is supplied when the model is constructed.
 
 light_factor = Light(
@@ -112,13 +112,13 @@ processes = (;
     ),
 )
 
-parameters = (;
+parameter_definitions = (;
     maximum_growth_rate=Parameter(0.8 / day),
     optimal_irradiance=Parameter(100.0),
     nutrient_half_saturation=Parameter(0.2),
 )
 
-light_bgc = construct(ModelDefinition(; components, processes, parameters))
+light_bgc = construct(ModelDefinition(; components, processes, parameter_definitions))
 initial_conditions = (; N=5.0, P_1=0.1)
 tracer_index = tracer_indices(light_bgc)
 nothing #hide

@@ -38,9 +38,9 @@ using Agate.Processes:
     canonicalize_model,
     participants,
     PreferentialGrazing,
-    parameter_slots,
+    parameter_requirements,
     FactorPlanktonState,
-    FactorProcessParameter
+    FactorProcessRequirement
 
 import Agate.Processes: factor_inputs, factor_subfactors
 
@@ -56,8 +56,8 @@ function MultiDriverTestFactor(formulation; state_plankton=:P)
     return MultiDriverTestFactor(formulation, state_plankton, (scale=:environment_scale,))
 end
 Agate.Processes.authored_parameter_bindings(factor::MultiDriverTestFactor) = factor.bindings
-function Agate.Processes.parameter_slots(::ExternalTestFormulation)
-    return (Agate.Processes.ParameterSlot(:scale; domain=:positive),)
+function Agate.Processes.parameter_requirements(::ExternalTestFormulation)
+    return (Agate.Processes.ParameterRequirement(:scale; domain=:positive),)
 end
 function factor_inputs(factor::MultiDriverTestFactor)
     return (
@@ -75,8 +75,10 @@ end
 
 # Custom nested factors exercise the same compilation and diagnostic contracts as built-ins.
 struct ExternalCompositeFormulation <: AbstractFormulation end
-struct MissingProcessSlotFactor <: AbstractFactor end
-factor_inputs(::MissingProcessSlotFactor) = (FactorProcessParameter(:unavailable_rate),)
+struct MissingProcessRequirementFactor <: AbstractFactor end
+function factor_inputs(::MissingProcessRequirementFactor)
+    return (FactorProcessRequirement(:unavailable_rate),)
+end
 struct ExternalCompositeFactor <: AbstractFactor
     formulation::ExternalCompositeFormulation
     factors::NamedTuple
@@ -84,16 +86,20 @@ struct ExternalCompositeFactor <: AbstractFactor
 end
 Agate.Processes.authored_parameter_bindings(f::ExternalCompositeFactor) = f.bindings
 function factor_inputs(::ExternalCompositeFactor)
-    return (Agate.Processes.FactorDriver(:PAR), FactorProcessParameter(:maximum_rate))
+    return (Agate.Processes.FactorDriver(:PAR), FactorProcessRequirement(:maximum_rate))
 end
 factor_subfactors(f::ExternalCompositeFactor) = f.factors
-function Agate.Processes.parameter_slots(::ExternalCompositeFormulation)
+function Agate.Processes.parameter_requirements(::ExternalCompositeFormulation)
     return (
-        Agate.Processes.ParameterSlot(:minimum_scale, (:plankton,); domain=:positive),
-        Agate.Processes.ParameterSlot(:maximum_scale, (:plankton,); domain=:positive),
+        Agate.Processes.ParameterRequirement(
+            :minimum_scale, (:plankton,); domain=:positive
+        ),
+        Agate.Processes.ParameterRequirement(
+            :maximum_scale, (:plankton,); domain=:positive
+        ),
     )
 end
-function Agate.Processes.parameter_ordered_slots(::ExternalCompositeFormulation)
+function Agate.Processes.parameter_order_constraints(::ExternalCompositeFormulation)
     return (:minimum_scale => :maximum_scale,)
 end
 function Agate.Processes.factor_value(
@@ -104,21 +110,23 @@ end
 
 # External formulations use the same compiled wrappers as Agate's built-in responses.
 struct TestPhotoinhibition <: AbstractFormulation end
-function Agate.Processes.parameter_slots(::TestPhotoinhibition)
-    return (Agate.Processes.ParameterSlot(:optimum, (:plankton,); domain=:positive),)
+function Agate.Processes.parameter_requirements(::TestPhotoinhibition)
+    return (Agate.Processes.ParameterRequirement(:optimum, (:plankton,); domain=:positive),)
 end
 function Agate.Processes.factor_value(::TestPhotoinhibition, irradiance, optimum)
     return (irradiance / optimum) * exp(1 - irradiance / optimum)
 end
 
 struct TestPeakedTemperature <: AbstractFormulation end
-function Agate.Processes.parameter_slots(::TestPeakedTemperature)
+function Agate.Processes.parameter_requirements(::TestPeakedTemperature)
     return (
-        Agate.Processes.ParameterSlot(:minimum, (:plankton,)),
-        Agate.Processes.ParameterSlot(:maximum, (:plankton,)),
+        Agate.Processes.ParameterRequirement(:minimum, (:plankton,)),
+        Agate.Processes.ParameterRequirement(:maximum, (:plankton,)),
     )
 end
-Agate.Processes.parameter_ordered_slots(::TestPeakedTemperature) = (:minimum => :maximum,)
+function Agate.Processes.parameter_order_constraints(::TestPeakedTemperature)
+    return (:minimum => :maximum,)
+end
 function Agate.Processes.factor_value(::TestPeakedTemperature, T, minimum, maximum)
     minimum < T < maximum || return zero(T)
     return 4 * (T - minimum) * (maximum - T) / (maximum - minimum)^2
@@ -135,8 +143,9 @@ end
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
     )
     @test formulation(light) isa Smith
-    @test last(factor_inputs(light)).slot === :maximum_rate
-    @test last(factor_inputs(Light(Geider(); driver=:PAR))).slot === :maximum_rate
+    @test last(factor_inputs(light)).requirement_name === :maximum_rate
+    @test last(factor_inputs(Light(Geider(); driver=:PAR))).requirement_name ===
+        :maximum_rate
     @test formulation(response) isa Monod
     @test formulation(inhibited) isa InhibitedMonod
     @test formulation(parker) isa Parker1993
@@ -197,7 +206,9 @@ end
                 factors=(environment=MultiDriverTestFactor(ExternalTestFormulation()),),
             ),
         ),
-        parameters=(maximum_rate=Parameter(1.0), environment_scale=Parameter(0.5)),
+        parameter_definitions=(
+            maximum_rate=Parameter(1.0), environment_scale=Parameter(0.5)
+        ),
     )
     multi_driver_model = canonicalize_model(multi_driver_definition)
     @test driver_identities(multi_driver_model) == (:temperature, :wind)
@@ -223,7 +234,7 @@ end
                     plankton=:P, reference_resource=:N, factors=(; light, temperature)
                 ),
             ),
-            parameters=(;
+            parameter_definitions=(;
                 maximum_rate=Parameter(0.8),
                 light_optimum=Parameter(100.0),
                 cold_limit=Parameter(10.0),
@@ -275,7 +286,7 @@ end
                     ),
                 ),
             ),
-            parameters=multi_driver_definition.parameters,
+            parameter_definitions=multi_driver_definition.parameter_definitions,
         ),
     )
 
@@ -298,7 +309,7 @@ end
                 bindings=(; maximum_rate=:growth_capacity),
             ),
         ),
-        parameters=(
+        parameter_definitions=(
             growth_capacity=Parameter(2.0),
             half=Parameter(1.0),
             minimum_scale=Parameter(0.2),
@@ -337,19 +348,19 @@ end
         bgc, [0.9]; active_parameters=active
     )
 
-    invalid_slot = ModelDefinition(;
+    invalid_requirement = ModelDefinition(;
         components=multi_driver_definition.components,
         processes=(
             growth=Growth(;
                 plankton=:P,
                 reference_resource=:N,
-                factors=(; bad=MissingProcessSlotFactor()),
+                factors=(; bad=MissingProcessRequirementFactor()),
             ),
         ),
     )
     @test occursin(
-        "unqualified process parameter slot :unavailable_rate",
-        canonicalization_error_message(invalid_slot),
+        "unqualified process parameter requirement :unavailable_rate",
+        canonicalization_error_message(invalid_requirement),
     )
 
     invalid_growth = ModelDefinition(;
@@ -499,13 +510,17 @@ end
             :nonnegative
         end
     @test all(
-        slot.domain === expected(node, slot.name) for node in nodes for
-        slot in parameter_slots(node)
+        requirement.domain === expected(node, requirement.name) for node in nodes for
+        requirement in parameter_requirements(node)
     )
-    @test Tuple((slot.name, slot.axes) for slot in parameter_slots(Parker1993())) ==
-        ((:half_saturation, (:plankton,)), (:inhibitor_half_saturation, (:plankton,)))
+    @test Tuple(
+        (requirement.name, requirement.axes) for
+        requirement in parameter_requirements(Parker1993())
+    ) == ((:half_saturation, (:plankton,)), (:inhibitor_half_saturation, (:plankton,)))
     @test_throws ArgumentError Products((a=:A, b=:B); fractions=(a=:fa, b=:fb))
-    @test_throws ArgumentError Agate.Processes.ParameterSlot(:x, (:consumer, :consumer))
+    @test_throws ArgumentError Agate.Processes.ParameterRequirement(
+        :x, (:consumer, :consumer)
+    )
 end
 
 @testset "Canonicalization owns authored structure" begin
@@ -613,11 +628,11 @@ end
             "depends on derived parameter :b",
         ),
     )
-    for (label, parameters, fragment) in parameter_cases
+    for (label, parameter_definitions, fragment) in parameter_cases
         @testset "$label" begin
             message = canonicalization_error_message(
                 ModelDefinition(;
-                    components=NamedTuple(), processes=NamedTuple(), parameters
+                    components=NamedTuple(), processes=NamedTuple(), parameter_definitions
                 ),
             )
             @test occursin(fragment, message)
@@ -635,9 +650,9 @@ end
             bindings=(rate=:remineralization_rate,),
         ),
     )
-    for parameters in ((), (invalid=1,))
+    for parameter_definitions in ((), (invalid=1,))
         @test_throws ArgumentError canonicalize_model(
-            ModelDefinition(; components, processes, parameters)
+            ModelDefinition(; components, processes, parameter_definitions)
         )
     end
 end
@@ -665,7 +680,7 @@ end
         ModelDefinition(;
             components=(D=components.D, E=components.E, R=components.R),
             processes=(remineralization=qualified,),
-            parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
+            parameter_definitions=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
         ),
     )
     tracer_order = Agate.Introspection.tracer_names(qualified_model)
@@ -691,7 +706,7 @@ end
         ModelDefinition(;
             components=(P=components.P, Z=components.Z),
             processes=(mortality=shared,),
-            parameters=(
+            parameter_definitions=(
                 shared_mortality=ConstructionParameter(
                     ConstantDefault(0.1); axes=:plankton
                 ),
@@ -699,7 +714,8 @@ end
         ),
     )
     @test occursin(
-        "construction-only and cannot bind to a process slot", construction_bound_error
+        "construction-only and cannot bind to a process requirement",
+        construction_bound_error,
     )
 
     incompatible_axes_error = canonicalization_error_message(
@@ -715,7 +731,7 @@ end
                     unassimilated_products=:D,
                 ),
             ),
-            parameters=(
+            parameter_definitions=(
                 shared_mortality=Parameter(0.1),
                 half_saturation=Parameter(0.1),
                 palatability=Parameter(1.0),
@@ -738,7 +754,7 @@ end
                     ),
                 ),
             ),
-            parameters=(
+            parameter_definitions=(
                 maximum_rate=Parameter(0.1),
                 half_saturation=Parameter(0.1),
                 shared_interaction=Parameter(0.7),
@@ -751,7 +767,7 @@ end
         processes=(
             mortality=Mortality(Agate.Processes.LinearMortality(); plankton=(:P, :Z)),
         ),
-        parameters=(rate=Parameter(ConstantDefault(0.1)),),
+        parameter_definitions=(rate=Parameter(ConstantDefault(0.1)),),
     )
     @test_throws ArgumentError canonicalize_model(accidental)
 
@@ -765,7 +781,7 @@ end
                 bindings=(rate=(D=:remineralization_rate,),),
             ),
         ),
-        parameters=(remineralization_rate=Parameter(ConstantDefault(0.2)),),
+        parameter_definitions=(remineralization_rate=Parameter(ConstantDefault(0.2)),),
     )
     @test_throws ArgumentError canonicalize_model(missing_qualifier)
     @test_throws ArgumentError canonicalize_model(
@@ -779,7 +795,7 @@ end
                     bindings=(rate=(D=:D_rate, E=:E_rate, extra=:D_rate),),
                 ),
             ),
-            parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
+            parameter_definitions=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
         ),
     )
 
@@ -792,11 +808,11 @@ end
                 bindings=(missing=:shared_mortality,),
             ),
         ),
-        parameters=(shared_mortality=Parameter(ConstantDefault(0.1)),),
+        parameter_definitions=(shared_mortality=Parameter(ConstantDefault(0.1)),),
     )
     @test_throws ArgumentError canonicalize_model(unknown)
 
-    unknown_zero_slot = ModelDefinition(;
+    unknown_zero_requirement = ModelDefinition(;
         components=(P=components.P, D=components.D),
         processes=(
             growth=Growth(;
@@ -812,9 +828,9 @@ end
                 ),
             ),
         ),
-        parameters=(half_saturation=Parameter(ConstantDefault(0.1)),),
+        parameter_definitions=(half_saturation=Parameter(ConstantDefault(0.1)),),
     )
-    @test_throws ArgumentError canonicalize_model(unknown_zero_slot)
+    @test_throws ArgumentError canonicalize_model(unknown_zero_requirement)
 
     single_mortality = Mortality(
         Agate.Processes.LinearMortality(); plankton=:P, bindings=(rate=:x,)
@@ -829,12 +845,12 @@ end
             "must be used by at least one DerivedDefault",
         ),
     )
-    for (parameters, fragment) in lifecycle_cases
+    for (parameter_definitions, fragment) in lifecycle_cases
         message = canonicalization_error_message(
             ModelDefinition(;
                 components=(P=components.P,),
                 processes=(mortality=single_mortality,),
-                parameters,
+                parameter_definitions,
             ),
         )
         @test occursin(fragment, message)

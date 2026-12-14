@@ -1,4 +1,4 @@
-function process_rates(
+function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Remineralization}
     process = named.process
@@ -7,9 +7,9 @@ function process_rates(
     rates = RateSpec[]
 
     for source_component in process.sources
-        slots = getproperty(named.binding_refs.process, source_component)
+        binding_refs = getproperty(named.binding_refs.process, source_component)
         source = _scalar_component_target(layout, source_component)
-        rate_ref = slots.rate
+        rate_ref = binding_refs.rate
         rate = RateOp(
             process.formulation,
             (input_operand(layout, source), parameter_operand(rate_ref, context)),

@@ -12,7 +12,7 @@ using ..Components:
     reference_state,
     composition,
     component_entities
-using ..ModelFamilies: AbstractModelFamily, default_components, default_processes
+using ..ModelFamilies: AbstractModelFamily, component_definitions, process_definitions
 using ..Parameters: Parameter, ConstructionParameter, DerivedDefault, parameter_definitions
 using ..Library.Mortality: linear_loss
 using ..Library.Predation:
@@ -52,11 +52,11 @@ export Light, NutrientLimitation, Temperature
 export Growth, NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
-export ParameterSlot, FactorProcessParameter
+export ParameterRequirement, FactorProcessRequirement
 export process_id, formulation, factors
 export authored_parameter_bindings
 export participants
-export parameter_slots, parameter_ordered_slots
+export parameter_requirements, parameter_order_constraints
 
 include("factor_vocabulary.jl")
 include("process_declarations.jl")

@@ -399,7 +399,7 @@ end
 
 """Encode model configuration with a deterministic content hash.
 
-The hash identifies the recorded family, formulation, and construction inputs.
+The hash identifies the recorded family, variant, and construction inputs.
 Reproducible execution uses the selected model provider and its resolved Julia environment.
 """
 function encode_recipe(recipe::ModelRecipe)
@@ -407,10 +407,9 @@ function encode_recipe(recipe::ModelRecipe)
     return Dict{String,Any}(
         "schema" => MODEL_RECIPE_SCHEMA,
         "family" => String(recipe.family),
-        "formulation" => String(recipe.formulation),
+        "formulation" => String(recipe.variant),
         "realization" => realization,
-        "content_hash" =>
-            _recipe_hash(recipe.family, realization; formulation=recipe.formulation),
+        "content_hash" => _recipe_hash(recipe.family, realization; variant=recipe.variant),
     )
 end
 
@@ -435,7 +434,8 @@ function decode_recipe(document::AbstractDict)
     end
     document = _complete_object(document, keys_required, "Recipe document")
     family_id_value = _symbol(document["family"], "Recipe document.family")
-    formulation = _symbol(
+    # The v0.4 schema and its content hash use the original JSON key "formulation".
+    variant = _symbol(
         get(document, "formulation", "default"), "Recipe document.formulation"
     )
     realization = _decode_realization(
@@ -443,7 +443,7 @@ function decode_recipe(document::AbstractDict)
     )
     recipe = ModelRecipe(
         family_id_value,
-        formulation,
+        variant,
         realization.plankton_pfts,
         realization.parameter_overrides,
         realization.setting_overrides,
@@ -452,12 +452,11 @@ function decode_recipe(document::AbstractDict)
     )
     recorded_hash = _string(document["content_hash"], "Recipe document.content_hash")
     recorded_hash ==
-    _recipe_hash(family_id_value, _encode_realization(recipe); formulation, schema) ||
-        throw(
-            ArgumentError(
-                "Recipe document.content_hash does not match the canonical recipe content."
-            ),
-        )
+    _recipe_hash(family_id_value, _encode_realization(recipe); variant, schema) || throw(
+        ArgumentError(
+            "Recipe document.content_hash does not match the canonical recipe content."
+        ),
+    )
     return recipe
 end
 

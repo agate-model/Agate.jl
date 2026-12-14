@@ -1,6 +1,6 @@
 function _consumption_rate(
     formulation::PreferentialGrazing,
-    slots,
+    binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
     inventory::Symbol,
@@ -12,9 +12,9 @@ function _consumption_rate(
     inventory_operand = input_operand(context.layout, inventory)
     common_operands = (
         input_operand(context.layout, consumer),
-        parameter_operand(slots.maximum_rate, context, axis_positions),
-        parameter_operand(slots.half_saturation, context, axis_positions),
-        parameter_operand(slots.palatability, context, axis_positions),
+        parameter_operand(binding_refs.maximum_rate, context, axis_positions),
+        parameter_operand(binding_refs.half_saturation, context, axis_positions),
+        parameter_operand(binding_refs.palatability, context, axis_positions),
         shared_operands...,
     )
     reference_operands = if formulation.switching_exponent == 1
@@ -29,7 +29,7 @@ end
 
 function _consumption_rate(
     formulation::IvlevGrazing,
-    slots,
+    binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
     inventory::Symbol,
@@ -41,9 +41,9 @@ function _consumption_rate(
     operands = (
         input_operand(context.layout, inventory),
         input_operand(context.layout, consumer),
-        parameter_operand(slots.maximum_rate, context, axis_positions),
-        parameter_operand(slots.ivlev_coefficient, context, axis_positions),
-        parameter_operand(slots.palatability, context, axis_positions),
+        parameter_operand(binding_refs.maximum_rate, context, axis_positions),
+        parameter_operand(binding_refs.ivlev_coefficient, context, axis_positions),
+        parameter_operand(binding_refs.palatability, context, axis_positions),
         shared_operands...,
     )
     return RateOp(
@@ -53,7 +53,7 @@ end
 
 function _consumption_rate(
     formulation::LinearGrazing,
-    slots,
+    binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
     inventory::Symbol,
@@ -65,8 +65,8 @@ function _consumption_rate(
     operands = (
         input_operand(context.layout, inventory),
         input_operand(context.layout, consumer),
-        parameter_operand(slots.rate, context, axis_positions),
-        parameter_operand(slots.palatability, context, axis_positions),
+        parameter_operand(binding_refs.rate, context, axis_positions),
+        parameter_operand(binding_refs.palatability, context, axis_positions),
     )
     rate_factors = _factor_ops(context, named, axis_positions)
     return RateOp(formulation, operands; factors=rate_factors)
@@ -74,7 +74,7 @@ end
 
 function _consumption_rate(
     formulation::HeterotrophicConsumption,
-    slots,
+    binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
     consumer::Symbol,
@@ -85,9 +85,9 @@ function _consumption_rate(
     operands = (
         input_operand(context.layout, resource),
         input_operand(context.layout, consumer),
-        parameter_operand(slots.maximum_rate, context, axis_positions),
-        parameter_operand(slots.half_saturation, context, axis_positions),
-        parameter_operand(slots.substrate_preference, context, axis_positions),
+        parameter_operand(binding_refs.maximum_rate, context, axis_positions),
+        parameter_operand(binding_refs.half_saturation, context, axis_positions),
+        parameter_operand(binding_refs.substrate_preference, context, axis_positions),
         shared_operands...,
     )
     rate_factors = _factor_ops(context, named, axis_positions)
@@ -117,7 +117,7 @@ function _living_consumption_rates!(
     context::CompileContext,
     consumer,
     resource,
-    slots,
+    binding_refs,
     axis_positions,
     shared_operands::Tuple,
 )
@@ -130,13 +130,13 @@ function _living_consumption_rates!(
         named.semantic_facts.consumer_element_states, consumer.component
     )
     consumer_implicit = getproperty(context.definition.composition_refs, consumer.component)
-    assimilation = parameter_operand(slots.assimilation, context, axis_positions)
+    assimilation = parameter_operand(binding_refs.assimilation, context, axis_positions)
 
     for state_ref in state_refs
         resource_tracer = state_tracer(layout, state_ref, resource.component_index)
         rate = _consumption_rate(
             named.process.formulation,
-            slots,
+            binding_refs,
             context,
             named,
             resource_tracer,
@@ -179,14 +179,14 @@ function _heterotrophic_consumption_rates!(
     context::CompileContext,
     consumer,
     resource,
-    slots,
+    binding_refs,
     axis_positions,
     shared_operands::Tuple,
 )
     layout = context.layout
     rate = _consumption_rate(
         named.process.formulation,
-        slots,
+        binding_refs,
         context,
         named,
         consumer.tracer,
@@ -194,7 +194,7 @@ function _heterotrophic_consumption_rates!(
         axis_positions,
         shared_operands,
     )
-    assimilation = parameter_operand(slots.assimilation, context, axis_positions)
+    assimilation = parameter_operand(binding_refs.assimilation, context, axis_positions)
     consumer_element_states = getproperty(
         named.semantic_facts.consumer_element_states, consumer.component
     )
@@ -219,7 +219,7 @@ function _shared_consumption_operands(
     formulation::Union{PreferentialGrazing,IvlevGrazing},
     consumer,
     resources,
-    slots,
+    binding_refs,
     context::CompileContext,
 )
     layout = context.layout
@@ -228,7 +228,7 @@ function _shared_consumption_operands(
     )
     palatabilities = Tuple(
         parameter_operand(
-            slots.palatability,
+            binding_refs.palatability,
             context,
             (consumer=consumer.position, resource=resource.position),
         ) for resource in resources
@@ -246,13 +246,13 @@ function _shared_consumption_operands(
 end
 
 function _shared_consumption_operands(
-    ::LinearGrazing, consumer, resources, slots, context::CompileContext
+    ::LinearGrazing, consumer, resources, binding_refs, context::CompileContext
 )
     return ()
 end
 
 function _shared_consumption_operands(
-    ::HeterotrophicConsumption, consumer, resources, slots, context::CompileContext
+    ::HeterotrophicConsumption, consumer, resources, binding_refs, context::CompileContext
 )
     layout = context.layout
     resource_operands = Tuple(
@@ -262,8 +262,10 @@ function _shared_consumption_operands(
         begin
             axis_positions = (consumer=consumer.position, resource=resource.position)
             QuotientOp(
-                parameter_operand(slots.substrate_preference, context, axis_positions),
-                parameter_operand(slots.half_saturation, context, axis_positions),
+                parameter_operand(
+                    binding_refs.substrate_preference, context, axis_positions
+                ),
+                parameter_operand(binding_refs.half_saturation, context, axis_positions),
             )
         end for resource in resources
     )
@@ -278,20 +280,20 @@ _consumption_rate_appender(::IvlevGrazing) = _living_consumption_rates!
 _consumption_rate_appender(::LinearGrazing) = _living_consumption_rates!
 _consumption_rate_appender(::HeterotrophicConsumption) = _heterotrophic_consumption_rates!
 
-function process_rates(
+function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Consumption}
     layout = context.layout
     formulation = named.process.formulation
     consumers = _realize_participants(named.semantic_facts.consumer_states, layout)
     resources = _realize_participants(named.semantic_facts.resources, layout)
-    slots = named.binding_refs.process
+    binding_refs = named.binding_refs.process
     append_rates! = _consumption_rate_appender(formulation)
     rates = RateSpec[]
 
     for consumer in consumers
         shared_operands = _shared_consumption_operands(
-            formulation, consumer, resources, slots, context
+            formulation, consumer, resources, binding_refs, context
         )
         for resource in resources
             axis_positions = (consumer=consumer.position, resource=resource.position)
@@ -301,7 +303,7 @@ function process_rates(
                 context,
                 consumer,
                 resource,
-                slots,
+                binding_refs,
                 axis_positions,
                 shared_operands,
             )

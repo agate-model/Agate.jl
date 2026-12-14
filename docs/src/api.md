@@ -62,20 +62,20 @@ entity-indexed entries. Direct ODE parameter updates must preserve this equality
 Formulations are concrete scientific objects, such as
 `Light(Smith(); driver=:PAR)` and `Consumption(HeterotrophicConsumption(); ...)`.
 Numerical parameters are defined in the model parameter system. For example,
-`NutrientLimitation(FrankTNorm(); ...)` uses the Frank t-norm's declared `sharpness` parameter slot.
+`NutrientLimitation(FrankTNorm(); ...)` uses the Frank t-norm's declared `sharpness` parameter requirement.
 `FrankTNorm()` names the formulation; `Agate.Library.Nutrients.frank_tnorm` is the numerical
-kernel. Parameterized nodes bind their formulation-local slots directly to model-level parameter
-names with `bindings=(...)`. Omitted slots bind by the same name; a `Symbol` explicitly renames
-or shares one parameter, while a one-level qualifier map handles repeated slots such as
-source-specific remineralization. Formulations and factors are extended through Julia methods.
+kernel. Processes and factors use `bindings=(...)` to connect local requirements
+to model parameters. Without an explicit binding, Agate uses the requirement name.
+A `Symbol` can redirect several requirements to one parameter. A one-level qualifier
+map handles repeated requirements such as source-specific remineralization. Formulations and factors are extended through Julia methods.
 `Light` and `Temperature` accept custom `AbstractFormulation` subtypes with declared
-`parameter_slots` and a `factor_value` method. The wrappers resolve the
+`parameter_requirements` and a `factor_value` method. The wrappers resolve the
 environmental inputs and model parameter bindings. The
 [custom light](@ref custom_photoinhibition_example) and
 [custom temperature](@ref custom_temperature_response_example) examples demonstrate
 this interface with runnable box models. Use `AbstractFactor` when an additional
 input or nested factor contract is needed. Custom process topologies use
-`Processes.process_facts` and `Compilation.process_rates` to participate in
+`Processes.process_facts` and `Compilation.process_rate_specs` to participate in
 the same validation, canonicalization and construction pipeline as built-in
 processes.
 
@@ -126,15 +126,15 @@ Agate.Processes.authored_parameter_bindings
 
 ### Parameters and defaults
 
-The keyed parameter block separates runtime process parameters from construction-only inputs.
-Scientific slots and realized process applicability determine `Parameter` vector or matrix storage
+`ModelDefinition(; components, processes, parameter_definitions)` collects the model’s declarations.
+The `parameter_definitions` block separates runtime process parameters from construction-only inputs.
+Scientific requirements and realized process applicability determine `Parameter` vector or matrix storage
 automatically, so runtime parameters never restate axes. `ConstructionParameter` values feed
 `DerivedDefault` calculations during construction and subsequent trait evaluations;
 construction vectors declare their own axis, such as `axes=:consumer`, `axes=:resource`,
 or `axes=:plankton` for all SizeClasses. Family-level properties that affect
 the realized model but are not inputs to an individual process equation use
-`ModelSetting`. Slot-to-parameter relationships are authored beside each
-process or factor through `bindings=`.
+`ModelSetting`. A process or factor connects its requirements to model parameters through `bindings=`.
 
 ```@docs
 Agate.Parameters.Parameter
@@ -156,19 +156,21 @@ complete grazing model.
 ## Model families and reproducible configurations
 
 Named model families use the same process compiler as direct definitions. A `ModelRecipe`
-(`agate.model_recipe.v0.4`) records the family, **named formulation**, canonical PFT realization,
-parameter and setting overrides, sinking configuration, and bottom state. Formulation identity
-participates in recipe equality and content hashing. Existing `v0.3` recipes import as
+(`agate.model_recipe.v0.4`) records the family, **named variant**, canonical PFT realization,
+parameter and setting overrides, sinking configuration, and bottom state. The selected
+`recipe.variant` participates in equality and content hashing. The JSON key remains
+`"formulation"` so existing files retain their hashes. Existing `v0.3` recipes import as
 `:default` and can be exported using `v0.4`. The selected provider supplies the scientific
 definitions on replay; the Julia environment identifies their implementation. `ModelManifest`
-records resolved parameters and model settings.
+records resolved values in `manifest.parameter_values`, including construction inputs.
+`bgc.parameters` contains only the values used at runtime.
 
-External packages implement `AbstractModelFamily`, `default_components`, `default_processes`,
-`parameter_definitions`, and `family_id`. To provide another formulation, extend
-`ModelFamilies.select_formulation` to return a family variant with the **same** `family_id`:
+External packages implement `AbstractModelFamily`, `component_definitions`, `process_definitions`,
+`parameter_definitions`, and `family_id`. To provide another variant, extend
+`ModelFamilies.select_variant` to return a family variant with the **same** `family_id`:
 
 ```julia
-function Agate.ModelFamilies.select_formulation(::MyFamily, ::Val{:alternative})
+function Agate.ModelFamilies.select_variant(::MyFamily, ::Val{:alternative})
     return MyFamily{:alternative}()
 end
 ```
@@ -177,17 +179,17 @@ Each variant supplies its own process definitions, parameter defaults and
 `setting_definitions`. Scientific `ModelSetting` values (for example, elemental or diagnostic
 ratios) are separate from process parameters. Constructors translate package-specific keywords
 into `plankton_pfts`, `parameter_overrides`, and `setting_overrides`, and call
-`Construction.construct(family; formulation=:alternative, ...)`. A package may expose this as
+`Construction.construct(family; variant=:alternative, ...)`. A package may expose this as
 `MyModel.construct(:alternative)`. `construct_plus_recipe` captures the choice;
 `construct(family, recipe)` and `construct_plus_manifest` replay it. Select differentiable
 inputs from the reconstructed model with `active_parameters`. `plankton_realization` supports the
-same `formulation` keyword for named PFT size structures. `recipe_schema` reports the
+same `variant` keyword for named PFT size structures. `recipe_schema` reports the
 serialization version, and `import_recipe(path)` reads stored model configurations.
 
 ```@docs
 Agate.ModelFamilies.ModelSetting
 Agate.ModelFamilies.setting_definitions
-Agate.ModelFamilies.select_formulation
+Agate.ModelFamilies.select_variant
 Agate.Construction.ModelRecipe
 Agate.Construction.ModelManifest
 Agate.Construction.construct_plus_manifest
@@ -202,9 +204,9 @@ Agate.Construction.export_recipe
 Agate.Construction.import_recipe
 Agate.ModelFamilies.AbstractModelFamily
 Agate.Parameters.parameter_definitions
-Agate.ModelFamilies.default_components
+Agate.ModelFamilies.component_definitions
 Agate.ModelFamilies.default_plankton_pfts
-Agate.ModelFamilies.default_processes
+Agate.ModelFamilies.process_definitions
 ```
 
 ## Simulation and model inspection
@@ -237,7 +239,7 @@ Agate.Introspection.describe
 Agate.Introspection.tracer_names
 Agate.Introspection.tracer_indices
 Agate.Introspection.auxiliary_field_names
-Agate.Introspection.parameter_names
+Agate.Introspection.runtime_parameter_names
 Agate.Introspection.parameter_domains
 Agate.Introspection.pfts
 Agate.Introspection.plankton_tracers
@@ -245,7 +247,7 @@ Agate.Introspection.plankton_diameters
 Agate.Introspection.nonplankton_tracers
 Agate.Introspection.tracer_groups
 Agate.Introspection.interaction_matrix
-Agate.Introspection.realized_rates
+Agate.Introspection.realized_rate_records
 ```
 
 #### Interaction matrix introspection
@@ -348,14 +350,14 @@ Agate.Runtime.parameterized
 ### Custom processes and factors
 
 Extend [`process_facts`](@ref Agate.Processes.process_facts) and
-[`process_rates`](@ref Agate.Compilation.process_rates) to define a custom process.
+[`process_rate_specs`](@ref Agate.Compilation.process_rate_specs) to define a custom process.
 Each realized rate is represented by a [`RateSpec`](@ref Agate.Compilation.RateSpec).
 Parameterized processes use `process_parameter_operands` to resolve their
 operands. Custom factors declare their inputs and evaluate them with
-`factor_value`. A `FactorProcessParameter(:maximum_rate)` input reads the enclosing
-process's `maximum_rate` slot, respecting the process's authored parameter binding.
+`factor_value`. A `FactorProcessRequirement(:maximum_rate)` input reads the enclosing
+process's `maximum_rate` requirement, respecting the process's authored parameter binding.
 Inputs are supplied in `factor_inputs` tuple order, followed by a tuple of nested
-factors when present, then the factor's own parameter slots in declaration order.
+factors when present, then the factor's own parameter requirements in declaration order.
 See [Implementing a custom light response](@ref custom_photoinhibition_example)
 for a new formulation, and [Implementing a custom temperature response](@ref custom_temperature_response_example)
 for coupled parameter bounds in a runnable model.
@@ -365,20 +367,20 @@ specific rates for custom formulations.
 ```@docs
 Agate.Processes.CanonicalProcess
 Agate.Processes.process_id
-Agate.Processes.ParameterSlot
-Agate.Processes.parameter_slots
-Agate.Processes.parameter_ordered_slots
+Agate.Processes.ParameterRequirement
+Agate.Processes.parameter_requirements
+Agate.Processes.parameter_order_constraints
 Agate.Processes.process_facts
 Agate.Processes.FactorDriver
 Agate.Processes.FactorComponent
 Agate.Processes.FactorPlanktonState
-Agate.Processes.FactorProcessParameter
+Agate.Processes.FactorProcessRequirement
 Agate.Processes.factor_inputs
 Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
 Agate.Processes.factor_value
 Agate.Compilation.CompileContext
-Agate.Compilation.process_rates
+Agate.Compilation.process_rate_specs
 Agate.Compilation.RateSpec
 Agate.Compilation.process_parameter_operands
 Agate.Processes.specific_rate_roles
