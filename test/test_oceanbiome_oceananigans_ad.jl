@@ -1,22 +1,18 @@
 using Agate
 using Agate.Runtime: active_parameters, realize_parameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw
-using Agate.Parameters: DiameterIndexedVectorDefault, Parameter
+using Agate.Parameters: DiameterIndexedVectorDefault
 using Enzyme
 using OceanBioME
 using Oceananigans
 using Oceananigans.Architectures: CPU
 using Test
 
+include("spatial_growth.jl")
+
 # The same parameterized Agate model is stepped directly and through OceanBioME.
 function _spatial_ad_endpoint!(p, model, dt, nsteps)
-    biology = model.biogeochemistry
-    runtime = if hasproperty(biology, :underlying_biogeochemistry)
-        biology.underlying_biogeochemistry
-    else
-        biology
-    end
-    copyto!(runtime.parameters.p, p)
+    set_growth_rates!(model, p)
     return _spatial_endpoint!(model, dt, nsteps)
 end
 
@@ -36,27 +32,8 @@ end
         topology=(Oceananigans.Flat, Oceananigans.Flat, Oceananigans.Bounded),
     )
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
-    definition = Agate.ModelDefinition(;
-        components=(
-            N=Agate.Components.Pool(:nitrogen),
-            P=Agate.Components.Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[2.0],
-            ),
-        ),
-        processes=(
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=:N,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-            ),
-        ),
-        parameter_definitions=(;
-            maximum_growth_rate=Parameter(
-                DiameterIndexedVectorDefault(law(mu, 0.0); default=0)
-            ),
-        ),
+    definition = spatial_growth_definition(
+        DiameterIndexedVectorDefault(law(mu, 0.0); default=0)
     )
     bgc = Agate.Construction.construct(definition; grid)
     derived = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
