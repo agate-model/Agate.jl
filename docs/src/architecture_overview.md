@@ -131,7 +131,7 @@ through space.
 | Agate with Oceananigans        | Biological tracer tendencies and sinking properties.    | Oceananigans handles spatial fields, transport and time stepping.                                                |
 | FrankenLOBSTER with OceanBioME | Size-structured plankton growth, grazing and mortality. | OceanBioME's LOBSTER provides the nutrient and detritus processes; Oceananigans advances the spatial simulation. |
 
-For example, `FrankenLOBSTER.construct(; grid)` creates an Agate-based
+For example, `FrankenLOBSTER.construct_plankton(; grid)` creates an Agate-based
 plankton component. Passing that component as `plankton` to OceanBioME's
 `LOBSTER(grid; plankton, ...)` includes its growth, grazing and mortality in
 the larger nutrient--plankton--detritus model. The `NPDPlankton` adapter maps
