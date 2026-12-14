@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>A seasonal bloom in an OceanBioME box model · Agate.jl</title><meta name="title" content="A seasonal bloom in an OceanBioME box model · Agate.jl"/><meta property="og:title" content="A seasonal bloom in an OceanBioME box model · Agate.jl"/><meta property="twitter:title" content="A seasonal bloom in an OceanBioME box model · Agate.jl"/><meta name="description" content="Documentation for Agate.jl."/><meta property="og:description" content="Documentation for Agate.jl."/><meta property="twitter:description" content="Documentation for Agate.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="Agate.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Agate.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Using models</span><ul><li><a class="tocitem" href="../../quick_start/">Quick start</a></li><li><input class="collapse-toggle" id="menuitem-2-2" type="checkbox"/><label class="tocitem" for="menuitem-2-2"><span class="docs-label">Available models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../onyx/">Onyx</a></li><li><a class="tocitem" href="../../frankenlobster/">FrankenLOBSTER.jl</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-3" type="checkbox" checked/><label class="tocitem" for="menuitem-2-3"><span class="docs-label">Running simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../sciml_box_model/">Onyx in a SciML box model</a></li><li class="is-active"><a class="tocitem" href>A seasonal bloom in an OceanBioME box model</a><ul class="internal"><li><a class="tocitem" href="#Define-the-plankton"><span>Define the plankton</span></a></li><li><a class="tocitem" href="#Connect-the-plankton-to-LOBSTER"><span>Connect the plankton to LOBSTER</span></a></li><li><a class="tocitem" href="#Run-for-one-year"><span>Run for one year</span></a></li><li><a class="tocitem" href="#Follow-nitrogen-through-the-bloom"><span>Follow nitrogen through the bloom</span></a></li></ul></li><li><a class="tocitem" href="../1D_column/">1D BATS-like water column</a></li></ul></li><li><a class="tocitem" href="../plotting_helpers/">Plotting example results</a></li><li><input class="collapse-toggle" id="menuitem-2-5" type="checkbox"/><label class="tocitem" for="menuitem-2-5"><span class="docs-label">Configuring existing models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../configuring_models/">Overview</a></li><li><a class="tocitem" href="../size_structure/">Size structure</a></li><li><a class="tocitem" href="../predator_prey_palatability/">Predator-prey palatability</a></li><li><a class="tocitem" href="../named_pfts/">Comparing phytoplankton light strategies</a></li><li><a class="tocitem" href="../allometric_relationships/">Allometric parameters</a></li><li><a class="tocitem" href="../export_model_recipe/">Saving and replaying model configurations</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-6" type="checkbox"/><label class="tocitem" for="menuitem-2-6"><span class="docs-label">Diagnostics</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../biogeochemical_diagnostics/">Biogeochemical diagnostics</a></li><li><a class="tocitem" href="../process_diagnostics/">Recording diagnostics</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-7" type="checkbox"/><label class="tocitem" for="menuitem-2-7"><span class="docs-label">Sensitivity and differentiation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../differentiation/">Differentiable modelling</a></li><li><a class="tocitem" href="../forward_mode_ad_onyx_sensitivity/">Forward-mode AD in a SciML box model</a></li><li><a class="tocitem" href="../forward_mode_ad_column/">Forward-mode AD in a 1D column</a></li><li><a class="tocitem" href="../reverse_mode_ad_column/">Reverse-mode AD in a 1D column</a></li></ul></li></ul></li><li><span class="tocitem">Defining models</span><ul><li><a class="tocitem" href="../../defining_models/">Overview</a></li><li><a class="tocitem" href="../../scientific_model_concepts/">Scientific model concepts</a></li><li><a class="tocitem" href="../derived_interaction_parameters/">Derived interaction parameters</a></li><li><a class="tocitem" href="../custom_photoinhibition/">Implementing a custom light response</a></li><li><a class="tocitem" href="../custom_temperature_response/">Implementing a custom temperature response</a></li><li><a class="tocitem" href="../mixotrophy/">Model with mixotrophy</a></li><li><a class="tocitem" href="../detritus_bacteria/">Model with bacterioplankton</a></li></ul></li><li><a class="tocitem" href="../../library/">Scientific formulation library</a></li><li><a class="tocitem" href="../../api/">API reference</a></li><li><span class="tocitem">Developing Agate</span><ul><li><a class="tocitem" href="../../contributing/">Contributing</a></li><li><a class="tocitem" href="../../architecture_overview/">Architecture and compiler internals</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Using models</a></li><li><a class="is-disabled">Running simulations</a></li><li class="is-active"><a href>A seasonal bloom in an OceanBioME box model</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>A seasonal bloom in an OceanBioME box model</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl/blob/main/examples/npd_plankton.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="npd_plankton_example"><a class="docs-heading-anchor" href="#npd_plankton_example">A seasonal bloom in an OceanBioME box model</a><a id="npd_plankton_example-1"></a><a class="docs-heading-anchor-permalink" href="#npd_plankton_example" title="Permalink"></a></h1><p>Where does the nitrogen in a phytoplankton bloom go? Follow one population for a year in a well-mixed parcel of water. Agate describes growth and mortality. OceanBioME&#39;s LOBSTER recycles the nitrogen released by dying cells.</p><pre><code class="language-julia hljs">using Agate
+using Agate.Components: Plankton, Pool
+using Agate.Processes:
+    Growth,
+    Light,
+    Smith,
+    Monod,
+    NutrientResponse,
+    Mortality,
+    LinearMortality,
+    ModelDefinition
+using Agate.Parameters: Parameter
+using Agate.Construction: construct
+using Agate.Integrations: NPDPlankton
+using OceanBioME: BoxModelGrid, BoxModel, PrescribedPhotosyntheticallyActiveRadiation
+using OceanBioME.Models.NutrientsPlanktonDetritusModels: LOBSTER
+using Oceananigans
+using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
+using Oceananigans.Fields: FunctionField
+using Oceananigans.Units: day, hour</code></pre><h2 id="Define-the-plankton"><a class="docs-heading-anchor" href="#Define-the-plankton">Define the plankton</a><a id="Define-the-plankton-1"></a><a class="docs-heading-anchor-permalink" href="#Define-the-plankton" title="Permalink"></a></h2><p>Start with the Monod growth model from <a href="../../defining_models/#defining_models_guide">Defining models</a>. Name the nutrient <code>NO₃</code> to match LOBSTER&#39;s nitrate tracer. Add a light response to growth and route mortality to dissolved organic matter.</p><pre><code class="language-julia hljs">components = (;
+    NO₃=Pool(:nitrogen),
+    dissolved_waste=Pool(:nitrogen),
+    P=Plankton(;
+        states=(; nitrogen=:nitrogen), reference_state=:nitrogen, size_structure=[1.0]
+    ),
+)
+
+growth = Growth(;
+    plankton=:P,
+    reference_resource=:NO₃,
+    bindings=(; maximum_rate=:growth_rate),
+    factors=(;
+        light=Light(Smith(); driver=:PAR),
+        nutrients=NutrientResponse(
+            Monod(); resource=:NO₃, bindings=(; half_saturation=:half_saturation)
+        ),
+    ),
+)
+mortality = Mortality(
+    LinearMortality();
+    plankton=:P,
+    products=:dissolved_waste,
+    bindings=(; rate=:mortality_rate),
+)</code></pre><p>Growth and mortality rates are in s⁻¹. The light response has an initial slope <code>alpha</code> in s⁻¹ per W m⁻². The half-saturation concentration is in mmol N m⁻³.</p><pre><code class="language-julia hljs">parameter_definitions = (;
+    growth_rate=Parameter(0.5 / day),
+    alpha=Parameter(0.006 / day),
+    half_saturation=Parameter(0.2),
+    mortality_rate=Parameter(0.08 / day),
+)
+definition = ModelDefinition(;
+    components, processes=(; growth, mortality), parameter_definitions
+)</code></pre><h2 id="Connect-the-plankton-to-LOBSTER"><a class="docs-heading-anchor" href="#Connect-the-plankton-to-LOBSTER">Connect the plankton to LOBSTER</a><a id="Connect-the-plankton-to-LOBSTER-1"></a><a class="docs-heading-anchor-permalink" href="#Connect-the-plankton-to-LOBSTER" title="Permalink"></a></h2><p><code>NPDPlankton</code> tells OceanBioME which population Agate supplies and which nutrient it consumes. The settings give the carbon and chlorophyll ratios per unit nitrogen. Only the living population adds a tracer.</p><pre><code class="language-julia hljs">grid = BoxModelGrid()
+plankton = NPDPlankton(
+    construct(definition; grid);
+    owned_components=(:P,),
+    phytoplankton_components=(:P,),
+    nutrient_tracers=(:NO₃,),
+    settings=(carbon_ratio=6.56, chlorophyll_ratio=1.31),
+)
+required_biogeochemical_tracers(plankton)
+(:P_1,)</code></pre><p>We start in midwinter. Photosynthetically active radiation (PAR) rises from 2 to 122 W m⁻² and falls again. Sharing a clock with the box keeps the prescribed light field in step with the simulation.</p><pre><code class="language-julia hljs">seasonal_light(t) = 2 + 60 * (1 - cos(2π * t / (365day)))
+clock = Clock(; time=0.0)
+PAR = FunctionField{Center,Center,Center}(seasonal_light, grid; clock)
+light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
+bgc = LOBSTER(grid; plankton, light_attenuation)
+required_biogeochemical_tracers(bgc.underlying_biogeochemistry)
+(:NO₃, :NH₄, :P_1, :DOM, :sPOM, :bPOM)</code></pre><p>LOBSTER supplies the nitrate, ammonium and detritus tracers. <code>dissolved_waste</code> sends a flux into <code>DOM</code>, so it needs no initial concentration.</p><h2 id="Run-for-one-year"><a class="docs-heading-anchor" href="#Run-for-one-year">Run for one year</a><a id="Run-for-one-year-1"></a><a class="docs-heading-anchor-permalink" href="#Run-for-one-year" title="Permalink"></a></h2><p>Initialise concentrations in mmol N m⁻³. Advance the box in hourly steps and save the tracer concentrations once a day.</p><pre><code class="language-julia hljs">box = BoxModel(; biogeochemistry=bgc, clock)
+set!(box; NO₃=1.0, P_1=0.1, NH₄=0.0, DOM=0.0, sPOM=0.0, bPOM=0.0)
+
+filename = &quot;npd_plankton_box.jld2&quot;
+simulation = Simulation(box; Δt=hour, stop_time=365day, verbose=false)
+simulation.output_writers[:fields] = JLD2Writer(
+    box, box.fields; filename, schedule=TimeInterval(day), overwrite_files=true
+)
+run!(simulation)</code></pre><h2 id="Follow-nitrogen-through-the-bloom"><a class="docs-heading-anchor" href="#Follow-nitrogen-through-the-bloom">Follow nitrogen through the bloom</a><a id="Follow-nitrogen-through-the-bloom-1"></a><a class="docs-heading-anchor-permalink" href="#Follow-nitrogen-through-the-bloom" title="Permalink"></a></h2><p>Read the daily output with the <a href="../plotting_helpers/#plotting_helpers">plotting helpers</a>. The two particulate pools stay empty because all mortality goes to DOM.</p><pre><code class="language-julia hljs">using CairoMakie:
+    Figure, Axis, lines!, band!, axislegend, hidexdecorations!, rowsize!, Relative
+include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
+using .AgateExamplePlots: load_box_timeseries
+
+times, n = load_box_timeseries(filename, (:NO₃, :P_1, :DOM, :NH₄))
+time_days = times ./ day
+light = seasonal_light.(times)
+
+fig = Figure(; size=(900, 600), fontsize=16)
+sun = Axis(fig[1, 1]; ylabel=&quot;PAR (W m⁻²)&quot;, title=&quot;Seasonal light&quot;, titlealign=:left)
+band!(sun, time_days, 0 .* light, light; color=(:goldenrod, 0.18))
+lines!(sun, time_days, light; color=:darkgoldenrod, linewidth=3)
+hidexdecorations!(sun; grid=false)
+rowsize!(fig.layout, 1, Relative(0.28))
+
+ax = Axis(
+    fig[2, 1];
+    xlabel=&quot;Time (days)&quot;,
+    ylabel=&quot;Nitrogen (mmol N m⁻³)&quot;,
+    title=&quot;Nitrogen uptake and recycling&quot;,
+    titlealign=:left,
+)
+lines!(ax, time_days, n.P_1; label=&quot;Phytoplankton&quot;, color=:seagreen, linewidth=3)
+lines!(ax, time_days, n.NO₃; label=&quot;Nitrate&quot;, color=:royalblue, linewidth=3)
+lines!(ax, time_days, n.DOM; label=&quot;Dissolved organic matter&quot;, color=:sienna, linewidth=3)
+lines!(ax, time_days, n.NH₄; label=&quot;Ammonium&quot;, color=:darkorchid, linewidth=3)
+axislegend(ax; position=:rt, framevisible=false)
+fig</code></pre><p><img src="../npd_plankton-16.png" alt/></p><p>Phytoplankton peak near day 90, long before the brightest day of the year. As nitrate runs low, growth slows and mortality transfers nitrogen into DOM. LOBSTER converts DOM to ammonium and then ammonium to nitrate. Nitrate accumulates again as light declines and uptake slows.</p><p>For a size-structured community with grazing and bacteria, explore <a href="../../frankenlobster/#FrankenLOBSTER">FrankenLOBSTER.jl</a>.</p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../sciml_box_model/">« Onyx in a SciML box model</a><a class="docs-footer-nextpage" href="../1D_column/">1D BATS-like water column »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Monday 14 December 2026 22:44">Monday 14 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
