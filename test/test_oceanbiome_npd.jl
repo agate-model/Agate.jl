@@ -17,6 +17,8 @@ using OceanBioME.Models.NutrientsPlanktonDetritusModels:
 using OceanBioME.Models.NutrientsPlanktonDetritusModels.NutrientsModels:
     Nutrients, NitrateAmmonia, N, PO₄
 
+include("np_growth.jl")
+
 npd_test_cell(x) = fill(x, 1, 1, 1)
 function npd_test_fields(; NO₃=1.0, NH₄=0.1, DOM=0.5, P_1=1.0, T=20.0)
     return (
@@ -275,24 +277,7 @@ end
     settings = (carbon_ratio=6.56, chlorophyll_ratio=1.31)
 
     # Native NH4 remains available but is not consumed by an NO3-only Agate model.
-    definition = Agate.ModelDefinition(;
-        components=(
-            NO₃=Agate.Components.Pool(:nitrogen),
-            P=Agate.Components.Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[1.0],
-            ),
-        ),
-        processes=(
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=:NO₃,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-            ),
-        ),
-        parameter_definitions=(maximum_growth_rate=Agate.Parameters.Parameter(1.0),),
-    )
+    definition = np_growth_definition(1.0; nutrient_tracer=:NO₃, diameter=1.0)
     single = NPDPlankton(
         Agate.Construction.construct(definition; grid);
         owned_components=(:P,),

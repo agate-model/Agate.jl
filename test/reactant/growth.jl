@@ -1,13 +1,13 @@
 using Agate.Runtime: active_parameters, parameterized
 using Oceananigans.Architectures: CPU, ReactantState
 
-include("../spatial_growth.jl")
+include("../np_growth.jl")
 
 function growth_column(arch, rate; wrapped)
     grid = RectilinearGrid(
         arch, Float32; size=4, z=(-4.0f0, 0.0f0), topology=(Flat, Flat, Bounded)
     )
-    bgc = Agate.Construction.construct(spatial_growth_definition(rate); grid)
+    bgc = Agate.Construction.construct(np_growth_definition(rate); grid)
     if arch isa ReactantState
         # Select inputs on the host and keep construction metadata out of the trace.
         active = active_parameters(bgc; maximum_growth_rate=(:P_1,))

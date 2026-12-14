@@ -1,18 +1,18 @@
-# Nitrogen transfer from one nutrient pool to a single plankton size class.
-function spatial_growth_definition(rate)
+# Nutrient–plankton (NP) model with one nitrogen pool and one plankton size class.
+function np_growth_definition(rate; nutrient_tracer=:N, diameter=2.0)
     return Agate.ModelDefinition(;
-        components=(
-            N=Agate.Components.Pool(:nitrogen),
+        components=(;
+            nutrient_tracer => Agate.Components.Pool(:nitrogen),
             P=Agate.Components.Plankton(;
                 states=(nitrogen=:nitrogen,),
                 reference_state=:nitrogen,
-                size_structure=[2.0],
+                size_structure=[diameter],
             ),
         ),
         processes=(
             growth=Agate.Processes.Growth(;
                 plankton=:P,
-                reference_resource=:N,
+                reference_resource=nutrient_tracer,
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),

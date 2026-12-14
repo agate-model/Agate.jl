@@ -8,7 +8,7 @@ using Oceananigans
 using Oceananigans.Architectures: CPU
 using Test
 
-include("spatial_growth.jl")
+include("np_growth.jl")
 
 # The same parameterized Agate model is stepped directly and through OceanBioME.
 function _spatial_ad_endpoint!(p, model, dt, nsteps)
@@ -32,9 +32,7 @@ end
         topology=(Oceananigans.Flat, Oceananigans.Flat, Oceananigans.Bounded),
     )
     law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
-    definition = spatial_growth_definition(
-        DiameterIndexedVectorDefault(law(mu, 0.0); default=0)
-    )
+    definition = np_growth_definition(DiameterIndexedVectorDefault(law(mu, 0.0); default=0))
     bgc = Agate.Construction.construct(definition; grid)
     derived = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
     p = realize_parameters(derived, derived.values)
