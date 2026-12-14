@@ -46,5 +46,5 @@ and [save and replay a configuration](@ref export_model_recipe).
 [FrankenLOBSTER.jl](@ref FrankenLOBSTER) is another model package. It combines
 Agate's plankton with OceanBioME's
 [`LOBSTER`](https://oceanbiome.github.io/OceanBioME.jl/stable/model_components/biogeochemical/LOBSTER/)
-model. See the [FrankenLOBSTER example](@ref frankenlobster_example) for a
-complete simulation.
+model. The [seasonal bloom example](@ref npd_plankton_example) shows how
+the same coupling works for a single phytoplankton population.
