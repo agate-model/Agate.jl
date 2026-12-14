@@ -16,7 +16,7 @@ using Agate.Processes:
     ModelDefinition,
     Monod,
     NutrientResponse,
-    ParameterSlot
+    ParameterRequirement
 using Agate.Runtime: ode_problem
 using OrdinaryDiffEq: Tsit5, solve
 using SciMLBase: successful_retcode
@@ -24,15 +24,15 @@ using Oceananigans.Units: day
 using CairoMakie
 
 include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
-using .AgateExamplePlots: plot_tracer_timeseries</code></pre><h2 id="Define-the-formulation"><a class="docs-heading-anchor" href="#Define-the-formulation">Define the formulation</a><a id="Define-the-formulation-1"></a><a class="docs-heading-anchor-permalink" href="#Define-the-formulation" title="Permalink"></a></h2><p><code>PeakedTemperature</code> identifies the equation. Its two parameter slots are realized for each plankton class. The ordered-slot declaration enforces <code>minimum_temperature &lt; maximum_temperature</code> during construction and parameter updates, keeping the physiological temperature interval meaningful. The <code>Temperature</code> wrapper below reads the prescribed <code>temperature</code> driver.</p><pre><code class="language-julia hljs">struct PeakedTemperature &lt;: AbstractFormulation end
+using .AgateExamplePlots: plot_tracer_timeseries</code></pre><h2 id="Define-the-formulation"><a class="docs-heading-anchor" href="#Define-the-formulation">Define the formulation</a><a id="Define-the-formulation-1"></a><a class="docs-heading-anchor-permalink" href="#Define-the-formulation" title="Permalink"></a></h2><p><code>PeakedTemperature</code> identifies the equation. It requires two temperatures for each plankton class. The ordering constraint enforces <code>minimum_temperature &lt; maximum_temperature</code> during construction and parameter updates, keeping the physiological temperature interval meaningful. The <code>Temperature</code> wrapper below reads the prescribed <code>temperature</code> driver.</p><pre><code class="language-julia hljs">struct PeakedTemperature &lt;: AbstractFormulation end
 
-function Agate.Processes.parameter_slots(::PeakedTemperature)
+function Agate.Processes.parameter_requirements(::PeakedTemperature)
     return (
-        ParameterSlot(:minimum_temperature, (:plankton,)),
-        ParameterSlot(:maximum_temperature, (:plankton,)),
+        ParameterRequirement(:minimum_temperature, (:plankton,)),
+        ParameterRequirement(:maximum_temperature, (:plankton,)),
     )
 end
-function Agate.Processes.parameter_ordered_slots(::PeakedTemperature)
+function Agate.Processes.parameter_order_constraints(::PeakedTemperature)
     return (:minimum_temperature =&gt; :maximum_temperature,)
 end</code></pre><p><code>factor_value</code> evaluates the dimensionless thermal multiplier. It returns zero outside the physiological interval and follows the peaked curve inside.</p><pre><code class="language-julia hljs">function Agate.Processes.factor_value(::PeakedTemperature, T, minimum, maximum)
     minimum &lt; T &lt; maximum || return zero(T)
@@ -65,14 +65,14 @@ processes = (;
     ),
 )
 
-parameters = (;
+parameter_definitions = (;
     maximum_growth_rate=Parameter(0.8 / day),
     minimum_temperature=Parameter(10.0),
     maximum_temperature=Parameter(30.0),
     nutrient_half_saturation=Parameter(0.2),
 )
 
-bgc = construct(ModelDefinition(; components, processes, parameters))
+bgc = construct(ModelDefinition(; components, processes, parameter_definitions))
 initial_conditions = (; N=5.0, P_1=0.1)
 tracer_index = tracer_indices(bgc)</code></pre><h2 id="Simulate-different-temperatures"><a class="docs-heading-anchor" href="#Simulate-different-temperatures">Simulate different temperatures</a><a id="Simulate-different-temperatures-1"></a><a class="docs-heading-anchor-permalink" href="#Simulate-different-temperatures" title="Permalink"></a></h2><p>Each simulation starts with the same nitrogen and plankton concentrations. Only the prescribed temperature changes. The 8-degree treatment is below the lower limit, 20 degrees is optimal, and 15 and 28 degrees give intermediate growth responses.</p><pre><code class="language-julia hljs">function simulate_temperature(bgc, T)
     problem = ode_problem(bgc, initial_conditions, 4day; auxiliary=(; temperature=T))
@@ -107,4 +107,4 @@ response_at_28 = only(
 )
 @assert isapprox(response_at_28, 0.36)
 response_at_28
-0.36</code></pre><p>The <a href="../../biogeochemical_diagnostics/#biogeochemical_diagnostics_guide">biogeochemical diagnostics guide</a> describes the other process and factor selectors.</p><p>Custom scientific responses can be contributed to Agate.jl for reuse across models. See the <a href="../../contributing/">contributor guide</a> to get involved.</p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../custom_photoinhibition/">« Implementing a custom light response</a><a class="docs-footer-nextpage" href="../mixotrophy/">Model with mixotrophy »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Sunday 13 December 2026 22:05">Sunday 13 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+0.36</code></pre><p>The <a href="../../biogeochemical_diagnostics/#biogeochemical_diagnostics_guide">biogeochemical diagnostics guide</a> describes the other process and factor selectors.</p><p>Custom scientific responses can be contributed to Agate.jl for reuse across models. See the <a href="../../contributing/">contributor guide</a> to get involved.</p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../custom_photoinhibition/">« Implementing a custom light response</a><a class="docs-footer-nextpage" href="../mixotrophy/">Model with mixotrophy »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Monday 14 December 2026 11:33">Monday 14 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
