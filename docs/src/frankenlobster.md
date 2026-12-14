@@ -173,9 +173,14 @@ workflow.
 ## Constructor API
 
 Use `construct_plankton` when supplying only the living community to OceanBioME.
-For a coupled configuration, `FrankenLOBSTER.construct(; grid)` returns both
-`plankton` and `detritus`. Pass both to `LOBSTER(grid; components...)` where
-`components` is the returned named tuple.
+To supply both plankton and detritus, use `construct`. For the box model,
+reuse the prescribed light field from the first example.
+
+```@example frankenlobster_model
+components = FrankenLOBSTER.construct(; grid);
+coupled_bgc = LOBSTER(grid; components..., light_attenuation);
+keys(components)
+```
 
 ```@docs
 FrankenLOBSTER.construct_plankton
