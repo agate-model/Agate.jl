@@ -8,14 +8,14 @@ struct CompileContext{
 end
 
 """
-    process_rates(named::CanonicalProcess, context::CompileContext)
+    process_rate_specs(named::CanonicalProcess, context::CompileContext)
 
 Lower one canonical process to a tuple of [`RateSpec`](@ref Agate.Compilation.RateSpec)
 records, one per realized biological rate. Custom processes may extend this hook
 through `CanonicalProcess{Process}` for their concrete process type. Use
 `process_parameter_operands` to obtain process-owned parameter operands.
 """
-function process_rates(named::CanonicalProcess, context::CompileContext)
+function process_rate_specs(named::CanonicalProcess, context::CompileContext)
     return throw(
         ArgumentError(
             "no compiler lowering is defined for process type $(typeof(named.process))"
@@ -77,12 +77,12 @@ function input_operand(layout::ModelLayout, identity::Symbol)
     return InputOp{getproperty(layout.input_indices, identity)}()
 end
 
-"""Resolve one canonical parameter slot directly from realized entity identity."""
+"""Resolve a parameter binding to an operand using the realized entity positions."""
 function parameter_operand(
     binding::ParameterBinding, plan::ParameterPlan, axis_positions::NamedTuple=NamedTuple()
 )
-    rank = length(binding.axes)
-    indices = ntuple(rank) do dimension
+    naxes = length(binding.axes)
+    indices = ntuple(naxes) do dimension
         axis = binding.axes[dimension]
         hasproperty(axis_positions, axis) || throw(
             ArgumentError(
@@ -103,10 +103,10 @@ function parameter_operand(
     return parameter_operand(binding, context.plan, axis_positions)
 end
 
-"""Return compiled operands for the unqualified process-owned parameter slots of a custom process.
+"""Return compiled operands keyed by the local requirement names of a custom process.
 
-This is the narrow parameterized-process extension seam: custom lowering receives semantic slot
-names mapped directly to static operands without depending on canonical binding references.
+Use this method for unqualified process requirements. It resolves the canonical
+binding references before passing the operands to the custom rate implementation.
 """
 function process_parameter_operands(
     named::CanonicalProcess,
@@ -116,7 +116,7 @@ function process_parameter_operands(
     refs = named.binding_refs.process
     all(ref -> ref isa Int, values(refs)) || throw(
         ArgumentError(
-            "process :$(process_id(named)) has qualifier-specific parameter slots; custom lowering must resolve its semantic facts explicitly",
+            "process :$(process_id(named)) has qualifier-specific parameter requirements; custom lowering must resolve its semantic facts explicitly",
         ),
     )
     names = keys(refs)
@@ -171,21 +171,21 @@ end
 """Compile each grouped target flux tuple into a concrete tracer equation."""
 compile_tendencies(grouped::NamedTuple) = map(compile_tendency, grouped)
 
-"""Retain the declared process name and type alongside its realized rates on the host."""
-function model_process_rates(context::CompileContext)
+"""Group rate specifications by process, retaining its name, type and factors on the host."""
+function model_rate_specs_by_process(context::CompileContext)
     return NamedTuple[
         (;
             name=process_id(named),
             process_type=typeof(named.process),
             factor_definitions=factors(named),
-            rates=process_rates(named, context),
+            rate_specs=process_rate_specs(named, context),
         ) for named in values(context.definition.processes)
     ]
 end
 
 function model_fluxes(processes::AbstractVector)
     fluxes = Pair[]
-    for process in processes, spec in process.rates, (target, weight) in spec.routes
+    for process in processes, spec in process.rate_specs, (target, weight) in spec.routes
         push!(fluxes, target => FluxTerm(spec.rate, weight))
     end
     return Tuple(fluxes)

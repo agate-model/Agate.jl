@@ -55,7 +55,7 @@ end
         setting_overrides=(chlorophyll_ratio=1.5,),
     )
     @test named_recipe.family === :TestNPD
-    @test named_recipe.formulation === :alternative
+    @test named_recipe.variant === :alternative
     @test alternative.settings.carbon_ratio == 7.0f0
     @test alternative.settings.chlorophyll_ratio == 1.5f0
     @test C.encode_recipe(named_recipe)["content_hash"] !=
@@ -66,8 +66,8 @@ end
     @test NPD.construct_npd_plankton(
         family, :alternative; plankton_pfts=pfts, grid, scalar_type=Float32
     ).settings.carbon_ratio == 7.0f0
-    @test_throws r"unknown model formulation" NPD.construct_npd_plankton(
-        family; formulation=:unsupported, plankton_pfts=pfts, grid
+    @test_throws r"unknown model variant" NPD.construct_npd_plankton(
+        family; variant=:unsupported, plankton_pfts=pfts, grid
     )
     replayed = NPD.construct_npd_plankton(
         family, C.decode_recipe(C.encode_recipe(recipe)); grid, scalar_type=Float32
@@ -291,7 +291,7 @@ end
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
-        parameters=(maximum_growth_rate=Agate.Parameters.Parameter(1.0),),
+        parameter_definitions=(maximum_growth_rate=Agate.Parameters.Parameter(1.0),),
     )
     single = NPDPlankton(
         Agate.Construction.construct(definition; grid);

@@ -317,7 +317,7 @@ end
 function construct_npd_plankton(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple,
-    formulation::Symbol=:default,
+    variant::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -327,7 +327,7 @@ function construct_npd_plankton(
     scalar_type=nothing,
 )
     _require_npd_grid(sinking_tracers, grid)
-    selected = Construction._selected_family(family, formulation)
+    selected = Construction._selected_family(family, variant)
     runtime = Construction.construct(
         selected;
         plankton_pfts,
@@ -342,15 +342,15 @@ function construct_npd_plankton(
     return _wrap_npd_runtime(selected, runtime)
 end
 
-function construct_npd_plankton(family::AbstractModelFamily, formulation::Symbol; kwargs...)
-    return construct_npd_plankton(family; formulation, kwargs...)
+function construct_npd_plankton(family::AbstractModelFamily, variant::Symbol; kwargs...)
+    return construct_npd_plankton(family; variant, kwargs...)
 end
 
 """Construct an NPD plankton component and capture the canonical Agate family recipe."""
 function construct_npd_plankton_plus_recipe(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple,
-    formulation::Symbol=:default,
+    variant::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -360,11 +360,11 @@ function construct_npd_plankton_plus_recipe(
     scalar_type=nothing,
 )
     _require_npd_grid(sinking_tracers, grid)
-    selected = Construction._selected_family(family, formulation)
+    selected = Construction._selected_family(family, variant)
     runtime, recipe = Construction.construct_plus_recipe(
         family;
         plankton_pfts,
-        formulation,
+        variant,
         parameter_overrides,
         setting_overrides,
         sinking_tracers,
@@ -377,9 +377,9 @@ function construct_npd_plankton_plus_recipe(
 end
 
 function construct_npd_plankton_plus_recipe(
-    family::AbstractModelFamily, formulation::Symbol; kwargs...
+    family::AbstractModelFamily, variant::Symbol; kwargs...
 )
-    return construct_npd_plankton_plus_recipe(family; formulation, kwargs...)
+    return construct_npd_plankton_plus_recipe(family; variant, kwargs...)
 end
 
 """Replay an Agate recipe as an OceanBioME NPD component using an explicit family."""
@@ -392,7 +392,7 @@ function construct_npd_plankton(
 )
     Construction._check_recipe_family(family, recipe)
     _require_npd_grid(recipe.sinking_tracers, grid)
-    selected = Construction._selected_family(family, recipe.formulation)
+    selected = Construction._selected_family(family, recipe.variant)
     runtime = Construction.construct(family, recipe; grid, arch, scalar_type)
     return _wrap_npd_runtime(selected, runtime)
 end

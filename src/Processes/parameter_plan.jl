@@ -4,7 +4,7 @@ struct PlannedParameter{
 }
     name::Symbol
     definition::Definition
-    rank::Int
+    naxes::Int
     axes::Axes
     storage_shape::StorageShape
     storage_labels::StorageLabels
@@ -60,16 +60,16 @@ function _layout_storage_order(layout::ModelLayout)
 end
 
 function _union_storage_labels(
-    layout::ModelLayout, name::Symbol, rank::Int, axis_entities::Tuple
+    layout::ModelLayout, name::Symbol, naxes::Int, axis_entities::Tuple
 )
-    rank == 0 && return ()
+    naxes == 0 && return ()
     isempty(axis_entities) && throw(
         ArgumentError(
-            "parameter :$name has slot-derived storage but no resolved process applicability",
+            "parameter :$name has requirement-derived storage but no resolved process applicability",
         ),
     )
     order = _layout_storage_order(layout)
-    return ntuple(rank) do dimension
+    return ntuple(naxes) do dimension
         flat = Set(entity for entities in axis_entities for entity in entities[dimension])
         labels = Tuple(label for label in order if label in flat)
         length(labels) == length(flat) || throw(
@@ -88,7 +88,7 @@ function _planned_parameter_axes(definition, name, parameter::Parameter)
     index = findfirst(binding -> binding.parameter === name, definition.parameter_bindings)
     isnothing(index) && throw(
         ArgumentError(
-            "Parameter :$name has no scientific slot binding after canonicalization"
+            "Parameter :$name has no scientific requirement binding after canonicalization",
         ),
     )
     return definition.parameter_bindings[index].axes
@@ -99,7 +99,7 @@ end
 function _construction_axis_entities(definition, binding_entities, name, axis)
     entities = Tuple[]
     for (binding, labels) in zip(definition.parameter_bindings, binding_entities)
-        default = getproperty(definition.parameters, binding.parameter).default
+        default = getproperty(definition.parameter_definitions, binding.parameter).default
         default isa DerivedDefault && name in default.deps || continue
         dimension = findfirst(==(axis), binding.axes)
         isnothing(dimension) || push!(entities, (labels[dimension],))
@@ -113,8 +113,8 @@ function _construction_axis_entities(definition, binding_entities, name, axis)
 end
 
 function _parameter_storage_labels(layout, name, axes, axis_entities)
-    rank = length(axes)
-    rank == 0 && return ()
+    naxes = length(axes)
+    naxes == 0 && return ()
     if isempty(axis_entities)
         axes == (:plankton,) || throw(
             ArgumentError(
@@ -123,11 +123,11 @@ function _parameter_storage_labels(layout, name, axes, axis_entities)
         )
         return (layout.size_classes,)
     end
-    return _union_storage_labels(layout, name, rank, axis_entities)
+    return _union_storage_labels(layout, name, naxes, axis_entities)
 end
 
-function _parameter_applicability(rank::Int, axis_entities::Tuple)
-    rank == 2 || return ()
+function _parameter_applicability(naxes::Int, axis_entities::Tuple)
+    naxes == 2 || return ()
     edges = Tuple{Symbol,Symbol}[]
     for entities in axis_entities, row in entities[1], column in entities[2]
         edge = (row, column)
@@ -152,8 +152,8 @@ function _diameter_by_entity(layout::ModelLayout)
     return values
 end
 
-function _storage_diameters(rank, labels, diameter_by_entity)
-    rank == 1 || return nothing
+function _storage_diameters(naxes, labels, diameter_by_entity)
+    naxes == 1 || return nothing
     axis = only(labels)
     all(label -> haskey(diameter_by_entity, label), axis) || return nothing
     return Tuple(diameter_by_entity[label] for label in axis)
@@ -171,24 +171,25 @@ function _planned_parameter(
             definition, binding_entities, name, only(axes)
         )
     end
-    rank = length(axes)
+    naxes = length(axes)
     labels = _parameter_storage_labels(layout, name, axes, axis_entities)
     return PlannedParameter(
         name,
         parameter,
-        rank,
+        naxes,
         axes,
         map(length, labels),
         labels,
-        _storage_diameters(rank, labels, diameters),
-        _parameter_applicability(rank, axis_entities),
+        _storage_diameters(naxes, labels, diameters),
+        _parameter_applicability(naxes, axis_entities),
         parameter isa Parameter,
     )
 end
 
 """Build the authoritative realized parameter plan after `ModelLayout` exists."""
 function build_parameter_plan(definition::CanonicalModelDefinition, layout::ModelLayout)
-    definitions = isnothing(definition.parameters) ? (;) : definition.parameters
+    definitions =
+        isnothing(definition.parameter_definitions) ? (;) : definition.parameter_definitions
     binding_entities = _resolved_binding_axis_entities(definition, layout)
     diameters = _diameter_by_entity(layout)
     names = keys(definitions)
@@ -221,7 +222,7 @@ function parameter_storage_index(
     plan::ParameterPlan, name::Symbol, dimension::Int, entity::Symbol
 )
     parameter = planned_parameter(plan, name)
-    1 <= dimension <= parameter.rank || throw(
+    1 <= dimension <= parameter.naxes || throw(
         ArgumentError("parameter :$name has no realized storage dimension $dimension")
     )
     labels = parameter.storage_labels[dimension]
@@ -240,7 +241,7 @@ function _runtime_parameter_names(plan::ParameterPlan)
     )
 end
 
-"""Return the fully realized values that compiled runtime slots actually read."""
+"""Return the fully realized values that compiled equations read."""
 function runtime_parameter_values(plan::ParameterPlan, values::NamedTuple)
     names = _runtime_parameter_names(plan)
     return NamedTuple{names}(Tuple(getproperty(values, name) for name in names))
@@ -266,7 +267,7 @@ function parameter_plan_metadata(definition::CanonicalModelDefinition, plan::Par
                 ]),
             )
             return (;
-                rank=parameter.rank,
+                naxes=parameter.naxes,
                 axes=parameter.axes,
                 shape=parameter.storage_shape,
                 labels=parameter.storage_labels,

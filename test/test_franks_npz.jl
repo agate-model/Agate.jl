@@ -61,7 +61,7 @@ function franks_npz_definition(p=FRANKS_NPZ_PARAMETERS)
             bindings=(rate=:zooplankton_mortality,),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_growth_rate=Parameter([p.maximum_growth_rate]),
         light_slope=Parameter([p.light_slope]),
         nutrient_half_saturation=Parameter([p.nutrient_half_saturation]),
@@ -72,7 +72,7 @@ function franks_npz_definition(p=FRANKS_NPZ_PARAMETERS)
         phytoplankton_mortality=Parameter([p.phytoplankton_mortality]),
         zooplankton_mortality=Parameter([p.zooplankton_mortality]),
     )
-    return ModelDefinition(; components, processes, parameters)
+    return ModelDefinition(; components, processes, parameter_definitions)
 end
 
 @testset "Franks-style NPZ independent tendencies and diagnostics" begin

@@ -231,8 +231,8 @@ const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing,IvlevGrazi
 Factors modify the shared specific loss intensity, including all state losses and product fluxes.
 When one mortality process routes multi-element products from multiple plankton, its
 destinations cover the union of their represented Elements.
-An external formulation defines `parameter_slots` and a
-`process_rate(formulation, inventory, reference, slot_values...)` method; the
+An external formulation defines `parameter_requirements` and a
+`process_rate(formulation, inventory, reference, parameter_values...)` method; the
 process retains the same conservative routing across all formulations.
 """
 struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRouting} <:
@@ -333,23 +333,29 @@ end
 
 # Model definition
 
-"""Author-facing scientific model definition."""
+"""
+    ModelDefinition(; components, processes, parameter_definitions=nothing)
+
+Define the model's components, processes and named parameter defaults.
+A formulation declares its parameter requirements. The bindings on a process or
+factor connect each requirement to a name in `parameter_definitions`.
+"""
 struct ModelDefinition{ComponentMap,ProcessMap,ParameterDefinitions}
     components::ComponentMap
     processes::ProcessMap
-    parameters::ParameterDefinitions
+    parameter_definitions::ParameterDefinitions
 end
 
 function ModelDefinition(;
-    components::NamedTuple, processes::NamedTuple, parameters=nothing
+    components::NamedTuple, processes::NamedTuple, parameter_definitions=nothing
 )
-    return ModelDefinition(components, processes, parameters)
+    return ModelDefinition(components, processes, parameter_definitions)
 end
 
 function ModelDefinition(family::AbstractModelFamily)
     return ModelDefinition(;
-        components=default_components(family),
-        processes=default_processes(family),
-        parameters=parameter_definitions(family),
+        components=component_definitions(family),
+        processes=process_definitions(family),
+        parameter_definitions=parameter_definitions(family),
     )
 end

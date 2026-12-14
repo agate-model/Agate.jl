@@ -91,7 +91,7 @@ nothing #hide
 # parameters. The grazing interaction matrices are derived from the size-related
 # parameters when the model is constructed.
 
-parameters = (
+parameter_definitions = (
     maximum_consumption_rate=Parameter(0.8 / day),
     pom_half_saturation=Parameter(0.2),
     substrate_preference=Parameter(1.0),
@@ -118,7 +118,7 @@ nothing #hide
 
 # ## Construct and inspect
 
-definition = ModelDefinition(; components, processes, parameters)
+definition = ModelDefinition(; components, processes, parameter_definitions)
 bgc = construct(definition)
 
 println("tracers: ", tracer_names(bgc))

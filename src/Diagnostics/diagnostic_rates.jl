@@ -22,7 +22,7 @@ Base.length(rates::DiagnosticRates) = length(keys(rates))
 @inline function (rates::DiagnosticRates{Names})(bgc, state, aux::Tuple) where {Names}
     bgc = _diagnostic_runtime(bgc)
     rates.origin === nothing ||
-        rates.origin === bgc.metadata.process_rates ||
+        rates.origin === bgc.metadata.rate_specs_by_process ||
         throw(
             ArgumentError(
                 "Prepare diagnostic rates for this model construction before evaluating."
@@ -73,7 +73,7 @@ rates = biogeochemical_diagnostics(bgc, TotalNPP; tracer=:P)
 
 `keys(rates)` is `(:TotalNPP_total,)`.
 Sum only compatible inventory units. For individual interactions, select terms from
-[`realized_rates`](@ref Agate.Introspection.realized_rates), choosing the intended
+[`realized_rate_records`](@ref Agate.Introspection.realized_rate_records), choosing the intended
 inventory explicitly in quota models.
 
 Model families can specialize the three-argument method on their own family type
@@ -210,7 +210,7 @@ function biogeochemical_diagnostics(
         tracers=Val(required_biogeochemical_tracers(bgc)),
         auxiliaries=required_biogeochemical_auxiliary_fields(bgc),
     )
-    return DiagnosticRates{Tuple(names)}(selection, _process_rates(bgc))
+    return DiagnosticRates{Tuple(names)}(selection, _rate_specs_by_process(bgc))
 end
 
 function prepare_ode_diagnostics(bgc, selectors::Union{Type,Symbol,Tuple})
@@ -222,7 +222,7 @@ function prepare_ode_diagnostics(bgc, rates::DiagnosticRates)
     rates.selection.tracers == Val(required_biogeochemical_tracers(bgc)) &&
     rates.selection.auxiliaries == required_biogeochemical_auxiliary_fields(bgc) ||
         throw(ArgumentError("Diagnostic inputs do not match the ODE model."))
-    rates.origin === _process_rates(bgc) || throw(
+    rates.origin === _rate_specs_by_process(bgc) || throw(
         ArgumentError(
             "Prepare diagnostic rates for this model construction before integrating."
         ),

@@ -98,7 +98,7 @@ function food_web_definition(; grazing=PreferentialGrazing())
         ),
     )
     no_default() = Parameter(NoDefault())
-    parameters = (
+    parameter_definitions = (
         maximum_growth_rate=no_default(),
         alpha=no_default(),
         nutrient_half_saturation=no_default(),
@@ -114,7 +114,7 @@ function food_web_definition(; grazing=PreferentialGrazing())
         living_palatability_matrix=no_default(),
         living_assimilation_matrix=no_default(),
     )
-    return ModelDefinition(; components, processes, parameters)
+    return ModelDefinition(; components, processes, parameter_definitions)
 end
 
 function food_web_parameter_overrides(::Type{T}=Float64) where {T<:Real}
@@ -181,14 +181,14 @@ end
         mortality = Mortality(
             formulation; plankton=:P, factors=(temperature=Temperature(thermal),), products
         )
-        parameters = (
+        parameter_definitions = (
             rate=Parameter(rate),
             share=Parameter(0.25),
             q10=Parameter(q10),
             reference_temperature=Parameter(20.0),
         )
         model = construct(
-            ModelDefinition(; components, processes=(; mortality), parameters)
+            ModelDefinition(; components, processes=(; mortality), parameter_definitions)
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
@@ -357,13 +357,13 @@ end
             unassimilated_products=:N,
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_consumption_rate=Parameter(NoDefault()),
         pom_half_saturation=Parameter(NoDefault()),
         substrate_preference_matrix=Parameter(NoDefault()),
         bacterial_assimilation=Parameter(NoDefault()),
     )
-    definition = ModelDefinition(; components, processes, parameters)
+    definition = ModelDefinition(; components, processes, parameter_definitions)
     base_overrides = (
         maximum_consumption_rate=[2.0],
         pom_half_saturation=reshape([1.0, 3.0, 7.0], 1, 3),
@@ -493,12 +493,14 @@ end
             unassimilated_products=:D,
         ),
     )
-    parameters = (
+    parameter_definitions = (
         grazing_rate=Parameter(0.25),
         palatability=Parameter([0.8 0.5]),
         assimilation=Parameter([0.7 0.6]),
     )
-    model = construct(Agate.Processes.ModelDefinition(; components, processes, parameters))
+    model = construct(
+        Agate.Processes.ModelDefinition(; components, processes, parameter_definitions)
+    )
     args = food_web_args(model, (P_1=2.0, B_1=4.0, Z_1=3.0, D=0.0))
     p_loss, b_loss = 0.25 * 0.8 * 2.0 * 3.0, 0.25 * 0.5 * 4.0 * 3.0
     actual = (

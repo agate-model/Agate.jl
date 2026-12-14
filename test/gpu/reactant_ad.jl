@@ -26,7 +26,7 @@ function growth_definition(rate)
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
-        parameters=(maximum_growth_rate=Agate.Parameters.Parameter(rate),),
+        parameter_definitions=(maximum_growth_rate=Agate.Parameters.Parameter(rate),),
     )
 end
 

@@ -22,7 +22,7 @@ using ..Processes:
     FactorDriver,
     FactorComponent,
     FactorPlanktonState,
-    FactorProcessParameter,
+    FactorProcessRequirement,
     factor_inputs,
     factor_subfactors,
     HeterotrophicConsumption,

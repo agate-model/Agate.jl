@@ -27,7 +27,7 @@ using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 # FrankenLOBSTER supplies the living plankton. OceanBioME's LOBSTER supplies
 # inorganic nutrients and dissolved and particulate organic matter.
 grid = BoxModelGrid()
-plankton = FrankenLOBSTER.construct(; grid)
+plankton = FrankenLOBSTER.construct_plankton(; grid)
 nothing #hide
 
 # Photosynthetically active radiation (PAR) is held at 100 W m⁻².
@@ -108,8 +108,8 @@ plot_tracer_timeseries(
 # A recipe records the plankton formulation, sizes, parameters and settings.
 # Reconstructing it yields a plankton component that can be coupled to LOBSTER
 # again with the same grid.
-_, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
-replayed = FrankenLOBSTER.construct(recipe; grid)
+_, recipe = FrankenLOBSTER.construct_plankton_plus_recipe(; grid)
+replayed = FrankenLOBSTER.construct_plankton(recipe; grid)
 nothing #hide
 
 required_biogeochemical_tracers(replayed)

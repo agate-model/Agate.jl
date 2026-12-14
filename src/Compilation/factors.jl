@@ -35,12 +35,12 @@ function _factor_input_operand(
 end
 
 function _factor_input_operand(
-    input::FactorProcessParameter,
+    input::FactorProcessRequirement,
     context::CompileContext,
     named::CanonicalProcess,
     axis_positions::NamedTuple,
 )
-    ref = getproperty(named.binding_refs.process, input.slot)
+    ref = getproperty(named.binding_refs.process, input.requirement_name)
     return parameter_operand(ref, context, axis_positions)
 end
 
@@ -78,7 +78,7 @@ function _factor_op(
         (TupleOp(subfactor_ops),)
     end
     parameter_operands = Tuple(
-        parameter_operand(ref, context, axis_positions) for ref in values(refs.slots)
+        parameter_operand(ref, context, axis_positions) for ref in values(refs.parameters)
     )
     return FactorOp(
         formulation(factor),

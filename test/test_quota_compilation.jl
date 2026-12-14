@@ -152,7 +152,7 @@ end
             ),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_growth_rate=Agate.Parameters.Parameter(0.5),
         phosphorus_to_carbon=Agate.Parameters.Parameter(0.1),
         phosphorus_half_saturation=Agate.Parameters.Parameter(0.0),
@@ -166,7 +166,7 @@ end
         Agate.Processes.ModelDefinition(;
             components,
             processes=(growth=growth, nitrogen_uptake=quota.nitrogen_uptake),
-            parameters,
+            parameter_definitions,
         ),
     )
 
@@ -213,7 +213,7 @@ end
     definition = Agate.Processes.ModelDefinition(;
         components,
         processes=(P1=uptake(:P1, :maximum_P1), P2=uptake(:P2, :maximum_P2)),
-        parameters=(
+        parameter_definitions=(
             rate=Agate.Parameters.Parameter(1.0),
             half_saturation=Agate.Parameters.Parameter(1.0),
             minimum_quota=Agate.Parameters.Parameter(0.1),

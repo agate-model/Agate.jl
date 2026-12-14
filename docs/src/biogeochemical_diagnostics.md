@@ -113,5 +113,5 @@ rates = biogeochemical_diagnostics(bgc, TotalNPP; tracer=:P)
 This prepares one output, `TotalNPP_total`, for use with SciML or live fields.
 [`process_terms`](@ref Agate.Diagnostics.process_terms) selects gross rates or routed
 contributions with the same analytical normalization used by built-in quantities.
-For pairwise grazing and other interaction-based quantities, [`realized_rates`](@ref Agate.Introspection.realized_rates)
+For pairwise grazing and other interaction-based quantities, [`realized_rate_records`](@ref Agate.Introspection.realized_rate_records)
 provides participants, gross rates and signed tracer routes.

@@ -88,7 +88,7 @@ using Oceananigans.Units: day
         grid, size_structure, parameters=overrides
     )
     @test recipe.family == :Onyx
-    @test recipe.formulation == :default
+    @test recipe.variant == :default
     mktemp() do path, io
         close(io)
         export_recipe(path, recipe)

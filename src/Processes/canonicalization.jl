@@ -52,49 +52,58 @@ end
 
 # Parameter definition and binding resolution
 
-function _resolve_binding_value(bindings::NamedTuple, slot::ParameterSlot, qualifier)
-    explicit = hasproperty(bindings, slot.name)
-    value = explicit ? getproperty(bindings, slot.name) : slot.name
-    !isnothing(slot.qualify) &&
+function _resolve_binding_target(
+    bindings::NamedTuple, requirement::ParameterRequirement, qualifier
+)
+    explicit = hasproperty(bindings, requirement.name)
+    value = explicit ? getproperty(bindings, requirement.name) : requirement.name
+    !isnothing(requirement.qualify) &&
         isnothing(qualifier) &&
         throw(
             ArgumentError(
-                "parameter slot :$(slot.name) requires qualifier :$(slot.qualify), but no qualifier context was resolved",
+                "parameter requirement :$(requirement.name) requires qualifier :$(requirement.qualify), but no qualifier context was resolved",
             ),
         )
     value isa Symbol && return value, explicit, nothing
 
     value isa NamedTuple || throw(
         ArgumentError(
-            "binding :$(slot.name) must be a parameter Symbol or one-level qualifier NamedTuple",
+            "binding :$(requirement.name) must be a parameter Symbol or one-level qualifier NamedTuple",
         ),
     )
-    isnothing(slot.qualify) && throw(
+    isnothing(requirement.qualify) && throw(
         ArgumentError(
-            "binding :$(slot.name) uses a qualifier map but the slot is unqualified"
+            "binding :$(requirement.name) uses a qualifier map but the requirement is unqualified",
         ),
     )
-    qualifier isa Qualifier && qualifier.axis === slot.qualify ||
-        throw(ArgumentError("binding :$(slot.name) requires qualifier :$(slot.qualify)"))
+    qualifier isa Qualifier && qualifier.axis === requirement.qualify || throw(
+        ArgumentError(
+            "binding :$(requirement.name) requires qualifier :$(requirement.qualify)"
+        ),
+    )
     qualifier_value = qualifier.value
     hasproperty(value, qualifier_value) || throw(
-        ArgumentError("binding :$(slot.name) has no entry for qualifier :$qualifier_value"),
+        ArgumentError(
+            "binding :$(requirement.name) has no entry for qualifier :$qualifier_value"
+        ),
     )
     parameter = getproperty(value, qualifier_value)
     parameter isa Symbol || throw(
         ArgumentError(
-            "binding :$(slot.name) qualifier :$qualifier_value must map to a parameter Symbol",
+            "binding :$(requirement.name) qualifier :$qualifier_value must map to a parameter Symbol",
         ),
     )
     return parameter, true, keys(value)
 end
 
-function _collect_parameter_uses(processes::NamedTuple)
+function _collect_process_parameter_uses(processes::NamedTuple)
     uses = Any[]
     seen = Set{Any}()
     names = keys(processes)
     refs = NamedTuple{names}(
-        Tuple(_visit_process_slots!(uses, seen, named) for named in values(processes))
+        Tuple(
+            _collect_process_binding_refs!(uses, seen, named) for named in values(processes)
+        ),
     )
     return Tuple(uses), refs
 end
@@ -146,7 +155,7 @@ function _parameter_binding(use)
     return ParameterBinding(
         use.process,
         use.path,
-        use.slot,
+        use.requirement_name,
         use.axes,
         use.axis_components,
         use.parameter,
@@ -162,12 +171,15 @@ function _resolve_parameter_bindings(
         consumed = Tuple(
             other.qualifier.value for other in uses if other.process === use.process &&
                 other.path == use.path &&
-                other.slot === use.slot &&
+                other.requirement_name === use.requirement_name &&
                 other.qualifier isa Qualifier
         )
         extra = Tuple(key for key in use.binding_qualifiers if !(key in consumed))
-        isempty(extra) ||
-            throw(ArgumentError("binding :$(use.slot) has unused qualifier entries $extra"))
+        isempty(extra) || throw(
+            ArgumentError(
+                "binding :$(use.requirement_name) has unused qualifier entries $extra"
+            ),
+        )
     end
 
     if isnothing(definitions)
@@ -179,7 +191,7 @@ function _resolve_parameter_bindings(
     for use in uses
         use.parameter in definition_names || throw(
             ArgumentError(
-                "inline binding for process :$(use.process) path $(use.path) slot :$(use.slot) " *
+                "inline binding for process :$(use.process) path $(use.path) requirement :$(use.requirement_name) " *
                 "qualifier $(use.qualifier) names undeclared parameter :$(use.parameter)",
             ),
         )
@@ -195,13 +207,13 @@ function _resolve_parameter_bindings(
                 (
                     process=use.process,
                     path=use.path,
-                    slot=use.slot,
+                    requirement_name=use.requirement_name,
                     qualifier=use.qualifier,
                 ) for use in parameter_uses
             )
             throw(
                 ArgumentError(
-                    "parameter :$parameter is implicitly bound by multiple parameter slots $locations; " *
+                    "parameter :$parameter is implicitly bound by multiple parameter requirements $locations; " *
                     "bind every shared use explicitly",
                 ),
             )
@@ -209,18 +221,18 @@ function _resolve_parameter_bindings(
         required_axes = unique(Tuple(use.axes for use in parameter_uses))
         length(required_axes) == 1 || throw(
             ArgumentError(
-                "parameter :$parameter is bound to slots with incompatible semantic axes $(Tuple(required_axes))",
+                "parameter :$parameter is bound to requirements with incompatible semantic axes $(Tuple(required_axes))",
             ),
         )
         required_domains = unique(Tuple(use.domain for use in parameter_uses))
-        # Positive values also satisfy a nonnegative slot; both domains are
+        # Positive values also satisfy a nonnegative requirement; both domains are
         # enforced when realizing or updating the shared parameter.
         compatible_domains =
             length(required_domains) == 1 ||
             all(d -> d in (:positive, :nonnegative), required_domains)
         compatible_domains || throw(
             ArgumentError(
-                "parameter :$parameter is bound to slots with incompatible scientific domains $(Tuple(required_domains))",
+                "parameter :$parameter is bound to requirements with incompatible scientific domains $(Tuple(required_domains))",
             ),
         )
     end
@@ -230,7 +242,7 @@ function _resolve_parameter_bindings(
         if parameter isa ConstructionParameter
             isempty(parameter_uses) || throw(
                 ArgumentError(
-                    "ConstructionParameter :$name is construction-only and cannot bind to a process slot; use Parameter for runtime process parameters",
+                    "ConstructionParameter :$name is construction-only and cannot bind to a process requirement; use Parameter for runtime process parameters",
                 ),
             )
             name in dependency_names || throw(
@@ -241,7 +253,7 @@ function _resolve_parameter_bindings(
         else
             isempty(parameter_uses) && throw(
                 ArgumentError(
-                    "Parameter :$name is not bound to a process slot; use ConstructionParameter for construction-only DerivedDefault inputs",
+                    "Parameter :$name is not bound to a process requirement; use ConstructionParameter for construction-only DerivedDefault inputs",
                 ),
             )
         end
@@ -265,7 +277,7 @@ function _attach_binding_refs(processes::NamedTuple, refs::NamedTuple)
 end
 
 # Each implicit element is bound exactly once, independently of processes. Reuse the
-# same parameter plan as process-owned slots, including its plankton/size-class axis.
+# same parameter plan as process-owned requirements, including its plankton/size-class axis.
 function _component_composition_uses(components::NamedTuple, offset::Int)
     uses = Any[]
     names = keys(components)
@@ -282,7 +294,7 @@ function _component_composition_uses(components::NamedTuple, offset::Int)
                                 (;
                                     process=:components,
                                     path=(name, :composition),
-                                    slot=element,
+                                    requirement_name=element,
                                     qualifier=nothing,
                                     axes=(:plankton,),
                                     axis_components=((name,),),
@@ -309,25 +321,27 @@ end
 Process instances and parameter definitions are canonicalized by stable identity, so their
 declaration order does not change canonical scientific identity. Component order is preserved
 within component kinds because `ModelLayout` exposes concrete runtime tracer order. Local
-formulation slots bind directly to stable model parameter names during canonicalization.
+formulation requirements bind directly to stable model parameter names during canonicalization.
 """
 function canonicalize_model(definition::ModelDefinition)
     all(component -> component isa Union{Plankton,Pool}, values(definition.components)) ||
         throw(ArgumentError("model components must be Plankton or Pool values"))
     canonical_processes = _canonical_processes(definition.processes, definition.components)
-    parameters, dependency_names = _resolve_parameter_definitions(definition.parameters)
-    uses, binding_refs = _collect_parameter_uses(canonical_processes)
+    parameter_definitions, dependency_names = _resolve_parameter_definitions(
+        definition.parameter_definitions
+    )
+    uses, binding_refs = _collect_process_parameter_uses(canonical_processes)
     component_uses, composition_refs = _component_composition_uses(
         definition.components, length(uses)
     )
     bindings = _resolve_parameter_bindings(
-        (uses..., component_uses...), parameters, dependency_names
+        (uses..., component_uses...), parameter_definitions, dependency_names
     )
     bound_processes = _attach_binding_refs(canonical_processes, binding_refs)
     return CanonicalModelDefinition(
         definition.components,
         bound_processes,
-        parameters,
+        parameter_definitions,
         _canonical_driver_identities(canonical_processes),
         bindings,
         composition_refs,

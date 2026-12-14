@@ -19,7 +19,7 @@ using Oceananigans.Fields: ConstantField
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
 grid = BoxModelGrid();
-plankton = FrankenLOBSTER.construct(; grid);
+plankton = FrankenLOBSTER.construct_plankton(; grid);
 light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(ConstantField(100.0));
 bgc = LOBSTER(grid; plankton, light_attenuation);
 
@@ -35,7 +35,9 @@ initialize and run the coupled model.
 For example, change the maximum growth rate of one phytoplankton size class:
 
 ```julia
-plankton = FrankenLOBSTER.construct(; grid, parameters=(maximum_growth_rate=(P_1=1e-5,),))
+plankton = FrankenLOBSTER.construct_plankton(;
+    grid, parameters=(maximum_growth_rate=(P_1=1e-5,),)
+)
 ```
 
 Use `size_structure` to select plankton groups and sizes. See
@@ -90,7 +92,9 @@ The plankton model supplies conversion ratios used by OceanBioME. You can, for
 example, change the chlorophyll-to-nitrogen ratio when constructing it:
 
 ```@example frankenlobster_model
-configured_plankton = FrankenLOBSTER.construct(; grid, settings=(chlorophyll_ratio=1.5,));
+configured_plankton = FrankenLOBSTER.construct_plankton(;
+    grid, settings=(chlorophyll_ratio=1.5,)
+);
 Agate.Introspection.model_settings(configured_plankton)
 ```
 
@@ -156,9 +160,9 @@ A model recipe records the formulation, sizes, parameters and settings so the
 same configuration can be reconstructed:
 
 ```julia
-_, recipe = FrankenLOBSTER.construct_plus_recipe(; grid)
+_, recipe = FrankenLOBSTER.construct_plankton_plus_recipe(; grid)
 Agate.Construction.export_recipe("frankenlobster.json", recipe)
-replayed = FrankenLOBSTER.construct(
+replayed = FrankenLOBSTER.construct_plankton(
     Agate.Construction.import_recipe("frankenlobster.json"); grid
 )
 ```
@@ -168,7 +172,19 @@ workflow.
 
 ## Constructor API
 
+Use `construct_plankton` when supplying only the living community to OceanBioME.
+To supply both plankton and detritus, use `construct`. For the box model,
+reuse the prescribed light field from the first example.
+
+```@example frankenlobster_model
+components = FrankenLOBSTER.construct(; grid);
+coupled_bgc = LOBSTER(grid; components..., light_attenuation);
+keys(components)
+```
+
 ```@docs
+FrankenLOBSTER.construct_plankton
+FrankenLOBSTER.construct_plankton_plus_recipe
 FrankenLOBSTER.construct
 FrankenLOBSTER.construct_plus_recipe
 ```

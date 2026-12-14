@@ -19,7 +19,7 @@ A model passes through five stages during construction and simulation.
     and their SizeClasses. It then determines tracer layout, process participants
     and required environmental drivers.
  3. **Parameter planning** (`Processes/`, `Construction/`). `ParameterPlan`
-    assigns each parameter slot its realized axes, storage layout and
+    combines each model parameter’s requirements to determine its axes, storage layout and
     validation domain. Construction resolves numerical defaults and overrides
     using this plan.
  4. **Rate and flux compilation** (`Compilation/`). A `RateSpec` associates
@@ -131,7 +131,7 @@ through space.
 | Agate with Oceananigans        | Biological tracer tendencies and sinking properties.    | Oceananigans handles spatial fields, transport and time stepping.                                                |
 | FrankenLOBSTER with OceanBioME | Size-structured plankton growth, grazing and mortality. | OceanBioME's LOBSTER provides the nutrient and detritus processes; Oceananigans advances the spatial simulation. |
 
-For example, `FrankenLOBSTER.construct(; grid)` creates an Agate-based
+For example, `FrankenLOBSTER.construct_plankton(; grid)` creates an Agate-based
 plankton component. Passing that component as `plankton` to OceanBioME's
 `LOBSTER(grid; plankton, ...)` includes its growth, grazing and mortality in
 the larger nutrient--plankton--detritus model. The `NPDPlankton` adapter maps
@@ -165,7 +165,7 @@ parameter layouts. Scalar pools precede plankton tracers; the size classes and
 states of each plankton component follow a deterministic order. The compiler
 uses fixed tracer references when evaluating tendencies.
 
-Each process declares parameter-slot domains and applicable participants.
+Each requirement declares a domain. The process identifies the applicable participants.
 Construction checks parameter domains and coupled constraints, including quota
 ordering and product allocations. Active-parameter updates apply the same
 checks. Interaction parameters may have dense storage while only declared
@@ -175,12 +175,12 @@ parameter domains for inference and diagnostics.
 ## Extending biological processes
 
 Custom process topologies implement `Processes.process_facts`, which supplies
-validated semantic facts, and `Compilation.process_rates`, which lowers a
+validated semantic facts, and `Compilation.process_rate_specs`, which lowers a
 `CanonicalProcess` through the shared `CompileContext`. Parameterized custom
 processes use `Compilation.process_parameter_operands` to obtain static operands.
 They participate in the same validation, canonicalization, parameter planning
 and compilation pipeline as built-in processes. Formulations and factors can be
-extended through the corresponding method-based slot and evaluation protocols.
+extended by declaring their parameter requirements and implementing their numerical methods.
 
 The [custom light-response example](@ref custom_photoinhibition_example) and
 [custom temperature-response example](@ref custom_temperature_response_example)

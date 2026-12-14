@@ -1,9 +1,9 @@
-export default_components
-export default_processes
+export component_definitions
+export process_definitions
 export plankton_roles
 export ModelSetting
 export setting_definitions
-export select_formulation
+export select_variant
 export default_plankton_pfts
 
 """A configurable scientific property of a model family.
@@ -31,18 +31,16 @@ ModelSetting(default; domain::Symbol=:finite) = ModelSetting(default, domain)
 """Return configurable scientific properties defined by a model family."""
 setting_definitions(::AbstractModelFamily) = (;)
 
-"""Select a named scientific formulation of a model family at construction time.
+"""Select a named scientific variant of a model family at construction time.
 
-External packages extend `select_formulation(::MyFamily, ::Val{:alternative})` to return
+External packages extend `select_variant(::MyFamily, ::Val{:alternative})` to return
 an `AbstractModelFamily` providing the selected components, processes, parameters, and
 settings. Selected providers retain the same `Construction.family_id` as the base family.
-The default formulation uses the given family unchanged.
+The default variant uses the given family unchanged.
 """
-select_formulation(family::AbstractModelFamily, ::Val{:default}) = family
-function select_formulation(family::AbstractModelFamily, ::Val{Name}) where {Name}
-    return throw(
-        ArgumentError("unknown model formulation $(repr(Name)) for $(typeof(family))")
-    )
+select_variant(family::AbstractModelFamily, ::Val{:default}) = family
+function select_variant(family::AbstractModelFamily, ::Val{Name}) where {Name}
+    return throw(ArgumentError("unknown model variant $(repr(Name)) for $(typeof(family))"))
 end
 
 """Optional named PFT defaults for a model family, keyed by logical plankton component.
@@ -67,10 +65,10 @@ end
 Returns a named collection whose keys are stable model component identities and
 whose values describe intrinsic component structure.
 """
-function default_components(::AbstractModelFamily)
+function component_definitions(::AbstractModelFamily)
     return throw(
         ArgumentError(
-            "No method `default_components(family)` is defined for this model family."
+            "No method `component_definitions(family)` is defined for this model family."
         ),
     )
 end
@@ -80,10 +78,10 @@ end
 The keys are stable process-instance identities. Process declarations describe
 scientific topology and are canonicalized before runtime realization.
 """
-function default_processes(::AbstractModelFamily)
+function process_definitions(::AbstractModelFamily)
     return throw(
         ArgumentError(
-            "No method `default_processes(family)` is defined for this model family."
+            "No method `process_definitions(family)` is defined for this model family."
         ),
     )
 end

@@ -69,7 +69,7 @@ nothing #hide
 # The kernel receives only the parameters listed in `deps`. Both values are
 # construction parameters: they determine the interaction matrix, but do not
 # appear as separate entries in the compiled model's runtime parameters.
-# The matrix dimensions come from the `palatability` process slot.
+# The matrix dimensions come from the `palatability` process requirement.
 #
 # ## Define a small grazing food web
 #
@@ -107,7 +107,7 @@ processes = (;
     ),
 )
 
-parameters = (;
+parameter_definitions = (;
     maximum_grazing_rate=Parameter(0.8 / day),
     grazing_half_saturation=Parameter(0.2),
     assimilation_matrix=Parameter(0.7),
@@ -120,7 +120,7 @@ parameters = (;
     ),
 )
 
-definition = ModelDefinition(; components, processes, parameters)
+definition = ModelDefinition(; components, processes, parameter_definitions)
 nothing #hide
 
 # ## Compare the realized interaction matrices

@@ -13,19 +13,19 @@ using Test
 
 # Reuse the existing TestNPZFamily fixture; only the scientific differences live here.
 struct AlternativeNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
-function Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:alternative})
+function Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:alternative})
     return AlternativeNPZFamily()
 end
 Agate.Construction.family_id(::AlternativeNPZFamily) = :TestNPZ
 function Agate.ModelFamilies.plankton_roles(::AlternativeNPZFamily)
     return (phytoplankton=:P, zooplankton=:Z)
 end
-function Agate.ModelFamilies.default_components(::AlternativeNPZFamily)
-    return Agate.ModelFamilies.default_components(TestNPZFamily())
+function Agate.ModelFamilies.component_definitions(::AlternativeNPZFamily)
+    return Agate.ModelFamilies.component_definitions(TestNPZFamily())
 end
-function Agate.ModelFamilies.default_processes(::AlternativeNPZFamily)
+function Agate.ModelFamilies.process_definitions(::AlternativeNPZFamily)
     return merge(
-        Agate.ModelFamilies.default_processes(TestNPZFamily()),
+        Agate.ModelFamilies.process_definitions(TestNPZFamily()),
         (
             mortality=Agate.Processes.Mortality(
                 Agate.Processes.LinearMortality();
@@ -49,23 +49,23 @@ end
 # Invalid providers must be rejected before Agate attempts to compile them.
 struct WrongNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::WrongNPZFamily) = :WrongFamily
-Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:wrong}) = WrongNPZFamily()
-Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothing
+Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:wrong}) = WrongNPZFamily()
+Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:invalid}) = nothing
 
-@testset "Generic named formulations and recipes" begin
+@testset "Generic named variants and recipes" begin
     family = TestNPZFamily()
     pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
     default, default_recipe = construct_plus_recipe(family; plankton_pfts=pfts)
     alternative, recipe = construct_plus_recipe(family, :alternative; plankton_pfts=pfts)
 
     @test recipe.family == default_recipe.family == :TestNPZ
-    @test (default_recipe.formulation, recipe.formulation) == (:default, :alternative)
+    @test (default_recipe.variant, recipe.variant) == (:default, :alternative)
     @test !hasproperty(default.parameters, :additional_mortality)
     @test alternative.parameters.additional_mortality == fill(2e-5, 2)
     @test model_settings(alternative).carbon_ratio == 7.0
     @test alternative(Val(:P_1), runtime_npz_args()...) <
         default(Val(:P_1), runtime_npz_args()...)
-    @test construct(family; formulation=:alternative, plankton_pfts=pfts).parameters ==
+    @test construct(family; variant=:alternative, plankton_pfts=pfts).parameters ==
         alternative.parameters
 
     # The same override/validation path applies to each named provider.
@@ -80,9 +80,7 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     @test construct_plus_manifest(family, configured_recipe)[2].settings ==
         (carbon_ratio=8.0,)
     @test construct(family, configured_recipe).parameters == configured.parameters
-    @test_throws r"unknown model formulation" construct(
-        family, :missing; plankton_pfts=pfts
-    )
+    @test_throws r"unknown model variant" construct(family, :missing; plankton_pfts=pfts)
     @test_throws r"model setting :carbon_ratio" construct(
         family, :alternative; plankton_pfts=pfts, setting_overrides=(carbon_ratio=0.0,)
     )
@@ -100,10 +98,8 @@ Agate.ModelFamilies.select_formulation(::TestNPZFamily, ::Val{:invalid}) = nothi
     size_structure = (phytoplankton=(P=[2.0, 10.0],), zooplankton=(Z=[20.0, 100.0],))
     @test recipe == capture_model_recipe(
         family;
-        formulation=:alternative,
-        plankton_pfts=plankton_realization(
-            family, size_structure; formulation=:alternative
-        ),
+        variant=:alternative,
+        plankton_pfts=plankton_realization(family, size_structure; variant=:alternative),
     )
     encoded = encode_recipe(recipe)
     @test encoded["formulation"] == "alternative"
@@ -118,33 +114,33 @@ end
 @testset "Optional named-family PFT normalization" begin
     family = TestNPZFamily()
     roles = (phytoplankton=(small=[2.0], large=0), zooplankton=0)
-    pfts = plankton_realization(family, roles; formulation=:alternative)
+    pfts = plankton_realization(family, roles; variant=:alternative)
     @test pfts.P.small == [2.0]
     @test pfts.Z === 0
     resolved =
-        capture_model_recipe(family; formulation=:alternative, plankton_pfts=pfts).plankton_pfts
+        capture_model_recipe(family; variant=:alternative, plankton_pfts=pfts).plankton_pfts
     @test keys(resolved.P) == (:small,)
     @test resolved.P.small.diameters == [2.0]
     @test isempty(resolved.Z)
     @test required_biogeochemical_tracers(
-        construct(family; formulation=:alternative, plankton_pfts=pfts)
+        construct(family; variant=:alternative, plankton_pfts=pfts)
     ) == (:N, :D, :small_1)
 
     singleton = plankton_realization(
-        family, (phytoplankton=(single=[4.0],), zooplankton=0); formulation=:alternative
+        family, (phytoplankton=(single=[4.0],), zooplankton=0); variant=:alternative
     )
     @test required_biogeochemical_tracers(
-        construct(family; formulation=:alternative, plankton_pfts=singleton)
+        construct(family; variant=:alternative, plankton_pfts=singleton)
     ) == (:N, :D, :single_1)
     # The role adapter translates user-facing names; construction validates inputs.
     for invalid in (nothing, 1)
         @test_throws ArgumentError capture_model_recipe(
             family;
-            formulation=:alternative,
+            variant=:alternative,
             plankton_pfts=plankton_realization(
                 family,
                 (phytoplankton=(single=invalid,), zooplankton=0);
-                formulation=:alternative,
+                variant=:alternative,
             ),
         )
     end
@@ -154,11 +150,11 @@ end
 # omission inherits, `0` removes, and explicit diameters replace one PFT.
 struct DefaultPFTNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::DefaultPFTNPZFamily) = :DefaultPFTNPZ
-function Agate.ModelFamilies.default_components(::DefaultPFTNPZFamily)
-    return Agate.ModelFamilies.default_components(TestNPZFamily())
+function Agate.ModelFamilies.component_definitions(::DefaultPFTNPZFamily)
+    return Agate.ModelFamilies.component_definitions(TestNPZFamily())
 end
-function Agate.ModelFamilies.default_processes(::DefaultPFTNPZFamily)
-    return Agate.ModelFamilies.default_processes(TestNPZFamily())
+function Agate.ModelFamilies.process_definitions(::DefaultPFTNPZFamily)
+    return Agate.ModelFamilies.process_definitions(TestNPZFamily())
 end
 function Agate.Parameters.parameter_definitions(::DefaultPFTNPZFamily)
     return Agate.Parameters.parameter_definitions(TestNPZFamily())

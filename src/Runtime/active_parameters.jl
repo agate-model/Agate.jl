@@ -232,9 +232,9 @@ parameter map for derived inputs are prepared on the original CPU model;
 transport settings remain fixed. Treat the configured model as the baseline and
 copy the selected values before perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
 """
-active_parameters(bgc; kwargs...) = _runtime_active_parameters(bgc, (; kwargs...))
+active_parameters(bgc; kwargs...) = _direct_active_parameters(bgc, (; kwargs...))
 
-function _runtime_active_parameters(bgc, selections)
+function _direct_active_parameters(bgc, selections)
     indices = map(keys(selections), values(selections)) do name, selector
         metadata = _parameter_metadata(bgc, name)
         validate_runtime_active_parameter(name, metadata)
@@ -261,10 +261,10 @@ function _runtime_parameter_set(bgc, indices)
             )
         end,
     )
-    active_values =
+    baseline_runtime_values =
         isempty(selected_values) ? Float64[] : collect(promote(selected_values...))
     domains = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name).domains, names))
-    return RuntimeParameterSet(active_map, Tuple(labels), active_values, domains)
+    return RuntimeParameterSet(active_map, Tuple(labels), baseline_runtime_values, domains)
 end
 
 """
@@ -281,7 +281,7 @@ when the selected inputs require realization.
 """
 function parameterized(bgc, p; active_parameters=nothing)
     runtime_parameters = _runtime_selection(active_parameters)
-    validate_active_parameters(bgc, p, runtime_parameters)
+    validate_runtime_values(bgc, p, runtime_parameters)
     bgc = _runtime_bgc(bgc)
     active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
@@ -291,13 +291,13 @@ end
 # Construction specializes this hook to discard setup-only parameter provenance.
 _runtime_bgc(bgc) = bgc
 
-function validate_active_parameters(bgc, p, active_parameters)
-    nactive = active_parameters === nothing ? 0 : length(active_parameters)
+function validate_runtime_values(bgc, p, runtime_parameters)
+    expected_length = runtime_parameters === nothing ? 0 : length(runtime_parameters)
 
     if p === nothing
-        nactive == 0 || throw(
+        expected_length == 0 || throw(
             ArgumentError(
-                "`p` must be provided when `active_parameters` selects $nactive parameter$(nactive == 1 ? "" : "s").",
+                "`p` must be provided when `active_parameters` selects $expected_length parameter$(expected_length == 1 ? "" : "s").",
             ),
         )
         return nothing
@@ -306,21 +306,21 @@ function validate_active_parameters(bgc, p, active_parameters)
     p isa AbstractVector ||
         throw(ArgumentError("`p` must be a flat AbstractVector; got $(typeof(p))."))
     Base.require_one_based_indexing(p)
-    if nactive == 0
+    if expected_length == 0
         isempty(p) ||
             throw(ArgumentError("`p` is non-empty but no active parameters were selected."))
-    elseif length(p) != nactive
+    elseif length(p) != expected_length
         throw(
             ArgumentError(
-                "`p` has length $(length(p)); expected $nactive active parameter$(nactive == 1 ? "" : "s").",
+                "`p` has length $(length(p)); expected $expected_length runtime parameter$(expected_length == 1 ? "" : "s").",
             ),
         )
     end
 
-    isnothing(active_parameters) && return nothing
+    isnothing(runtime_parameters) && return nothing
     checked = p isa Array ? p : collect(p)
-    for (name, selection) in pairs(active_parameters.map)
-        domains = getproperty(active_parameters.domains, name)
+    for (name, selection) in pairs(runtime_parameters.map)
+        domains = getproperty(runtime_parameters.domains, name)
         indices = if selection isa Integer
             (selection,)
         else
@@ -330,7 +330,7 @@ function validate_active_parameters(bgc, p, active_parameters)
             parameter_domain_valid(checked[index], domain) && continue
             throw(
                 ArgumentError(
-                    "active parameter $(active_parameters.labels[index]) must satisfy " *
+                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
                     "domain :$domain; got $(checked[index])",
                 ),
             )
@@ -340,7 +340,7 @@ function validate_active_parameters(bgc, p, active_parameters)
     metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
-    parameters = ActiveParameters(bgc.parameters, checked, active_parameters.static_map)
+    parameters = ActiveParameters(bgc.parameters, checked, runtime_parameters.static_map)
     validate_parameter_constraints(parameters, constraints)
     return nothing
 end
@@ -354,31 +354,31 @@ function _parameter_indices(name, metadata, selector; applicable=nothing)
             "select the flat runtime parameter directly.",
         ),
     )
-    rank = metadata.rank
-    if rank == 0
+    naxes = metadata.naxes
+    if naxes == 0
         selector === true ||
             throw(ArgumentError("select scalar parameter :$name with true"))
         return ((),)
     end
     if isnothing(applicable)
-        applicable = rank == 1 ? only(metadata.labels) : metadata.applicability
+        applicable = naxes == 1 ? only(metadata.labels) : metadata.applicability
     end
     selection = selector === true ? applicable : selector
     selection isa Tuple && allunique(selection) || throw(
         ArgumentError("select distinct entries of :$name with true or a tuple of labels"),
     )
     return map(selection) do entry
-        valid = if rank == 1
+        valid = if naxes == 1
             entry isa Symbol
         else
-            entry isa Tuple && length(entry) == rank && all(x -> x isa Symbol, entry)
+            entry isa Tuple && length(entry) == naxes && all(x -> x isa Symbol, entry)
         end
         valid && entry in applicable || throw(
             ArgumentError(
                 "entry $entry is not applicable to :$name; expected one of $applicable"
             ),
         )
-        labels = rank == 1 ? (entry,) : entry
+        labels = naxes == 1 ? (entry,) : entry
         return map(metadata.labels, labels) do axis, label
             return findfirst(==(label), axis)
         end
@@ -393,15 +393,15 @@ end
 
 # Both independent inputs and runtime outputs use the same labelled flat storage.
 function _active_parameter_entry!(labels, values, name, value, metadata, indices)
-    if metadata.rank == 0
+    if metadata.naxes == 0
         value isa Number || throw(ArgumentError("parameter :$name must be scalar"))
         return _push_active_value!(labels, values, string(name), value)
     end
-    value isa AbstractArray && ndims(value) == metadata.rank ||
-        throw(ArgumentError("parameter :$name must have rank $(metadata.rank)"))
+    value isa AbstractArray && ndims(value) == metadata.naxes ||
+        throw(ArgumentError("parameter :$name must have $(metadata.naxes) dimensions"))
     return map(indices) do index
         entities = map(getindex, metadata.labels, index)
-        label = if metadata.rank == 1
+        label = if metadata.naxes == 1
             "$name.$(only(entities))"
         else
             "$name[$(join(entities, ", "))]"

@@ -40,7 +40,7 @@ function ode_problem(
     fixed_tracers=(),
 )
     runtime_parameters = _runtime_selection(active_parameters)
-    validate_active_parameters(bgc, p, runtime_parameters)
+    validate_runtime_values(bgc, p, runtime_parameters)
     active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
@@ -69,7 +69,7 @@ function ode_problem(
     if isempty(active_map)
         parameterized_bgc = ParameterizedBGC(runtime_bgc, runtime_bgc.parameters)
 
-        rhs! = function (du, u, parameters_vector, t)
+        rhs! = function (du, u, runtime_values, t)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(
                 du,
@@ -85,8 +85,8 @@ function ode_problem(
             return nothing
         end
     else
-        rhs! = function (du, u, parameters_vector, t)
-            parameters = ActiveParameters(runtime_bgc.parameters, parameters_vector, active_map)
+        rhs! = function (du, u, runtime_values, t)
+            parameters = ActiveParameters(runtime_bgc.parameters, runtime_values, active_map)
             parameterized_bgc = ParameterizedBGC(runtime_bgc, parameters)
             aux_values = ode_auxiliary_values(aux_source, t)
             ode_tendencies!(

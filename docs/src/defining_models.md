@@ -76,9 +76,9 @@ processes = (;
     ),
 )
 
-parameters = (; growth_rate=Parameter(0.5 / day), half_saturation=Parameter(0.2))
+parameter_definitions = (; growth_rate=Parameter(0.5 / day), half_saturation=Parameter(0.2))
 
-model = construct(ModelDefinition(; components, processes, parameters))
+model = construct(ModelDefinition(; components, processes, parameter_definitions))
 tracer_names(model)
 ```
 
@@ -87,9 +87,9 @@ The three named blocks have different jobs:
   - `components` defines `N` as a nutrient pool and `P` as living plankton.
   - `processes` defines nitrogen transfer from `N` into `P`, with a nutrient
     response that modifies the growth rate.
-  - `parameters` supplies the numerical values. The `bindings` entries connect
-    the growth process's `maximum_rate` and the Monod response's `half_saturation`
-    to those named parameters.
+  - `parameter_definitions` gives each model parameter a default. The growth
+    process binds its `maximum_rate` requirement to `growth_rate`. The Monod
+    response uses the model parameter `half_saturation` of the same name.
 
 `construct` produces the compiled model. To run a simulation, follow
 [Onyx in a SciML box model](@ref sciml_box_model_example).
@@ -148,20 +148,20 @@ available responses.
 ### Implementing custom formulations
 
 New light and temperature responses can be defined with an
-`AbstractFormulation`, its `parameter_slots`, and a numerical `factor_value`
+`AbstractFormulation`, its `parameter_requirements`, and a numerical `factor_value`
 method. Pass the formulation to `Light(...; driver=:PAR, bindings=(; ...))` or
 `Temperature(...; bindings=(; ...))` to use it in a process. `Light` supplies the
 named irradiance driver; `Temperature` reads `:temperature` by default and can
-instead read a scalar model component. Formulation slots specify the parameter
-axes and numerical domains; `parameter_ordered_slots` can enforce ordered
+instead read a scalar model component. Formulation requirements specify the parameter
+axes and numerical domains; `parameter_order_constraints` can enforce ordered
 physiological limits.
 
 For factors requiring additional environmental inputs, prognostic states, or
 nested responses, authors can define an `AbstractFactor` with `factor_inputs`
-and `factor_subfactors`. An input such as `FactorProcessParameter(:maximum_rate)`
+and `factor_subfactors`. An input such as `FactorProcessRequirement(:maximum_rate)`
 reads the enclosing Growth process's rate scale through its authored binding.
 The corresponding `factor_value` method receives operands in the declared
-order, followed by nested responses and factor-owned parameter slots.
+order, followed by nested responses and factor-owned parameter requirements.
 
 These standalone examples use the `Light` and `Temperature` wrappers, construct
 a nutrient-phytoplankton model, and simulate environmental responses:
@@ -185,7 +185,7 @@ of material released by a process.
 When sharing a model as a Julia package, a model author can define an
 `AbstractModelFamily` with reusable default components, processes, and
 parameters. Optional family hooks provide default PFTs, settings, and named
-formulation choices. These are documented in the
+variants. These are documented in the
 [model-family API](api.md); the [Onyx](@ref Onyx) and
 [FrankenLOBSTER.jl](@ref FrankenLOBSTER) packages illustrate the resulting
 constructor-based experience for model users.

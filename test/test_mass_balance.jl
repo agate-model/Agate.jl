@@ -69,7 +69,7 @@ function multi_nutrient_test_model(grid; nutrient_formulation=Liebig())
     else
         (;)
     end
-    parameters = merge(
+    parameter_definitions = merge(
         (
             nitrogen_to_carbon=Parameter(ConstantDefault(16 / 106)),
             phosphorus_to_carbon=Parameter(ConstantDefault(1 / 106)),
@@ -82,7 +82,7 @@ function multi_nutrient_test_model(grid; nutrient_formulation=Liebig())
         frank_tnorm_parameters,
     )
 
-    return construct(ModelDefinition(; components, processes, parameters); grid)
+    return construct(ModelDefinition(; components, processes, parameter_definitions); grid)
 end
 
 @testset "mass_balance" begin

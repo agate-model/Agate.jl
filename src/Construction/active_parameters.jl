@@ -1,6 +1,6 @@
 using ..Library.Allometry: cast_paramdef
 import ..Runtime: active_parameters, _realize_parameters
-using ..Runtime: ActiveParameterSet, _runtime_active_parameters
+using ..Runtime: ActiveParameterSet, _direct_active_parameters
 using ..Runtime:
     _parameter_metadata,
     _parameter_indices,
@@ -133,7 +133,7 @@ function _construction_input_applicability(prepared, parameter, derived_outputs)
             "construction input :$(parameter.name) has no live derived runtime output (check explicit output overrides)",
         ),
     )
-    parameter.rank == 1 || return nothing
+    parameter.naxes == 1 || return nothing
     labels = only(parameter.storage_labels)
     axis = only(parameter.axes)
     axis === :plankton && return labels
@@ -206,7 +206,7 @@ function _mapped_runtime_indices(bgc, prepared, indices, derived_outputs)
         map(targets) do name
             hasproperty(indices, name) && return getproperty(indices, name)
             metadata = _parameter_metadata(bgc, name)
-            if metadata.rank == 0 &&
+            if metadata.naxes == 0 &&
                 typeof(getproperty(prepared.values, name)) !== prepared.scalar_type
                 throw(
                     ArgumentError(
@@ -272,7 +272,7 @@ function active_parameters(bgc::AgateBGC; kwargs...)
                getproperty(selection, name) isa NamedTuple ||
                derived
     end
-    requires_parameter_map || return _runtime_active_parameters(bgc, selection)
+    requires_parameter_map || return _direct_active_parameters(bgc, selection)
     !isnothing(parameter_metadata) ||
         throw(ArgumentError("select parameter inputs on the original constructed model"))
     parameter_metadata.cpu ||

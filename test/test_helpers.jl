@@ -143,7 +143,7 @@ function quota_definition()
     return Agate.Processes.ModelDefinition(;
         components=quota_components(),
         processes=quota_processes(),
-        parameters=quota_parameters(),
+        parameter_definitions=quota_parameters(),
     )
 end
 
@@ -215,7 +215,7 @@ function direct_npz_definition()
             unassimilated_products=:N,
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_growth_rate=Params.Parameter(Params.ConstantDefault(2e-5)),
         alpha=Params.Parameter(Params.ConstantDefault(2e-6)),
         nutrient_half_saturation=Params.Parameter(Params.ConstantDefault(0.2)),
@@ -245,7 +245,7 @@ function direct_npz_definition()
             ),
         ),
     )
-    return Agate.ModelDefinition(; components, processes, parameters)
+    return Agate.ModelDefinition(; components, processes, parameter_definitions)
 end
 
 # Small process-defined model for Agate runtime and AD behavior tests.
@@ -272,8 +272,9 @@ function runtime_npz_definition()
     return Agate.ModelDefinition(;
         components,
         processes=merge(base.processes, (; remineralization)),
-        parameters=merge(
-            base.parameters, (detritus_remineralization=Agate.Parameters.Parameter(1e-5),)
+        parameter_definitions=merge(
+            base.parameter_definitions,
+            (detritus_remineralization=Agate.Parameters.Parameter(1e-5),),
         ),
     )
 end
@@ -337,12 +338,14 @@ end
 # A model-family fixture defined entirely through Agate's public extension interface.
 struct TestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::TestNPZFamily) = :TestNPZ
-function Agate.ModelFamilies.default_components(::TestNPZFamily)
+function Agate.ModelFamilies.component_definitions(::TestNPZFamily)
     return runtime_npz_definition().components
 end
-Agate.ModelFamilies.default_processes(::TestNPZFamily) = runtime_npz_definition().processes
+function Agate.ModelFamilies.process_definitions(::TestNPZFamily)
+    return runtime_npz_definition().processes
+end
 function Agate.Parameters.parameter_definitions(::TestNPZFamily)
-    return runtime_npz_definition().parameters
+    return runtime_npz_definition().parameter_definitions
 end
 
 # A directly authored model exercises Agate's NPD adapter independently of providers.
@@ -396,7 +399,7 @@ function npd_test_definition()
             bindings=(rate=:remineralization_rate,),
         ),
     )
-    parameters = (
+    parameter_definitions = (
         maximum_growth_rate=Agate.Parameters.Parameter(1.0),
         alpha=Agate.Parameters.Parameter(0.1),
         temperature_q10=Agate.Parameters.Parameter(2.0),
@@ -406,19 +409,23 @@ function npd_test_definition()
         inorganic_fraction=Agate.Parameters.Parameter(0.125),
         remineralization_rate=Agate.Parameters.Parameter(0.4),
     )
-    return Agate.ModelDefinition(; components, processes, parameters)
+    return Agate.ModelDefinition(; components, processes, parameter_definitions)
 end
 
 # The external provider contract is exercised without depending on a model package.
-struct TestNPDFamily{Formulation} <: Agate.ModelFamilies.AbstractModelFamily end
+struct TestNPDFamily{Variant} <: Agate.ModelFamilies.AbstractModelFamily end
 TestNPDFamily() = TestNPDFamily{:default}()
-function Agate.ModelFamilies.select_formulation(::TestNPDFamily, ::Val{:alternative})
+function Agate.ModelFamilies.select_variant(::TestNPDFamily, ::Val{:alternative})
     return TestNPDFamily{:alternative}()
 end
 Agate.Construction.family_id(::TestNPDFamily) = :TestNPD
-Agate.ModelFamilies.default_components(::TestNPDFamily) = npd_test_definition().components
-Agate.ModelFamilies.default_processes(::TestNPDFamily) = npd_test_definition().processes
-Agate.Parameters.parameter_definitions(::TestNPDFamily) = npd_test_definition().parameters
+function Agate.ModelFamilies.component_definitions(::TestNPDFamily)
+    return npd_test_definition().components
+end
+Agate.ModelFamilies.process_definitions(::TestNPDFamily) = npd_test_definition().processes
+function Agate.Parameters.parameter_definitions(::TestNPDFamily)
+    return npd_test_definition().parameter_definitions
+end
 Agate.ModelFamilies.plankton_roles(::TestNPDFamily) = (phytoplankton=:P,)
 function Agate.ModelFamilies.setting_definitions(::TestNPDFamily)
     return (

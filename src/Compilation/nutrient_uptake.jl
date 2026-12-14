@@ -1,4 +1,4 @@
-function process_rates(
+function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:NutrientUptake}
     process = named.process
@@ -7,7 +7,7 @@ function process_rates(
     participants = _realize_participants((semantic_facts.target,), layout)
     reference_tracers = state_tracers(layout, semantic_facts.reference)
     resource = _scalar_component_target(layout, semantic_facts.resource)
-    slots = named.binding_refs.process
+    binding_refs = named.binding_refs.process
     rates = RateSpec[]
 
     for participant in participants
@@ -16,11 +16,11 @@ function process_rates(
             input_operand(layout, resource),
             input_operand(layout, participant.tracer),
             input_operand(layout, reference_tracers[participant.component_index]),
-            parameter_operand(slots.maximum_rate, context, axis_positions),
-            parameter_operand(slots.half_saturation, context, axis_positions),
-            parameter_operand(slots.minimum_quota, context, axis_positions),
-            parameter_operand(slots.maximum_quota, context, axis_positions),
-            parameter_operand(slots.hill, context, axis_positions),
+            parameter_operand(binding_refs.maximum_rate, context, axis_positions),
+            parameter_operand(binding_refs.half_saturation, context, axis_positions),
+            parameter_operand(binding_refs.minimum_quota, context, axis_positions),
+            parameter_operand(binding_refs.maximum_quota, context, axis_positions),
+            parameter_operand(binding_refs.hill, context, axis_positions),
         )
         rate = RateOp(formulation(process), operands)
         roles = (;

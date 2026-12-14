@@ -29,7 +29,7 @@ function _growth_resource_routes(
 end
 
 """Derive factorized growth rates and their biomass-gain and resource-loss routes."""
-function process_rates(
+function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Growth}
     layout = context.layout

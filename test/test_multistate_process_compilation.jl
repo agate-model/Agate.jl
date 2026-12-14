@@ -35,7 +35,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     bindings=(maximum_rate=:maximum_growth_rate,),
                 ),
             ),
-            parameters=(maximum_growth_rate=Parameter(0.5),),
+            parameter_definitions=(maximum_growth_rate=Parameter(0.5),),
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(model, (P_1=2.0, DIC=10.0), (P_1=1.0, DIC=-1.0))
@@ -65,7 +65,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 ),
                 ammonium=growth(:A, Monod(); bindings=(half_saturation=:KA,)),
             ),
-            parameters=(mu=Parameter(1.0), KN=Parameter(2.0), KA=Parameter(1.0)),
+            parameter_definitions=(mu=Parameter(1.0), KN=Parameter(2.0), KA=Parameter(1.0)),
         )
         model = Agate.Construction.construct(definition)
         active = Agate.Runtime.active_parameters(model; KA=(:P_1,))
@@ -102,7 +102,9 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     ),
                 ),
             ),
-            parameters=(maximum_growth_rate=Parameter(0.5), half_saturation=Parameter(1.0)),
+            parameter_definitions=(
+                maximum_growth_rate=Parameter(0.5), half_saturation=Parameter(1.0)
+            ),
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(
@@ -139,7 +141,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     ),
                 ),
             ),
-            parameters=(
+            parameter_definitions=(
                 maximum_growth_rate=Parameter(0.5),
                 half_saturation=Parameter(0.0),
                 nitrogen_to_carbon=Parameter([0.2, 0.4]),
@@ -177,7 +179,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 maximum_rate=:maximum_growth_rate, product_fraction=:exudation_fraction
             ),
         )
-        parameters = (
+        parameter_definitions = (
             maximum_growth_rate=Parameter(0.5),
             nitrogen_to_carbon=Parameter(0.2),
             exudation_fraction=Parameter(0.2),
@@ -185,7 +187,9 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
 
         products = Products((exudate=(carbon=:DOC, nitrogen=:DON),))
         model = Agate.Construction.construct(
-            ModelDefinition(; components, processes=(growth=growth(products),), parameters)
+            ModelDefinition(;
+                components, processes=(growth=growth(products),), parameter_definitions
+            ),
         )
         state = (P_1=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
         expected = (P_1=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
@@ -206,7 +210,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
             @test_throws ArgumentError Agate.Construction.construct(
                 ModelDefinition(;
-                    components, processes=(growth=growth(invalid),), parameters
+                    components, processes=(growth=growth(invalid),), parameter_definitions
                 ),
             )
         end
@@ -214,7 +218,9 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
 
     @testset "growth products require sourced elements" begin
         products = Products((exudate=(nitrogen=:DON, carbon=:DOC),))
-        parameters = (maximum_growth_rate=Parameter(0.5), product_fraction=Parameter(0.25))
+        parameter_definitions = (
+            maximum_growth_rate=Parameter(0.5), product_fraction=Parameter(0.25)
+        )
         growth = Growth(;
             plankton=:P,
             reference_resource=:DIN,
@@ -231,7 +237,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 DOC=Pool(:carbon),
             )
             message = canonicalization_error_message(
-                ModelDefinition(; components, processes=(; growth), parameters)
+                ModelDefinition(; components, processes=(; growth), parameter_definitions)
             )
             @test occursin("growth products product elements", message)
         end
@@ -254,7 +260,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     ),
                 ),
             ),
-            parameters,
+            parameter_definitions,
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(model, (P_1=2.0, DIN=10.0, DON=0.0), (P_1=0.75, DIN=-1.0, DON=0.25))
@@ -286,7 +292,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 unassimilated_products=Products((organic=(carbon=:DOC, nitrogen=:DON),)),
             ),
         )
-        parameters = (
+        parameter_definitions = (
             maximum_rate=Parameter(1.0),
             half_saturation=Parameter(1.0),
             palatability=Parameter(1.0),
@@ -295,7 +301,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
             p2_n2c=Parameter(0.4),
         )
         model = Agate.Construction.construct(
-            ModelDefinition(; components, processes, parameters)
+            ModelDefinition(; components, processes, parameter_definitions)
         )
         state = (P1_1=1.0, P2_1=1.0, Z_1_carbon=1.0, Z_1_nitrogen=0.1, DOC=0.0, DON=0.0)
         names = Agate.Introspection.tracer_names(model)
@@ -325,9 +331,9 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 products=Products((organic=(carbon=:DOC, nitrogen=:DON, phosphorus=:DOP),)),
             ),
         )
-        parameters = (mortality_rate=Parameter(0.1), p2c=Parameter(0.1))
+        parameter_definitions = (mortality_rate=Parameter(0.1), p2c=Parameter(0.1))
         model = Agate.Construction.construct(
-            ModelDefinition(; components, processes, parameters)
+            ModelDefinition(; components, processes, parameter_definitions)
         )
         test_tendencies(
             model,
@@ -358,7 +364,9 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     ),
                 ),
             ),
-            parameters=(maximum_growth_rate=Parameter(0.5), half_saturation=Parameter(0.0)),
+            parameter_definitions=(
+                maximum_growth_rate=Parameter(0.5), half_saturation=Parameter(0.0)
+            ),
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(
@@ -395,7 +403,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
             definition = ModelDefinition(;
                 components,
                 processes=(; mortality),
-                parameters=(mortality_rate=Parameter(mortality_rate),),
+                parameter_definitions=(mortality_rate=Parameter(mortality_rate),),
             )
             model = Agate.Construction.construct(definition)
             test_tendencies(model, state, expected)
@@ -431,7 +439,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                     )),
                 ),
             ),
-            parameters=(
+            parameter_definitions=(
                 maximum_rate=Parameter(1.0),
                 half_saturation=Parameter(10.0),
                 palatability=Parameter(1.0),
@@ -439,7 +447,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
             ),
         )
         model = Agate.Construction.construct(definition)
-        records = Agate.Introspection.realized_rates(model, Consumption)
+        records = Agate.Introspection.realized_rate_records(model, Consumption)
         @test Set(record.participants.inventory for record in records) ==
             Set((:P_1_carbon, :P_1_nitrogen, :P_1_chlorophyll))
         @test count(
@@ -485,11 +493,11 @@ end
         DON=Pool(:nitrogen),
     )
     products = Products((organic=(carbon=:DOC, nitrogen=:DON),))
-    build(process, parameters) = Agate.Construction.construct(
+    build(process, parameter_definitions) = Agate.Construction.construct(
         ModelDefinition(;
             components,
             processes=(transfer=process,),
-            parameters=merge((p2_n2c=Parameter(0.2),), parameters),
+            parameter_definitions=merge((p2_n2c=Parameter(0.2),), parameter_definitions),
         ),
     )
     state = (
@@ -561,7 +569,7 @@ end
                 products=Products((organic=(carbon=:DOC,),)),
             ),
         ),
-        parameters=(p2_n2c=Parameter(0.2), mortality_rate=Parameter(0.1)),
+        parameter_definitions=(p2_n2c=Parameter(0.2), mortality_rate=Parameter(0.1)),
     )
     @test occursin("product elements", canonicalization_error_message(invalid))
 end
@@ -591,7 +599,7 @@ end
         definition = ModelDefinition(;
             components,
             processes=(uptake=Consumption(formulation; consumers=:Z, resources=resource),),
-            parameters=merge(
+            parameter_definitions=merge(
                 (
                     n2c=Parameter(0.2),
                     maximum_rate=Parameter(1.0),
@@ -625,7 +633,7 @@ end
         DON=Pool(:nitrogen),
         DOP=Pool(:phosphorus),
     )
-    parameters = (
+    parameter_definitions = (
         prey_n2c=Parameter(0.2),
         zoo_n2c=Parameter(0.2),
         prey_p2c=Parameter(0.01),
@@ -651,7 +659,7 @@ end
                     formulation; consumers=:Z, resources=:P, unassimilated_products=products
                 ),
             ),
-            parameters=merge(parameters, rates),
+            parameter_definitions=merge(parameter_definitions, rates),
         )
         model = Agate.Construction.construct(definition)
         # Exact transfers check all represented elements and avoid double counting.

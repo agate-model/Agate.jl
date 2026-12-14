@@ -8,10 +8,10 @@ using Oceananigans.Architectures: architecture, child_architecture, CPU, GPU
 
 using ..ModelFamilies:
     AbstractModelFamily,
-    default_components,
+    component_definitions,
     default_plankton_pfts,
     plankton_roles,
-    select_formulation
+    select_variant
 
 using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
 
@@ -24,7 +24,7 @@ using ..Processes:
     build_parameter_plan,
     parameter_plan_metadata
 
-using ..Compilation: CompileContext, compile_model_tendencies, model_process_rates
+using ..Compilation: CompileContext, compile_model_tendencies, model_rate_specs_by_process
 
 """Move `x` to the requested Oceananigans architecture."""
 function on_architecture(arch, x)
@@ -127,9 +127,9 @@ Omitted roles inherit the family's defaults; group `0` removes that role.
 The generic construction path applies defaults and validates diameter specifications.
 """
 function plankton_realization(
-    family::AbstractModelFamily, size_structure; formulation::Symbol=:default
+    family::AbstractModelFamily, size_structure; variant::Symbol=:default
 )
-    family = _selected_family(family, formulation)
+    family = _selected_family(family, variant)
     size_structure isa NamedTuple ||
         throw(ArgumentError("size_structure must be a NamedTuple"))
     roles = plankton_roles(family)
@@ -197,11 +197,11 @@ function _construct_process_definition(
 
     canonical = canonicalize_model(definition)
     isnothing(derivation_owner) && (derivation_owner = definition)
-    isnothing(definition.parameters) &&
+    isnothing(definition.parameter_definitions) &&
         !isempty(canonical.parameter_bindings) &&
         throw(
             ArgumentError(
-                "construct(definition) requires ModelDefinition.parameters for the declared process parameter slots.",
+                "construct(definition) requires ModelDefinition.parameter_definitions for the declared process parameter requirements.",
             ),
         )
     auxiliary_fields = driver_identities(canonical)
@@ -216,10 +216,14 @@ function _construct_process_definition(
     parameter_plan = build_parameter_plan(canonical, layout)
     # A declared factor needs its driver only when its process realizes rates.
     # Reuse this lowering unless pruning inactive drivers changes input positions.
-    process_rates = model_process_rates(CompileContext(canonical, layout, parameter_plan))
-    active = Tuple(entry.name for entry in process_rates if !isempty(entry.rates))
-    active_processes = NamedTuple{active}(
-        Tuple(getproperty(canonical.processes, name) for name in active)
+    rate_specs_by_process = model_rate_specs_by_process(
+        CompileContext(canonical, layout, parameter_plan)
+    )
+    active_process_names = Tuple(
+        entry.name for entry in rate_specs_by_process if !isempty(entry.rate_specs)
+    )
+    active_processes = NamedTuple{active_process_names}(
+        Tuple(getproperty(canonical.processes, name) for name in active_process_names)
     )
     required_drivers = Processes._canonical_driver_identities(active_processes)
     if required_drivers != auxiliary_fields
@@ -233,7 +237,7 @@ function _construct_process_definition(
             auxiliary_fields,
         )
         parameter_plan = build_parameter_plan(canonical, layout)
-        process_rates = model_process_rates(
+        rate_specs_by_process = model_rate_specs_by_process(
             CompileContext(canonical, layout, parameter_plan)
         )
     end
@@ -249,7 +253,7 @@ function _construct_process_definition(
     explicit_override_keys = prepared.explicit_override_keys
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
-    equations = compile_model_tendencies(process_rates; target_order=tracer_names)
+    equations = compile_model_tendencies(rate_specs_by_process; target_order=tracer_names)
     metadata = merge(
         model_metadata(
             layout;
@@ -258,7 +262,7 @@ function _construct_process_definition(
         ),
         (;
             model_settings,
-            process_rates,
+            rate_specs_by_process,
             diagnostic_provider,
             parameter_inputs=_parameter_input_metadata(prepared, parameter_overrides, arch),
         ),
@@ -296,13 +300,13 @@ function _construct_process_definition(
     return on_architecture(arch, bgc), manifest
 end
 
-"""Choose a formulation-specific provider without changing the recipe family identity."""
-function _selected_family(family::AbstractModelFamily, formulation::Symbol)
-    selected = select_formulation(family, Val(formulation))
+"""Choose a variant-specific provider without changing the recipe family identity."""
+function _selected_family(family::AbstractModelFamily, variant::Symbol)
+    selected = select_variant(family, Val(variant))
     selected isa AbstractModelFamily ||
-        throw(ArgumentError("select_formulation must return an AbstractModelFamily"))
+        throw(ArgumentError("select_variant must return an AbstractModelFamily"))
     (selected === family || family_id(selected) == family_id(family)) ||
-        throw(ArgumentError("selected formulation must retain the model family_id"))
+        throw(ArgumentError("selected variant must retain the model family_id"))
     return selected
 end
 
@@ -348,7 +352,7 @@ function _construct_recipe(
     build_manifest::Bool=false,
 )
     _check_recipe_family(family, recipe)
-    selected = _selected_family(family, recipe.formulation)
+    selected = _selected_family(family, recipe.variant)
     realization = _family_realization(recipe)
     return _construct_family_model(
         selected,
@@ -364,7 +368,7 @@ end
 function _construct_family_model(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple=(;),
-    formulation::Symbol=:default,
+    variant::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -376,13 +380,13 @@ function _construct_family_model(
     realization = (;
         plankton_pfts, parameter_overrides, setting_overrides, sinking_tracers, open_bottom
     )
-    selected = _selected_family(family, formulation)
+    selected = _selected_family(family, variant)
     return _construct_family_model(selected, realization; grid, arch, scalar_type)
 end
 
 """
     construct(family::AbstractModelFamily;
-              plankton_pfts=(;), formulation=:default,
+              plankton_pfts=(;), variant=:default,
               parameter_overrides=(;), setting_overrides=(;),
               sinking_tracers=nothing, open_bottom=true, grid=nothing,
               arch=nothing, scalar_type=nothing) -> bgc
@@ -391,8 +395,8 @@ Construct a model family from its PFT overrides and scientific settings. Missing
 PFT entries inherit family defaults; `0` removes a group or PFT. Resolved PFTs are
 captured in recipes for deterministic replay. This is the supported construction seam for
 external family packages after their own user-facing constructor syntax has been translated
-into `plankton_pfts`, process parameter overrides, and family-level setting overrides. `formulation` selects a provider
-through `ModelFamilies.select_formulation` before compilation. Runtime grid, architecture,
+into `plankton_pfts`, process parameter overrides, and family-level setting overrides. `variant` selects a provider
+through `ModelFamilies.select_variant` before compilation. Runtime grid, architecture,
 and scalar precision remain execution choices.
 The family also supplies model-specific methods of `Agate.Diagnostics.diagnostic_terms`.
 """
@@ -401,8 +405,8 @@ function construct(family::AbstractModelFamily; kwargs...)
     return bgc
 end
 
-function construct(family::AbstractModelFamily, formulation::Symbol; kwargs...)
-    return construct(family; formulation, kwargs...)
+function construct(family::AbstractModelFamily, variant::Symbol; kwargs...)
+    return construct(family; variant, kwargs...)
 end
 
 """
@@ -416,7 +420,7 @@ tracer equations are compiled during setup. `diagnostic_provider` optionally sup
 an object whose type defines model-specific `Agate.Diagnostics.diagnostic_terms` methods.
 
 `parameter_overrides` supplies concrete parameter values over the defaults declared in
-`definition.parameters`. A real numeric scalar (excluding `Bool`) fills the resolved storage
+`definition.parameter_definitions`. A real numeric scalar (excluding `Bool`) fills the resolved storage
 shape of a vector or matrix parameter; explicit arrays must match that shape. Runtime grid,
 architecture, and scalar precision remain execution choices rather than part of the
 scientific definition.
@@ -462,7 +466,7 @@ end
 function construct_plus_recipe(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple=(;),
-    formulation::Symbol=:default,
+    variant::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -474,7 +478,7 @@ function construct_plus_recipe(
     recipe = capture_model_recipe(
         family;
         plankton_pfts,
-        formulation,
+        variant,
         parameter_overrides,
         setting_overrides,
         sinking_tracers,
@@ -484,8 +488,8 @@ function construct_plus_recipe(
     return bgc, recipe
 end
 
-function construct_plus_recipe(family::AbstractModelFamily, formulation::Symbol; kwargs...)
-    return construct_plus_recipe(family; formulation, kwargs...)
+function construct_plus_recipe(family::AbstractModelFamily, variant::Symbol; kwargs...)
+    return construct_plus_recipe(family; variant, kwargs...)
 end
 
 """Replay a recipe with an explicit family and return its resolved manifest."""

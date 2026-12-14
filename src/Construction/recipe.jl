@@ -1,4 +1,4 @@
-using ..ModelFamilies: AbstractModelFamily, default_components, default_plankton_pfts
+using ..ModelFamilies: AbstractModelFamily, component_definitions, default_plankton_pfts
 using ..Parameters: DerivedDefault
 using ..Components: ModelLayout, canonicalize_plankton_realization
 
@@ -9,13 +9,13 @@ end
 
 """Canonical construction inputs for an explicitly selected model family.
 
-`ModelRecipe` records family/formulation labels and canonical construction configuration.
+`ModelRecipe` records the family, its selected `variant` and the canonical construction inputs.
 The selected provider and Julia environment determine the implementation on replay.
 Named mapping order is canonicalized for recipe equality and content hashing.
 """
 struct ModelRecipe{PlanktonPFTs,ParameterOverrides,SettingOverrides,SinkingTracers}
     family::Symbol
-    formulation::Symbol
+    variant::Symbol
     plankton_pfts::PlanktonPFTs
     parameter_overrides::ParameterOverrides
     setting_overrides::SettingOverrides
@@ -23,20 +23,20 @@ struct ModelRecipe{PlanktonPFTs,ParameterOverrides,SettingOverrides,SinkingTrace
     open_bottom::Bool
 end
 
-# Preserve construction of recipes using the original six-argument default-formulation API.
+# Preserve construction of recipes using the original six-argument default-variant API.
 function ModelRecipe(family::Symbol, pfts, parameters, settings, sinking, bottom::Bool)
     return ModelRecipe(family, :default, pfts, parameters, settings, sinking, bottom)
 end
 
 """Resolved deterministic scientific state produced by model construction.
 
-`ModelManifest` records the fully materialized process parameters and model settings, realized
+`ModelManifest` records resolved `parameter_values` and model settings, realized
 PFT entities and tracer ordering, interaction sources, sinking configuration, and scalar type.
 Equality and hashing use this
 resolved scientific content; durable replay is defined by the corresponding recipe representation.
 """
 struct ModelManifest{
-    Parameters,
+    ParameterValues,
     Settings,
     PFTEntities,
     TracerOrder,
@@ -46,7 +46,7 @@ struct ModelManifest{
     SinkingTracers,
     ScalarType<:Real,
 }
-    parameters::Parameters
+    parameter_values::ParameterValues
     settings::Settings
     pft_entities::PFTEntities
     tracer_order::TracerOrder
@@ -61,14 +61,14 @@ end
 function _recipe_identity(recipe::ModelRecipe)
     return (;
         family=recipe.family,
-        formulation=recipe.formulation,
+        variant=recipe.variant,
         realization=_encode_realization(recipe),
     )
 end
 
 function _manifest_identity(manifest::ModelManifest)
     return (;
-        parameters=manifest.parameters,
+        parameter_values=manifest.parameter_values,
         settings=manifest.settings,
         pft_entities=manifest.pft_entities,
         tracer_order=manifest.tracer_order,
@@ -101,7 +101,7 @@ function _canonical_recipe_realization(
     family::AbstractModelFamily, plankton_pfts::NamedTuple
 )
     return canonicalize_plankton_realization(
-        default_components(family), plankton_pfts; defaults=default_plankton_pfts(family)
+        component_definitions(family), plankton_pfts; defaults=default_plankton_pfts(family)
     )
 end
 
@@ -109,7 +109,7 @@ end
 function capture_model_recipe(
     family::AbstractModelFamily;
     plankton_pfts::NamedTuple=(;),
-    formulation::Symbol=:default,
+    variant::Symbol=:default,
     parameter_overrides::NamedTuple=(;),
     setting_overrides::NamedTuple=(;),
     sinking_tracers=nothing,
@@ -119,11 +119,11 @@ function capture_model_recipe(
     family_id_value isa Symbol || throw(
         ArgumentError("family_id must return a Symbol; got $(typeof(family_id_value)).")
     )
-    selected = _selected_family(family, formulation)
+    selected = _selected_family(family, variant)
     plankton_pfts = _canonical_recipe_realization(selected, plankton_pfts)
     return ModelRecipe(
         family_id_value,
-        formulation,
+        variant,
         deepcopy(plankton_pfts),
         deepcopy(parameter_overrides),
         deepcopy(setting_overrides),
@@ -156,7 +156,7 @@ end
 """Capture the resolved deterministic state of a constructed model."""
 function capture_model_manifest(
     family::AbstractModelFamily,
-    parameters,
+    parameter_values,
     settings,
     layout::ModelLayout,
     parameter_plan;
@@ -194,7 +194,7 @@ function capture_model_manifest(
     )
 
     return ModelManifest(
-        deepcopy(parameters),
+        deepcopy(parameter_values),
         deepcopy(settings),
         pft_entities,
         tracer_order,
