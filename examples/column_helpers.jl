@@ -12,7 +12,7 @@ const INITIAL_TRACERS = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01
 @inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
 
 function make_column(bgc, grid)
-    clock = Clock(; time=zero(grid))
+    clock = Clock(grid)
     PAR = FunctionField{Center,Center,Center}(column_PAR, grid; clock)
     biology = Biogeochemistry(
         bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)

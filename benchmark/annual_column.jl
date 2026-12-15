@@ -1,4 +1,6 @@
 # Run each mode in a fresh process, e.g. julia --project=benchmark benchmark/annual_column.jl forward
+# Append cpu or gpu to compare against Reactant in its isolated environment.
+using Serialization
 using Agate
 using Agate: Onyx
 using Agate.Runtime: active_parameters, realize_parameters, parameterized, ode_problem
@@ -8,24 +10,21 @@ import OceanBioME
 using Oceananigans
 using Oceananigans.Units: day, hour
 
-length(ARGS) == 1 && only(ARGS) in ("forward", "reverse") ||
-    error("Specify forward or reverse")
-const MODE = only(ARGS)
+length(ARGS) in (1, 2) &&
+first(ARGS) in ("forward", "reverse") &&
+(length(ARGS) == 1 || last(ARGS) in ("cpu", "gpu")) ||
+    error("Usage: annual_column.jl forward|reverse [cpu|gpu]")
+const MODE = first(ARGS)
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
+include("column_ad.jl")
 using .OnyxColumn:
-    INITIAL_TRACERS,
-    column_PAR,
-    make_column,
-    simulate_profiles!,
-    profiles_at_ratio,
-    active_export!,
-    export_at_inputs
+    INITIAL_TRACERS, column_PAR, make_column, profiles_at_ratio, export_at_inputs
 
-function select_inputs(bgc)
-    MODE == "forward" && return active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
-    return active_parameters(
-        bgc;
+const SELECTION = if MODE == "forward"
+    (; optimum_predator_prey_ratio=(:Z_1,))
+else
+    (;
         maximum_growth_rate=(; prefactor=true),
         maximum_predation_rate=(; prefactor=true),
         detritus_remineralization=true,
@@ -33,44 +32,37 @@ function select_inputs(bgc)
     )
 end
 
-function forward_profiles(model, active, settings)
-    profiles = zeros(settings.nsteps + 1, model.grid.Nz, 2)
-    sensitivity = zero(profiles)
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Forward),
-        simulate_profiles!,
-        Enzyme.Const,
-        Enzyme.Duplicated(profiles, sensitivity),
-        Enzyme.Duplicated(active.values, [1.0]),
-        Enzyme.Duplicated(model, Enzyme.make_zero(model)),
-        Enzyme.Const(active.parameter_map),
-        Enzyme.Const(settings),
-    )
-    return profiles, sensitivity
+select_inputs(bgc) = active_parameters(bgc; SELECTION...)
+
+# Run Reactant first so its compiler and buffers are released before native AD.
+function reactant_year(backend, config)
+    project = joinpath(@__DIR__, "..", "test", "gpu", "reactant")
+    script = joinpath(@__DIR__, "reactant_column.jl")
+    return mktempdir() do dir
+        serialize(joinpath(dir, "config"), config)
+        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project $script $backend $dir`
+        run(addenv(cmd, "JULIA_LOAD_PATH" => (Sys.iswindows() ? "@;@stdlib" : "@:@stdlib")))
+        return deserialize(joinpath(dir, "result"))
+    end
 end
 
-function adjoint_export(model, active, settings)
-    mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-    result = Enzyme.gradient(
-        mode,
-        active_export!,
-        active.values,
-        model,
-        Enzyme.Const(active.parameter_map),
-        Enzyme.Const(settings),
+function check_reactant(native, traced)
+    errors = map(native, traced) do a, b
+        @assert size(a) == size(b)
+        @assert all(isapprox.(a, b; rtol=1e-8, atol=1e-10))
+        return maximum(abs, a .- b)
+    end
+    return println(
+        "Maximum absolute differences from native AD (output, sensitivity) = ", errors
     )
-    return result.val, active.values .* result.derivs[1] ./ result.val
 end
 
 function annual_ad(bgc, active, grid, settings)
     p = realize_parameters(active, active.values)
     runtime = parameterized(bgc, p; active_parameters=active)
     model = make_column(runtime, grid)
-    output = if MODE == "forward"
-        forward_profiles(model, active, settings)
-    else
-        adjoint_export(model, active, settings)
-    end
+    evaluate = MODE == "forward" ? forward_profiles : adjoint_export
+    output = evaluate(model, active.values, active.parameter_map, settings)
     @assert model.clock.iteration == settings.nsteps
     return output
 end
@@ -91,7 +83,8 @@ println("Onyx $MODE CPU $(Sys.CPU_NAME) threads=$(Threads.nthreads()) Julia $VER
 for package in (Agate, Oceananigans, OceanBioME, Enzyme, BenchmarkTools)
     println(nameof(package), " ", pkgversion(package))
 end
-grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
+grid_options = (; size=(1, 1, 20), extent=(20, 20, 200))
+grid = RectilinearGrid(; grid_options...)
 sinking = (; D=2 / day)
 settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
 if MODE == "reverse"
@@ -104,6 +97,11 @@ if MODE == "reverse"
 end
 println(eltype(grid), " ", size(grid), " ", settings)
 flush(stdout)
+
+if length(ARGS) == 2
+    config = (; mode=MODE, grid_options, sinking, settings, selection=SELECTION)
+    traced = reactant_year(last(ARGS), config)
+end
 
 bgc = @time "Onyx construction" @eval Onyx.construct(; grid, sinking_tracers=sinking)
 active = @time "Map preparation" @eval select_inputs(bgc)
@@ -122,6 +120,11 @@ warm = @time "Warm annual AD" annual_ad(bgc, active, grid, settings)
 @assert all(isfinite, last(warm))
 println("Peak RSS through annual AD (bytes) = ", Sys.maxrss())
 flush(stdout)
+
+if length(ARGS) == 2
+    @assert active.labels == traced.labels
+    check_reactant(warm, traced.output)
+end
 
 # Rebuild the ordinary model from scientific inputs, independently of the active map.
 reference = @time "First ordinary year" @eval ordinary_year(active, grid, sinking, settings)
