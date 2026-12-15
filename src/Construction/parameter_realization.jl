@@ -447,7 +447,9 @@ function _prepare_parameter_realization(prepared, targets::Tuple, active)
     # Explicit output overrides were excluded at preparation. Other derived
     # outputs retain their baseline values, even when inputs are updated repeatedly.
     realization = (; baseline=map(_copy_parameter_value, prepared.values), derivations)
-    return (; realization, runtime_map=_prepare_runtime_gather(active))
+    baseline = NamedTuple{keys(active.map)}(prepared.values)
+    runtime_map = map(_parameter_selection, active.map, baseline)
+    return (; realization, runtime_map)
 end
 
 function _validate_parameter_input(value, name)
@@ -458,20 +460,27 @@ function _validate_parameter_input(value, name)
     return throw(ArgumentError("parameter input :$name must contain finite real values"))
 end
 
-# Keep one typed slot vector per output parameter. A tuple per runtime entry
-# would reach Julia's boxed tuple-map fallback as soon as a matrix grows to 6×6.
-function _prepare_runtime_gather(active)
-    return map(
-        selection -> selection isa Integer ? selection : collect(selection), active.map
-    )
+# Each selected field occupies a contiguous slice of the flat vector. Prepare
+# linear indices once so array reads and writes preserve the requested order.
+_parameter_selection(index::Int, baseline) = index
+
+function _parameter_selection(slots::Tuple, baseline)
+    linear = LinearIndices(baseline)
+    indices = Int[linear[slot.indices...] for slot in slots]
+    positions =
+        isempty(slots) ? (1:0) : (first(slots).active_index:last(slots).active_index)
+    return (; indices, positions)
 end
 
-@inline _gather_parameter!(p, value, index::Int) = (p[index]=value; nothing)
+# Use the same element-wise writes as input updates on native arrays. Bulk
+# slice copies here can corrupt Enzyme gradients after a GC during time stepping.
+@inline function _gather_parameter!(p, value, index::Int)
+    _replace_entries!(p, index:index, fill(value, 1))
+    return nothing
+end
 
-@inline function _gather_parameter!(p, value, slots::AbstractVector)
-    for slot in slots
-        p[slot.active_index] = value[slot.indices...]
-    end
+@inline function _gather_parameter!(p, value, selection::NamedTuple)
+    _replace_entries!(p, selection.positions, value[selection.indices])
     return nothing
 end
 
@@ -482,10 +491,9 @@ end
     return _gather_parameters!(p, Base.tail(parameters), Base.tail(selections))
 end
 
-@inline function _gather_runtime_vector(
-    ::Type{T}, resolved, gather::NamedTuple{Names}, n
-) where {T<:Real,Names}
-    p = Vector{T}(undef, n)
+@inline function _gather_runtime_vector!(
+    p, resolved, gather::NamedTuple{Names}
+) where {Names}
     selected = NamedTuple{Names}(resolved)
     _gather_parameters!(p, values(selected), values(gather))
     return p

@@ -136,6 +136,44 @@ end
     end
 end
 
+evaluate_parameter_map(parameter_map, inputs) = parameter_map(inputs)
+
+@testset "Onyx parameter maps" begin
+    bgc = Agate.Onyx.construct()
+    growth = (; maximum_growth_rate=(; prefactor=true))
+    ratio = (; optimum_predator_prey_ratio=(:Z_1,))
+    mixed = (; growth..., detritus_remineralization=true)
+    annual = (;
+        growth...,
+        maximum_predation_rate=(; prefactor=true),
+        detritus_remineralization=true,
+        ratio...,
+    )
+    @testset "$selection" for (selection, n) in
+                              ((growth, 2), (ratio, 4), (mixed, 3), (annual, 9))
+        active = active_parameters(bgc; selection...)
+        parameter_map = Reactant.to_rarray(active.parameter_map)
+        inputs = Reactant.to_rarray(active.values)
+        evaluate = Reactant.@compile sync = true evaluate_parameter_map(
+            parameter_map, inputs
+        )
+        baseline = active.runtime_parameters.values
+        @test length(baseline) == n
+        @test Array(evaluate(parameter_map, inputs)) ≈ baseline
+
+        # Reuse the executable to detect captured inputs and mutated baselines.
+        for i in eachindex(active.values)
+            changed = copy(active.values)
+            changed[i] *= 1.125
+            expected = realize_parameters(active, changed)
+            @test expected != baseline
+            result = Array(evaluate(parameter_map, Reactant.to_rarray(changed)))
+            @test all(isapprox.(result, expected; rtol=1e-10, atol=1e-14))
+        end
+        @test Array(evaluate(parameter_map, inputs)) ≈ baseline
+    end
+end
+
 @testset "Biomass gradients" begin
     direct = growth_parameters([1.0f-5], (:P_1,))
     mapped = growth_parameters([1.0f-5, -0.25f0], (; prefactor=true, exponent=true))

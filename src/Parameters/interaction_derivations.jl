@@ -5,7 +5,7 @@ using ..Library.Allometry: _palatability_matrix, allometric_palatability_unimoda
 """Return `v` when it uses the construction scalar type, otherwise throw an `ArgumentError`."""
 @inline function _require_scalar_vector(
     ::Type{T}, v::AbstractVector, name::Symbol
-) where {T<:Real}
+) where {T<:Number}
     eltype(v) === T && return v
     throw(
         ArgumentError(
@@ -52,35 +52,34 @@ end
 
 function _dependency_indices(parameter, dependency, entities)
     labels = only(getproperty(parameter.dependency_labels, dependency))
-    return _entity_indices(labels, entities, dependency)
+    return collect(_entity_indices(labels, entities, dependency))
 end
 
 function _prepare_palatability(
-    ::Type{T},
     ::AllometricPalatability{Ratio,Specificity,Protection},
     consumer_diameters,
     prey_diameters,
     ratio_indices,
     specificity_indices,
     protection_indices,
-) where {T<:Real,Ratio,Specificity,Protection}
+) where {Ratio,Specificity,Protection}
     return function (params)
+        T = eltype(consumer_diameters)
         ratios = _require_scalar_vector(T, getproperty(params, Ratio), Ratio)
         specificity = _require_scalar_vector(
             T, getproperty(params, Specificity), Specificity
         )
         protection = if isnothing(protection_indices)
-            zeros(T, length(prey_diameters))
+            zero(prey_diameters)
         else
             values = _require_scalar_vector(T, getproperty(params, Protection), Protection)
-            T[values[j] for j in protection_indices]
+            values[protection_indices]
         end
         return _palatability_matrix(
-            T,
             consumer_diameters,
             prey_diameters,
-            T[ratios[i] for i in ratio_indices],
-            T[specificity[i] for i in specificity_indices],
+            ratios[ratio_indices],
+            specificity[specificity_indices],
             protection,
             allometric_palatability_unimodal_protection,
         )
@@ -94,17 +93,16 @@ function prepare_default(
     parameter,
 ) where {Ratio,Specificity,Protection}
     consumers, prey = parameter.storage_labels
-    diameters(labels) = map(
-        i -> layout.size_class_diameters[i],
-        _entity_indices(layout.size_classes, labels, parameter.name),
-    )
+    diameters(labels) = layout.scalar_type[
+        layout.size_class_diameters[i] for
+        i in _entity_indices(layout.size_classes, labels, parameter.name)
+    ]
     protection_indices = if hasproperty(parameter.dependency_labels, Protection)
         _dependency_indices(parameter, Protection, prey)
     else
         nothing
     end
     return _prepare_palatability(
-        layout.scalar_type,
         deriver,
         diameters(consumers),
         diameters(prey),
@@ -118,8 +116,11 @@ function _prepare_consumer_broadcast(
     ::Type{T}, consumer_indices, nresources
 ) where {T<:Real}
     return function (params)
-        trait = _require_scalar_vector(T, first(values(params)), first(keys(params)))
-        return T[trait[i] for i in consumer_indices, _ in 1:nresources]
+        trait = first(values(params))
+        output = similar(trait, T, length(consumer_indices), nresources)
+        _require_scalar_vector(eltype(output), trait, first(keys(params)))
+        output .= trait[consumer_indices]
+        return output
     end
 end
 

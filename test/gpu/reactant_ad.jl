@@ -1,3 +1,5 @@
+get!(ENV, "XLA_REACTANT_GPU_PREALLOCATE", "false")
+
 import CUDA
 
 CUDA.functional() || error("CUDA GPU is unavailable")

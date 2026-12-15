@@ -18,11 +18,26 @@ struct ParameterMap{T,Realization,InputMap,RuntimeMap}
     nruntime_parameters::Int
 end
 
-@inline _update_parameter_value(input_values, baseline, index::Int) = input_values[index]
-@inline _update_parameter_value(input_values, baseline, indices::Tuple) =
-    [index == 0 ? baseline[i] : input_values[index] for (i, index) in enumerate(indices)]
-@inline _update_parameter_value(input_values, baseline, indices::AbstractMatrix) =
-    map((base, index) -> index == 0 ? base : input_values[index], baseline, indices)
+# A zero-dimensional slice yields a scalar without indexing a device vector.
+@inline _update_parameter_value(input_values, baseline, index::Int) =
+    reshape(input_values[index:index], ())[]
+
+# Keep native Enzyme's element-wise update on dense Julia arrays. Traced
+# arrays implement the same indexed assignment as a single array operation.
+@inline function _replace_entries!(output::Array, indices, values)
+    for (i, value) in zip(indices, values)
+        output[i] = value
+    end
+    return output
+end
+
+@inline _replace_entries!(output, indices, values) = Base.setindex!(output, values, indices)
+
+@inline function _update_parameter_value(input_values, baseline, selection::NamedTuple)
+    return _replace_entries!(
+        copy(baseline), selection.indices, input_values[selection.positions]
+    )
+end
 
 struct AllometricCoefficientMap{Indices,Kernel}
     indices::Indices
@@ -48,11 +63,9 @@ end
 @inline function _update_parameter_value(
     input_values, baseline, coefficient_map::AllometricCoefficientMap
 )
-    output = copy(baseline)
-    for (i, value) in zip(coefficient_map.indices, coefficient_map.evaluate(input_values))
-        output[i] = value
-    end
-    return output
+    return _replace_entries!(
+        copy(baseline), coefficient_map.indices, coefficient_map.evaluate(input_values)
+    )
 end
 
 @inline function _update_parameter_values(
@@ -92,12 +105,13 @@ end
     return parameter_map.evaluate(input_values)
 end
 
-@inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector{T}) where {T}
+@inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector) where {T}
     _check_input_length(parameter_map, input_values)
+    p = similar(input_values, T, parameter_map.nruntime_parameters)
+    eltype(input_values) === eltype(p) ||
+        throw(ArgumentError("expected parameter inputs of type $T"))
     resolved = _realize_parameter_values(parameter_map, input_values)
-    return _gather_runtime_vector(
-        T, resolved, parameter_map.runtime_map, parameter_map.nruntime_parameters
-    )
+    return _gather_runtime_vector!(p, resolved, parameter_map.runtime_map)
 end
 
 function _allometric_coefficient_map!(
@@ -129,7 +143,7 @@ function _allometric_coefficient_map!(
     end
     positions = NamedTuple{keys(selection)}(coefficient_indices)
     evaluate = _prepare_allometry(cast_paramdef(T, law), diameters, positions)
-    return AllometricCoefficientMap(indices, evaluate, length(positions))
+    return AllometricCoefficientMap(collect(indices), evaluate, length(positions))
 end
 
 # Only construction-only inputs need dependency-specific applicability; runtime
@@ -159,16 +173,6 @@ function _construction_input_applicability(prepared, parameter, derived_outputs)
     return Tuple(label for label in labels if label in applicable)
 end
 
-_input_update_indices(index::Int, baseline) = index
-
-function _input_update_indices(slots::Tuple, baseline)
-    indices = zeros(Int, size(baseline))
-    for slot in slots
-        indices[slot.indices...] = slot.active_index
-    end
-    return baseline isa AbstractVector ? Tuple(indices) : indices
-end
-
 function _prepare_input_map(bgc, prepared, selection, derived_outputs)
     T = prepared.scalar_type
     T <: AbstractFloat ||
@@ -195,7 +199,7 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
             update = _allometric_coefficient_map!(
                 input_values, labels, prepared, parameter, selector; applicable
             )
-            return (; update, indices=map(i -> (i,), update.indices))
+            return (; update, indices=Tuple((i,) for i in update.indices))
         end
         metadata = _parameter_metadata(bgc, name)
         indices = _parameter_indices(name, metadata, selector; applicable)
@@ -203,7 +207,7 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
         slots = _active_parameter_entry!(
             labels, input_values, name, baseline, metadata, indices
         )
-        return (; update=_input_update_indices(slots, baseline), indices)
+        return (; update=_parameter_selection(slots, baseline), indices)
     end
     input_map = NamedTuple{names}(map(entry -> entry.update, selected))
     indices = NamedTuple{names}(map(entry -> entry.indices, selected))
@@ -333,9 +337,8 @@ function _realize_parameters(parameter_map::ParameterMap, active, input_values)
         parameter_map.realization.derivations,
         validation.constraints,
     )
-    runtime_values = _gather_runtime_vector(
-        T, checked, parameter_map.runtime_map, parameter_map.nruntime_parameters
-    )
+    runtime_values = Vector{T}(undef, parameter_map.nruntime_parameters)
+    _gather_runtime_vector!(runtime_values, checked, parameter_map.runtime_map)
     all(isfinite, runtime_values) ||
         throw(ArgumentError("realized runtime parameter vector must be finite"))
     return runtime_values

@@ -38,7 +38,7 @@ function record_profiles!(profiles, model, settings)
             profiles[i, k, 1] = model.tracers.P_1[1, 1, k]
             profiles[i, k, 2] = model.tracers.P_2[1, 1, k]
         end
-        i <= nsteps && time_step!(model, Δt)
+        i <= nsteps && time_step!(model, Δt; callbacks=())
     end
     return nothing
 end
@@ -71,7 +71,7 @@ function cumulative_export!(model, settings)
     (; Δt, nsteps, spinup_steps) = settings
     total = 0.0
     for step in 1:nsteps
-        time_step!(model, Δt)
+        time_step!(model, Δt; callbacks=())
         if step > spinup_steps
             total += Δt * export_flux(model, settings)
         end
