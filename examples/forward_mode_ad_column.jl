@@ -28,7 +28,7 @@ using .AgateExamplePlots: plot_tracer_depth_time
 # preferences. Agate's parameter map realizes the associated palatability matrix
 # entries from this active input. The other predator's traits remain fixed.
 
-grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
+grid = RectilinearGrid(; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
 sinking_speed = 2 / day
 Δt = hour
 nsteps = round(Int, 365day / Δt)

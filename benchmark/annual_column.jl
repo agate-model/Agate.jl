@@ -83,7 +83,7 @@ println("Onyx $MODE CPU $(Sys.CPU_NAME) threads=$(Threads.nthreads()) Julia $VER
 for package in (Agate, Oceananigans, OceanBioME, Enzyme, BenchmarkTools)
     println(nameof(package), " ", pkgversion(package))
 end
-grid_options = (; size=(1, 1, 20), extent=(20, 20, 200))
+grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
 grid = RectilinearGrid(; grid_options...)
 sinking = (; D=2 / day)
 settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
@@ -149,7 +149,7 @@ report(
 )
 
 # One local biological RHS, independent of transport and vertical mixing.
-auxiliary = (; PAR=column_PAR(0, 0, 0, 0))
+auxiliary = (; PAR=column_PAR(0, 0))
 p = realize_parameters(active, inputs)
 problem = ode_problem(bgc, INITIAL_TRACERS, day; p, active_parameters=active, auxiliary)
 du = similar(problem.u0)

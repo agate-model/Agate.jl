@@ -9,7 +9,7 @@ using Oceananigans.Fields: FunctionField
 
 const INITIAL_TRACERS = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
 
-@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
+@inline column_PAR(z, t) = 70.0 * exp(0.05z)
 
 function make_column(bgc, grid)
     clock = Clock(grid)
@@ -18,11 +18,7 @@ function make_column(bgc, grid)
         bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
     )
     model = HydrostaticFreeSurfaceModel(
-        grid;
-        clock,
-        biogeochemistry=biology,
-        closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4),
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
+        grid; clock, biogeochemistry=biology, closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4)
     )
     set!(model; INITIAL_TRACERS...)
     return model
