@@ -1,4 +1,5 @@
 /Manifest.toml
+benchmark/Manifest.toml
 test/gpu/Manifest.toml
 test/gpu/reactant/Manifest.toml
 
