@@ -17,7 +17,7 @@ Agate models can be run on their own or as part of larger ocean simulations.
 
 Start with the [Quick start](@ref) to run a model and see the results. Further
 examples show [Onyx in a SciML box model](@ref sciml_box_model_example) and
-[FrankenLOBSTER in an OceanBioME box model](@ref frankenlobster_example).
+[a seasonal bloom in an OceanBioME box model](@ref npd_plankton_example).
 Once you have run a simulation, you can
 [change plankton sizes, parameters and interactions](@ref configuring_models_guide).
 

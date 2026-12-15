@@ -389,21 +389,8 @@ Agate.Processes.process_specific_rate
 
 ### OceanBioME NPD integration
 
-`Agate.Integrations.NPDPlankton` adapts a compiled Agate plankton runtime to OceanBioME's
-`NutrientsPlanktonDetritus` interface. It maps Agate's living-tracer tendencies, nutrient
-uptake and detritus/waste exchanges onto OceanBioME's existing hooks. Its
-`owned_components` specify the living tracers contributed by Agate;
-`nutrient_tracers` and `consumed_detritus` identify native NPD components, and
-`exchange_tracers` names the three channels `:solid`, `:dissolved`, and
-`:inorganic` (use `nothing` for an unused channel). The constructor checks that
-all nonzero compiled tendencies have exactly one destination and that supplied
-settings agree with the runtime's resolved family settings. Agate nutrient tracers
-may be a subset of OceanBioME's native nutrients; unconfigured NO₃/NH₄ uptake
-is zero. Native nutrient and detritus compatibility is checked when the composed
-NPD model's tracer set is requested.
-For a model example, see [FrankenLOBSTER](@ref FrankenLOBSTER).
-The [coupling reference](@ref frankenlobster_coupling_reference) covers the
-tracer and waste-flux contracts.
+The [seasonal bloom example](@ref npd_plankton_example) uses `NPDPlankton`
+to couple one phytoplankton population to OceanBioME's LOBSTER.
 
 ```@docs
 Agate.Integrations.NPDPlankton

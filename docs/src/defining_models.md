@@ -91,8 +91,10 @@ The three named blocks have different jobs:
     process binds its `maximum_rate` requirement to `growth_rate`. The Monod
     response uses the model parameter `half_saturation` of the same name.
 
-`construct` produces the compiled model. To run a simulation, follow
-[Onyx in a SciML box model](@ref sciml_box_model_example).
+`construct` produces the compiled model. The
+[seasonal bloom example](@ref npd_plankton_example) adds light and mortality
+to this growth model and couples it to OceanBioME's LOBSTER. To integrate
+a complete ecosystem with SciML, see [Onyx in a SciML box model](@ref sciml_box_model_example).
 
 ## Adding biological interactions
 

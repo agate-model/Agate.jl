@@ -1,18 +1,3 @@
-# to build docs from terminal `julia --project=docs docs/make.jl`
-import Pkg
-Pkg.activate(@__DIR__)
-# Pin FrankenLOBSTER until its first General release.
-withenv("JULIA_PKG_PRECOMPILE_AUTO" => "0") do
-    Pkg.develop(Pkg.PackageSpec(; path=joinpath(@__DIR__, "..")))
-    return Pkg.add(
-        Pkg.PackageSpec(;
-            url="https://github.com/agate-model/FrankenLOBSTER.jl",
-            rev="3cb6590d3b182b05d804ade33f80b1e612714bc6",
-        ),
-    )
-end
-Pkg.instantiate()
-
 const BUILD_COLUMN_EXAMPLE =
     lowercase(get(ENV, "AGATE_DOCS_BUILD_COLUMN", "true")) in ("1", "true", "yes")
 
@@ -26,12 +11,10 @@ if BUILD_COLUMN_EXAMPLE
     run(`$(Base.julia_cmd()) --project=$(@__DIR__) $generator reverse_mode_ad_column`)
 end
 
-push!(LOAD_PATH, "../src/")
 using Documenter, Literate
 using DocumenterCitations
 using Agate
 using Agate: Onyx
-using FrankenLOBSTER
 using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
@@ -63,7 +46,7 @@ configuration_examples = [
 
 simulation_examples = [
     "Onyx in a SciML box model" => "sciml_box_model",
-    "FrankenLOBSTER in an OceanBioME box model" => "frankenlobster",
+    "A seasonal bloom in an OceanBioME box model" => "npd_plankton",
     "1D BATS-like water column" => "1D_column",
 ]
 
@@ -124,13 +107,7 @@ makedocs(;
         size_threshold=1_000_000,
         size_threshold_warn=300_000,
     ),
-    modules=[Agate, Onyx, FrankenLOBSTER],
-    remotes=Dict(
-        pkgdir(FrankenLOBSTER) => (
-            Documenter.Remotes.GitHub("agate-model", "FrankenLOBSTER.jl"),
-            "3cb6590d3b182b05d804ade33f80b1e612714bc6",
-        ),
-    ),
+    modules=[Agate, Onyx],
     checkdocs=:exports,
     warnonly=[:missing_docs],
     pages=[
