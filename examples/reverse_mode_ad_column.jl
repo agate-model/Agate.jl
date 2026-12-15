@@ -12,11 +12,8 @@
 using Agate
 using Agate: Onyx
 using Agate.Runtime: active_parameters, realize_parameters
-using Agate.Library.Allometry: AllometricParam, PowerLaw
 using Enzyme
-using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans
-using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
 # ## Select the active inputs
@@ -57,32 +54,12 @@ runtime_values = realize_parameters(active, input_values)
 # depth, with an attenuation coefficient of 0.05 m⁻¹. Vertical diffusion and
 # initial tracer concentrations are uniform in depth.
 
-@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
-
-function make_column(bgc, grid)
-    clock = Clock(; time=zero(grid))
-    PAR = FunctionField{Center,Center,Center}(column_PAR, grid; clock)
-    biology = Biogeochemistry(
-        bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
-    )
-    model = HydrostaticFreeSurfaceModel(
-        grid;
-        clock,
-        biogeochemistry=biology,
-        closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4),
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
-    )
-    set!(model; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
-    return model
-end
-nothing #hide
+include(pkgdir(Agate, "examples", "column_helpers.jl"))
+using .OnyxColumn:
+    make_column, export_flux, active_export!, weighted_parameters, export_at_inputs
 
 # The downward flux at 100 m uses the sinking detritus concentration in the
 # cell immediately above the interface.
-
-@inline export_flux(model, settings) =
-    settings.sinking_speed * model.tracers.D[1, 1, settings.export_index]
-nothing #hide
 
 # ## Simulate the reference ecosystem
 
@@ -128,24 +105,6 @@ nothing #hide
 # retains its dependence on the biological parameters. The reference run
 # uses the same discrete flux integration.
 
-function cumulative_export!(model, settings)
-    (; Δt, nsteps, spinup_steps) = settings
-    total = 0.0
-    for step in 1:nsteps
-        time_step!(model, Δt)
-        if step > spinup_steps
-            total += Δt * export_flux(model, settings)
-        end
-    end
-    return total
-end
-
-function active_export!(runtime_values, model, settings)
-    runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, runtime_values)
-    return cumulative_export!(model, settings)
-end
-
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
 runtime = Agate.Runtime.parameterized(bgc, copy(runtime_values); active_parameters=active)
 nothing #hide
@@ -174,10 +133,6 @@ parameter_gradient = result.derivs[1]
 # Differentiate the weighted sum of realised parameters, holding the column
 # gradient fixed. This computes the vector-Jacobian product without forming
 # the full Jacobian or differentiating another column simulation.
-
-function weighted_parameters(input_values, parameter_map, weights)
-    return sum(parameter_map(input_values) .* weights)
-end
 
 input_gradient = Enzyme.gradient(
     mode,
@@ -220,25 +175,6 @@ nothing #hide
 # perturbation changes one active input and reconstructs the affected rates
 # and grazing interactions, holding the default growth and predation exponents
 # (-0.15 and -0.16) fixed.
-
-function export_at_inputs(input_values, grid, settings)
-    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
-    bgc = Onyx.construct(;
-        grid,
-        sinking_tracers=(; D=settings.sinking_speed),
-        parameters=(;
-            maximum_growth_rate=AllometricParam(
-                PowerLaw(); prefactor=growth_prefactor, exponent=-0.15
-            ),
-            maximum_predation_rate=AllometricParam(
-                PowerLaw(); prefactor=predation_prefactor, exponent=-0.16
-            ),
-            detritus_remineralization=remineralization,
-            optimum_predator_prey_ratio=(; Z_1=ratio),
-        ),
-    )
-    return cumulative_export!(make_column(bgc, grid), settings)
-end
 
 @assert isapprox(export_at_inputs(input_values, grid, settings), result.val; rtol=1e-8)
 finite_differences = map(eachindex(input_values)) do i

@@ -16,9 +16,7 @@ using Agate: Onyx
 using Agate.Runtime: active_parameters, realize_parameters
 using CairoMakie
 using Enzyme
-using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans
-using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
 include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
@@ -48,55 +46,12 @@ nothing #hide
 # depth, with an attenuation coefficient of 0.05 m⁻¹. The model uses constant
 # vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.
 
-@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
+include(pkgdir(Agate, "examples", "column_helpers.jl"))
+using .OnyxColumn: make_column, simulate_profiles!, profiles_at_ratio
 
-function make_column(bgc, grid)
-    clock = Clock(; time=zero(grid))
-    PAR = FunctionField{Center,Center,Center}(column_PAR, grid; clock)
-    biology = Biogeochemistry(
-        bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
-    )
-    model = HydrostaticFreeSurfaceModel(
-        grid;
-        clock,
-        biogeochemistry=biology,
-        closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4),
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
-    )
-    set!(model; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
-    return model
-end
-nothing #hide
-
-# Record both phytoplankton size classes at every time step, including the
-# initial state.
-
-function record_profiles!(profiles, model, settings)
-    (; Δt, nsteps) = settings
-    for i in 1:(nsteps + 1)
-        for k in 1:model.grid.Nz
-            profiles[i, k, 1] = model.tracers.P_1[1, 1, k]
-            profiles[i, k, 2] = model.tracers.P_2[1, 1, k]
-        end
-        i <= nsteps && time_step!(model, Δt)
-    end
-    return nothing
-end
-nothing #hide
-
-# ## Propagate the trait perturbation
-#
-# Define the simulation as a function of the selected active inputs. The
-# parameter map converts the predator ratio to the realised runtime parameters,
-# and the simulation records both phytoplankton concentration fields. Enzyme
-# differentiates these operations together using the chain rule.
-
-function simulate!(profiles, input_values, model, parameter_map, settings)
-    runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, parameter_map(input_values))
-    record_profiles!(profiles, model, settings)
-    return nothing
-end
+# The parameter map turns one predator ratio into several palatability entries.
+# Initialise the column with these values. The arrays below store time × depth
+# × phytoplankton class, starting at time zero.
 
 runtime_values = realize_parameters(active, active.values)
 runtime = Agate.Runtime.parameterized(bgc, runtime_values; active_parameters=active)
@@ -105,14 +60,20 @@ profiles = zeros(nsteps + 1, grid.Nz, 2)
 sensitivity = zero(profiles)
 nothing #hide
 
-# Forward mode propagates a value and its derivative (tangent) together.
-# Seeding the selected ratio with one computes the derivative with respect
-# to that ratio. The evolving model starts with zero sensitivity because the
-# initial concentrations are fixed.
+# ## Propagate the trait perturbation
+#
+# At the start of each simulation, `simulate_profiles!` evaluates
+# `parameter_map(input_values)` and copies the result into the model. It then
+# records both phytoplankton profiles every hour. One call to Enzyme
+# differentiates the map and the entire trajectory together.
+#
+# Each `Duplicated` pairs a value with its tangent. A unit tangent for the ratio
+# gives the derivative with respect to that ratio. The initial concentrations
+# are fixed, so their tangents start at zero.
 
 Enzyme.autodiff(
     Enzyme.set_runtime_activity(Enzyme.Forward),
-    simulate!,
+    simulate_profiles!,
     Enzyme.Const, # No active return value.
     Enzyme.Duplicated(profiles, sensitivity), # Concentrations and their derivatives.
     Enzyme.Duplicated(active.values, [1.0]), # Differentiate with respect to the ratio.
@@ -127,39 +88,36 @@ nothing #hide
 # Rebuild ordinary Onyx models with the predator trait changed by a small
 # amount in either direction. Compare the ordinary trajectory and the central
 # finite difference with the concentrations and sensitivities returned by AD.
+# Check each class separately and report its largest absolute derivative error.
 
-function profiles_at_ratio(ratio, grid, sinking_speed, settings)
-    bgc = Onyx.construct(;
-        grid,
-        sinking_tracers=(; D=sinking_speed),
-        parameters=(; optimum_predator_prey_ratio=(; Z_1=ratio)),
-    )
-    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
-    record_profiles!(profiles, make_column(bgc, grid), settings)
-    return profiles
+function check_profiles(profiles, sensitivity, ratio, grid, sinking_speed, settings)
+    at_ratio(r) = profiles_at_ratio(r, grid, sinking_speed, settings)
+    @assert isapprox(profiles, at_ratio(ratio); rtol=1e-8, atol=1e-10)
+
+    h = 5e-5 * ratio
+    plus, minus = at_ratio(ratio + h), at_ratio(ratio - h)
+    return map(axes(sensitivity, 3)) do k
+        ad = view(sensitivity, :, :, k)
+        fd = @views (plus[:, :, k] .- minus[:, :, k]) ./ (2h)
+        @assert isapprox(ad, fd; rtol=1e-3, atol=1e-9)
+        return maximum(abs(a - b) for (a, b) in zip(ad, fd))
+    end
 end
 
-reference = profiles_at_ratio(ratio, grid, sinking_speed, settings)
-@assert isapprox(profiles, reference; rtol=1e-8, atol=1e-10)
-
-h = 5e-5 * ratio
-plus = profiles_at_ratio(ratio + h, grid, sinking_speed, settings)
-minus = profiles_at_ratio(ratio - h, grid, sinking_speed, settings)
-finite_differences = (plus .- minus) ./ (2h)
-for k in axes(sensitivity, 3)
-    @assert isapprox(
-        view(sensitivity, :, :, k), view(finite_differences, :, :, k); rtol=1e-3, atol=1e-9
-    )
-end
-(; maximum_absolute_error=maximum(abs, sensitivity .- finite_differences))
+errors = check_profiles(profiles, sensitivity, ratio, grid, sinking_speed, settings)
+(; P_1=errors[1], P_2=errors[2])
 
 # ## Phytoplankton abundance through depth and time
 #
 # First plot both concentration fields over the full simulation, including
 # the initial adjustment.
 
+function profile_fields(data, rows)
+    return @views (; P_1=data[rows, :, 1], P_2=data[rows, :, 2])
+end
+
 times = (0:nsteps) .* (Δt / day)
-concentrations = (; P_1=profiles[:, :, 1], P_2=profiles[:, :, 2])
+concentrations = profile_fields(profiles, :)
 plot_tracer_depth_time(times, grid, concentrations)
 
 # ## Depth-time sensitivity fields after initial adjustment
@@ -169,7 +127,7 @@ plot_tracer_depth_time(times, grid, concentrations)
 # trajectory and the finite-difference comparisons cover the full run.
 
 analysis = (spinup_steps + 1):length(times)
-postspinup = (; P_1=profiles[analysis, :, 1], P_2=profiles[analysis, :, 2])
+postspinup = profile_fields(profiles, analysis)
 plot_tracer_depth_time(times[analysis], grid, postspinup)
 
 # The signed, parameter-normalised sensitivity `r ∂P/∂r` has concentration
@@ -179,9 +137,7 @@ plot_tracer_depth_time(times[analysis], grid, postspinup)
 # negative values indicate less. Each concentration panel has its own
 # colour scale; the sensitivity panels share a symmetric scale.
 
-sensitivities = (;
-    P_1=ratio .* sensitivity[analysis, :, 1], P_2=ratio .* sensitivity[analysis, :, 2]
-)
+sensitivities = map(field -> ratio .* field, profile_fields(sensitivity, analysis))
 plot_tracer_depth_time(
     times[analysis],
     grid,

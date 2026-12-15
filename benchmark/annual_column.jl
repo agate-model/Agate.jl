@@ -1,25 +1,27 @@
 # Run each mode in a fresh process, e.g. julia --project=benchmark benchmark/annual_column.jl forward
 using Agate
 using Agate: Onyx
-using Agate.Library.Allometry: AllometricParam, PowerLaw
 using Agate.Runtime: active_parameters, realize_parameters, parameterized, ode_problem
 using BenchmarkTools
 using Enzyme
-using OceanBioME: OceanBioME, Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
+import OceanBioME
 using Oceananigans
-using Oceananigans.Fields: FunctionField
 using Oceananigans.Units: day, hour
 
 length(ARGS) == 1 && only(ARGS) in ("forward", "reverse") ||
     error("Specify forward or reverse")
 const MODE = only(ARGS)
 
-# Reuse the tutorial's functions without executing its top-level simulation or plotting.
-example = pkgdir(Agate, "examples", "$(MODE)_mode_ad_column.jl")
-Base.include(@__MODULE__, example) do expr
-    inline = Meta.isexpr(expr, :macrocall) && first(expr.args) === Symbol("@inline")
-    return Meta.isexpr(expr, :function) || inline ? expr : nothing
-end
+include(pkgdir(Agate, "examples", "column_helpers.jl"))
+using .OnyxColumn:
+    INITIAL_TRACERS,
+    column_PAR,
+    make_column,
+    simulate_profiles!,
+    profiles_at_ratio,
+    active_export!,
+    weighted_parameters,
+    export_at_inputs
 
 function select_inputs(bgc)
     MODE == "forward" && return active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
@@ -37,7 +39,7 @@ function forward_profiles(model, active, settings)
     sensitivity = zero(profiles)
     Enzyme.autodiff(
         Enzyme.set_runtime_activity(Enzyme.Forward),
-        simulate!,
+        simulate_profiles!,
         Enzyme.Const,
         Enzyme.Duplicated(profiles, sensitivity),
         Enzyme.Duplicated(active.values, [1.0]),
@@ -145,10 +147,9 @@ report(
 )
 
 # One local biological RHS, independent of transport and vertical mixing.
-state = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
 auxiliary = (; PAR=column_PAR(0, 0, 0, 0))
 p = realize_parameters(active, inputs)
-problem = ode_problem(bgc, state, day; p, active_parameters=active, auxiliary)
+problem = ode_problem(bgc, INITIAL_TRACERS, day; p, active_parameters=active, auxiliary)
 du = similar(problem.u0)
 rhs = @benchmark $(problem.f)($du, $(problem.u0), $p, 0.0) samples = 100 evals = 100
 @assert all(isfinite, du)
