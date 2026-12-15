@@ -1,4 +1,4 @@
-using ..Library.Allometry: PowerLaw, _cell_volume, _power_law, cast_paramdef
+using ..Library.Allometry: cast_paramdef
 import ..Runtime: active_parameters, _realize_parameters
 using ..Runtime: ActiveParameterSet, _direct_active_parameters
 using ..Runtime:
@@ -30,26 +30,18 @@ struct AllometricCoefficientMap{Indices,Kernel}
     ninputs::Int
 end
 
-# Keep the scalar callable interface for custom laws.
-function _prepare_allometry(law, diameters, indices)
-    T = eltype(diameters)
+# Broadcast one-element views of the selected coefficients over the diameters.
+# Each law still receives a named tuple of scalar coefficients and one diameter.
+function _prepare_allometry(law, diameters, positions)
     return function (inputs)
+        T = eltype(diameters)
         eltype(inputs) === T ||
             throw(ArgumentError("expected coefficient inputs of type $T"))
-        coeffs = merge(law.coeffs, _update_parameter_values(inputs, law.coeffs, indices))
-        return T[law.model(coeffs, d) for d in diameters]
-    end
-end
-
-# Fixed diameters let us evaluate all selected classes in one broadcast.
-function _prepare_allometry(law::AllometricParam{PowerLaw}, diameters, indices)
-    volumes = _cell_volume.(collect(diameters))
-    defaults = law.coeffs
-    return function (inputs)
-        eltype(inputs) === eltype(volumes) ||
-            throw(ArgumentError("expected coefficient inputs of type $(eltype(volumes))"))
-        coeffs = merge(defaults, map(i -> view(inputs, i:i), indices))
-        return _power_law(coeffs.prefactor, coeffs.exponent, volumes)
+        selected = map(i -> view(inputs, i:i), positions)
+        return broadcast(diameters, values(selected)...) do diameter, coefficients...
+            coeffs = merge(law.coeffs, NamedTuple{keys(positions)}(coefficients))
+            return oftype(diameter, law.model(coeffs, diameter))
+        end
     end
 end
 
@@ -125,7 +117,7 @@ function _allometric_coefficient_map!(
     isempty(indices) && throw(
         ArgumentError("parameter :$name has no applicable SizeClasses governed by the law"),
     )
-    diameters = map(i -> T(law_metadata.diameters[i]), indices)
+    diameters = T[law_metadata.diameters[i] for i in indices]
     isempty(selection) && throw(ArgumentError("select at least one coefficient of :$name"))
     coefficient_indices = map(keys(selection), values(selection)) do coefficient, selected
         hasproperty(law.coeffs, coefficient) && selected === true ||

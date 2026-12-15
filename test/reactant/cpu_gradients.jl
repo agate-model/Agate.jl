@@ -1,6 +1,6 @@
 import CUDA
 using Adapt, Agate, Enzyme, Oceananigans, OceanBioME, Reactant, Test
-using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
 using Agate.Parameters: DiameterIndexedVectorDefault
 using Agate.Runtime: realize_parameters
 using Oceananigans.Fields: interior
@@ -104,6 +104,43 @@ function check_gradients(arch, active, expected, fd; wrapped)
         @test Float64(primal) ≈ expected rtol = 2e-6
         @test Float64(tangent) ≈ fd[i] rtol = 1e-5
         @test reverse[i] ≈ fd[i] rtol = 1e-5
+    end
+end
+
+linear_growth(coeffs, diameter) = coeffs.slope * diameter + coeffs.intercept
+total_growth(inputs, parameter_map) = sum(parameter_map(inputs))
+
+function total_growth_gradient(inputs, parameter_map)
+    result = Enzyme.gradient(
+        Enzyme.ReverseWithPrimal, total_growth, inputs, Enzyme.Const(parameter_map)
+    )
+    return result.val, first(result.derivs)
+end
+
+@testset "Allometric laws across size classes" begin
+    linear = AllometricParam(linear_growth; slope=0.1, intercept=0.2)
+    split = AllometricParam(
+        SplitPowerLaw();
+        prefactor=0.5,
+        breakpoint=4.0,
+        small_exponent=0.0,
+        large_exponent=1 / 3,
+    )
+    # The split law gives 0.5 below the breakpoint and 0.5 * diameter / breakpoint above.
+    for (law, selection, total, derivative) in
+        ((linear, (; slope=true), 2.3, 17.0), (split, (; breakpoint=true), 2.375, -0.46875))
+        rate = DiameterIndexedVectorDefault(law; default=0)
+        bgc = Agate.Construction.construct(
+            np_growth_definition(rate);
+            scalar_type=Float32,
+            plankton_pfts=(P=(P=[2.0, 5.0, 10.0],),),
+        )
+        active = active_parameters(bgc; maximum_growth_rate=selection)
+        inputs = Reactant.to_rarray(active.values)
+        parameter_map = Reactant.to_rarray(active.parameter_map)
+        value, gradient = Reactant.@jit total_growth_gradient(inputs, parameter_map)
+        @test Float64(value) ≈ total rtol = 1e-6
+        @test only(Array(gradient)) ≈ derivative rtol = 1e-6
     end
 end
 

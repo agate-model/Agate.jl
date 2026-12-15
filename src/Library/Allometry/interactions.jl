@@ -54,17 +54,12 @@ Evaluate a power-law allometric scaling against spherical cell volume.
 - `b`: exponent parameter.
 - `diameter`: cell equivalent spherical diameter.
 """
-@inline function allometric_scaling_power(a::Real, b::Real, diameter::Real)
+@inline function allometric_scaling_power(a::Number, b::Number, diameter::Number)
     T = promote_type(typeof(float(a)), typeof(float(b)), typeof(float(diameter)))
-    return _power_law(T(a), T(b), _cell_volume(T(diameter)))
+    r = T(diameter) / T(2)
+    volume = (T(4) / T(3)) * T(π) * r^T(3)
+    return T(a) * volume^T(b)
 end
-
-@inline function _cell_volume(diameter::T) where {T}
-    r = diameter / T(2)
-    return (T(4) / T(3)) * T(π) * r^T(3)
-end
-
-@inline _power_law(a, b, volume) = a .* volume .^ b
 
 """
     allometric_palatability_unimodal(prey, predator)
