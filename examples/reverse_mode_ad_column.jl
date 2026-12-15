@@ -44,8 +44,7 @@ active = active_parameters(
     detritus_remineralization=true,
     optimum_predator_prey_ratio=(:Z_1,),
 )
-input_values = copy(active.values)
-runtime_values = realize_parameters(active, input_values)
+input_values = active.values
 (; inputs=active.labels, values=input_values)
 
 # ## Configure the column
@@ -55,8 +54,7 @@ runtime_values = realize_parameters(active, input_values)
 # initial tracer concentrations are uniform in depth.
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
-using .OnyxColumn:
-    make_column, export_flux, active_export!, weighted_parameters, export_at_inputs
+using .OnyxColumn: make_column, export_flux, active_export!, export_at_inputs
 
 # The downward flux at 100 m uses the sinking detritus concentration in the
 # cell immediately above the interface.
@@ -75,18 +73,17 @@ function reference_trajectory(model, settings)
     fluxes = zeros(nsteps + 1)
     cumulative = zeros(nsteps + 1)
 
-    for i in eachindex(days)
+    for step in 0:nsteps
+        step > 0 && time_step!(model, Δt)
+        i = step + 1
         for k in 1:model.grid.Nz
             P1[i, k] = model.tracers.P_1[1, 1, k]
             P2[i, k] = model.tracers.P_2[1, 1, k]
         end
-        fluxes[i] = export_flux(model, settings) * day
-        if i <= nsteps
-            time_step!(model, Δt)
-            cumulative[i + 1] = cumulative[i]
-            if i > spinup_steps
-                cumulative[i + 1] += Δt * export_flux(model, settings)
-            end
+        flux = export_flux(model, settings)
+        fluxes[i] = flux * day
+        if step > spinup_steps
+            cumulative[i] = cumulative[i - 1] + Δt * flux
         end
     end
 
@@ -98,51 +95,36 @@ nothing #hide
 
 # ## Differentiate cumulative export
 
-# Differentiating through one annual Oceananigans trajectory gives the
-# gradient with respect to every selected active parameter. The objective
-# accumulates the flux after spin-up, while differentiation includes the
-# preceding time steps so that the state at the start of the analysis period
-# retains its dependence on the biological parameters. The reference run
-# uses the same discrete flux integration.
+# Initialise the column with the realised rates and grazing interactions.
+# Inside `active_export!`, the parameter map recalculates these values from
+# the four inputs before the first time step. This lets Enzyme differentiate
+# the map and the full year of time stepping in a single call.
 
+runtime_values = realize_parameters(active, input_values)
+runtime = Agate.Runtime.parameterized(bgc, runtime_values; active_parameters=active)
+model = make_column(runtime, grid)
 mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-runtime = Agate.Runtime.parameterized(bgc, copy(runtime_values); active_parameters=active)
 nothing #hide
-# Only the biological inputs are differentiated; the simulation settings
-# are fixed for each gradient evaluation and can be edited between runs.
+
+# `Enzyme.Const` keeps the mapping rule and simulation settings fixed.
+# The inputs still affect the state reached on day 120, so the reverse pass
+# includes the spin-up even though only subsequent fluxes contribute to export.
+# `ReverseWithPrimal` returns both cumulative export and its derivatives.
+
 result = Enzyme.gradient(
     mode,
     active_export!,
-    copy(runtime_values),
-    make_column(runtime, grid),
+    input_values,
+    model,
+    Enzyme.Const(active.parameter_map),
     Enzyme.Const(settings),
 )
-parameter_gradient = result.derivs[1]
-@assert all(isfinite, parameter_gradient)
+input_gradient = result.derivs[1]
+@assert model.clock.iteration == nsteps
+@assert all(isfinite, input_gradient)
 @assert isfinite(result.val) && result.val > 0
 @assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
 (; cumulative_export=result.val)
-
-# The parameter map takes the active inputs `input_values` (θ) to the realised
-# `runtime_values` (p). Applying the chain rule gives the input gradient:
-#
-# ```math
-# \nabla_θ J = \left(\frac{\partial p}{\partial θ}\right)^T \nabla_p J.
-# ```
-#
-# Differentiate the weighted sum of realised parameters, holding the column
-# gradient fixed. This computes the vector-Jacobian product without forming
-# the full Jacobian or differentiating another column simulation.
-
-input_gradient = Enzyme.gradient(
-    mode,
-    weighted_parameters,
-    copy(input_values),
-    Enzyme.Const(active.parameter_map),
-    Enzyme.Const(parameter_gradient),
-).derivs[1]
-@assert all(isfinite, input_gradient)
-nothing #hide
 
 # ## Elasticity of cumulative export
 

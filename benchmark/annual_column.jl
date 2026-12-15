@@ -20,7 +20,6 @@ using .OnyxColumn:
     simulate_profiles!,
     profiles_at_ratio,
     active_export!,
-    weighted_parameters,
     export_at_inputs
 
 function select_inputs(bgc)
@@ -50,17 +49,17 @@ function forward_profiles(model, active, settings)
     return profiles, sensitivity
 end
 
-function adjoint_export(model, active, p, settings)
+function adjoint_export(model, active, settings)
     mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-    result = Enzyme.gradient(mode, active_export!, copy(p), model, Enzyme.Const(settings))
-    gradient = Enzyme.gradient(
+    result = Enzyme.gradient(
         mode,
-        weighted_parameters,
-        copy(active.values),
+        active_export!,
+        active.values,
+        model,
         Enzyme.Const(active.parameter_map),
-        Enzyme.Const(result.derivs[1]),
-    ).derivs[1]
-    return result.val, active.values .* gradient ./ result.val
+        Enzyme.Const(settings),
+    )
+    return result.val, active.values .* result.derivs[1] ./ result.val
 end
 
 function annual_ad(bgc, active, grid, settings)
@@ -70,7 +69,7 @@ function annual_ad(bgc, active, grid, settings)
     output = if MODE == "forward"
         forward_profiles(model, active, settings)
     else
-        adjoint_export(model, active, p, settings)
+        adjoint_export(model, active, settings)
     end
     @assert model.clock.iteration == settings.nsteps
     return output

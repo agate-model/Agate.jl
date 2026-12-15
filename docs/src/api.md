@@ -328,9 +328,11 @@ Select a derived output directly or select its independent inputs.
 
 For a non-identity parameter map, `active.parameter_map` supports Enzyme
 differentiation with runtime activity enabled. It accepts a one-based vector
-with the same floating-point element type as `active.values`. For reverse mode,
-first compute the runtime objective gradient, then differentiate the weighted sum
-of the realised parameters with the gradient held fixed. Custom numerical derivers treat dependency values and retained context
+with the same floating-point element type as `active.values`. In reverse mode,
+you can differentiate the parameter map and objective together. If you already
+have the gradient with respect to runtime values, use it as fixed weights when
+differentiating the weighted sum of realised parameters.
+Custom numerical derivers treat dependency values and retained context
 as read-only. Prepare the selection on the original CPU model; the numerical
 runtime representation is separate from the host parameter input metadata.
 

@@ -79,14 +79,10 @@ function cumulative_export!(model, settings)
     return total
 end
 
-function active_export!(runtime_values, model, settings)
+function active_export!(input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, runtime_values)
+    copyto!(runtime.parameters.p, parameter_map(input_values))
     return cumulative_export!(model, settings)
-end
-
-function weighted_parameters(input_values, parameter_map, weights)
-    return sum(parameter_map(input_values) .* weights)
 end
 
 function export_at_inputs(input_values, grid, settings)
