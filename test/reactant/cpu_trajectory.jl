@@ -2,21 +2,15 @@
 import CUDA
 using Adapt, Agate, OceanBioME, Oceananigans, Reactant, Test
 using Oceananigans.Fields: interior
-using Oceananigans.TimeSteppers: first_time_step!, reset!
 
 include("growth.jl")
 
 Reactant.set_default_backend("cpu")
 
 function growth_trajectory!(model)
-    reset!(model)
-    set!(model; N=1.0f0, P_1=0.1f0)
+    start_growth!(model)
     return ntuple(6) do step
-        if step == 1
-            first_time_step!(model, 300.0f0)
-        else
-            time_step!(model, 300.0f0)
-        end
+        step_growth!(model, step)
         return (; N=copy(interior(model.tracers.N)), P=copy(interior(model.tracers.P_1)))
     end
 end

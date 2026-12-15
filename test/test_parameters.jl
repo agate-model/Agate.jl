@@ -524,6 +524,20 @@ end
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end
     end
+    @testset "Standalone allometric coefficients" begin
+        partial = construct(model; parameter_overrides=(; maximum_growth_rate=(; P_1=0.1)))
+        active = active_parameters(partial; maximum_growth_rate=(; exponent=true))
+        @test active.runtime_parameters.labels == ("maximum_growth_rate.P_2",)
+        @test active.parameter_map([0.0]) == realize_parameters(active, [0.0]) == [0.5]
+        @test_throws DimensionMismatch active.parameter_map([0.0, 0.0])
+        @test_throws ArgumentError realize_parameters(active, [NaN])
+
+        reversed = active_parameters(
+            construct(model); maximum_growth_rate=(; exponent=true, prefactor=true)
+        )
+        values = [-0.2, 0.7]
+        @test reversed.parameter_map(values) ≈ 0.7 .* (π / 6 .* [2, 10] .^ 3) .^ -0.2
+    end
     bgc = construct(model)
     for selector in ((;), (; unknown=true), (; exponent=false))
         @test_throws ArgumentError active_parameters(bgc; maximum_growth_rate=selector)

@@ -1,4 +1,4 @@
-using ..Library.Allometry: cast_paramdef
+using ..Library.Allometry: PowerLaw, _cell_volume, _power_law, cast_paramdef
 import ..Runtime: active_parameters, _realize_parameters
 using ..Runtime: ActiveParameterSet, _direct_active_parameters
 using ..Runtime:
@@ -24,26 +24,41 @@ end
 @inline _update_parameter_value(input_values, baseline, indices::AbstractMatrix) =
     map((base, index) -> index == 0 ? base : input_values[index], baseline, indices)
 
-struct AllometricCoefficientMap{Law,Indices,Diameters,Coefficients}
-    law::Law
+struct AllometricCoefficientMap{Indices,Kernel}
     indices::Indices
-    diameters::Diameters
-    coefficient_indices::Coefficients
+    evaluate::Kernel
+    ninputs::Int
+end
+
+# Keep the scalar callable interface for custom laws.
+function _prepare_allometry(law, diameters, indices)
+    T = eltype(diameters)
+    return function (inputs)
+        eltype(inputs) === T ||
+            throw(ArgumentError("expected coefficient inputs of type $T"))
+        coeffs = merge(law.coeffs, _update_parameter_values(inputs, law.coeffs, indices))
+        return T[law.model(coeffs, d) for d in diameters]
+    end
+end
+
+# Fixed diameters let us evaluate all selected classes in one broadcast.
+function _prepare_allometry(law::AllometricParam{PowerLaw}, diameters, indices)
+    volumes = _cell_volume.(collect(diameters))
+    defaults = law.coeffs
+    return function (inputs)
+        eltype(inputs) === eltype(volumes) ||
+            throw(ArgumentError("expected coefficient inputs of type $(eltype(volumes))"))
+        coeffs = merge(defaults, map(i -> view(inputs, i:i), indices))
+        return _power_law(coeffs.prefactor, coeffs.exponent, volumes)
+    end
 end
 
 @inline function _update_parameter_value(
     input_values, baseline, coefficient_map::AllometricCoefficientMap
 )
-    law = coefficient_map.law
-    coeffs = merge(
-        law.coeffs,
-        _update_parameter_values(
-            input_values, law.coeffs, coefficient_map.coefficient_indices
-        ),
-    )
     output = copy(baseline)
-    for (i, diameter) in zip(coefficient_map.indices, coefficient_map.diameters)
-        output[i] = law.model(coeffs, diameter)
+    for (i, value) in zip(coefficient_map.indices, coefficient_map.evaluate(input_values))
+        output[i] = value
     end
     return output
 end
@@ -71,13 +86,22 @@ end
     return _evaluate_derived_defaults(inputs, parameter_map.realization.derivations)
 end
 
-@inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector{T}) where {T}
+@inline function _check_input_length(parameter_map, input_values)
     length(input_values) == parameter_map.ninputs || throw(
         DimensionMismatch(
             "expected $(parameter_map.ninputs) parameter input values; got $(length(input_values))",
         ),
     )
     Base.require_one_based_indexing(input_values)
+end
+
+@inline function (parameter_map::AllometricCoefficientMap)(input_values::AbstractVector)
+    _check_input_length(parameter_map, input_values)
+    return parameter_map.evaluate(input_values)
+end
+
+@inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector{T}) where {T}
+    _check_input_length(parameter_map, input_values)
     resolved = _realize_parameter_values(parameter_map, input_values)
     return _gather_runtime_vector(
         T, resolved, parameter_map.runtime_map, parameter_map.nruntime_parameters
@@ -111,12 +135,9 @@ function _allometric_coefficient_map!(
         _validate_parameter_input(value, name)
         return _push_active_value!(labels, input_values, "$name.$coefficient", value)
     end
-    return AllometricCoefficientMap(
-        cast_paramdef(T, law),
-        indices,
-        diameters,
-        NamedTuple{keys(selection)}(coefficient_indices),
-    )
+    positions = NamedTuple{keys(selection)}(coefficient_indices)
+    evaluate = _prepare_allometry(cast_paramdef(T, law), diameters, positions)
+    return AllometricCoefficientMap(indices, evaluate, length(positions))
 end
 
 # Only construction-only inputs need dependency-specific applicability; runtime
@@ -250,6 +271,15 @@ function _mapped_active_parameters(bgc, prepared, selection)
     validation = (;
         prepared.plan, prepared.scalar_type, prepared.bindings, prepared.constraints
     )
+    # A single law emits its unfixed entries in runtime order. Only host
+    # validation needs to restore the other entries and check coupled constraints.
+    if isempty(derived_outputs) &&
+        length(input_map) == 1 &&
+        only(input_map) isa AllometricCoefficientMap
+        validation = merge(validation, (; parameter_map))
+        law = only(input_map)
+        parameter_map = AllometricCoefficientMap(nothing, law.evaluate, law.ninputs)
+    end
     return ActiveParameterSet(
         runtime_parameters, input_values, labels, parameter_map, validation
     )
@@ -285,6 +315,10 @@ function active_parameters(bgc::AgateBGC; kwargs...)
         (; values=resolved, constraints=bgc.metadata.parameter_constraints),
     )
     return _mapped_active_parameters(bgc, prepared, selection)
+end
+
+function _realize_parameters(::AllometricCoefficientMap, active, input_values)
+    return _realize_parameters(active.validation.parameter_map, active, input_values)
 end
 
 function _realize_parameters(parameter_map::ParameterMap, active, input_values)
