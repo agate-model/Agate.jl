@@ -13,6 +13,8 @@ import Agate.Parameters:
     derive_default,
     prepare_default
 
+include("gradient_helpers.jl")
+
 struct AddOneDefault end
 
 function derive_default(
@@ -60,17 +62,16 @@ end
 
 @testset "Parameter definitions and derived defaults" begin
     @testset "Direct model" begin
-        definitions = runtime_npz_definition().parameter_definitions
-        bgc = runtime_npz_model(; grid=dummy_grid(Float32))
+        definitions = npzd_definition().parameter_definitions
+        bgc = npzd_model(; grid=dummy_grid(Float32))
 
         @test all(name -> hasproperty(definitions, name), runtime_parameter_names(bgc))
     end
 
     @testset "Scalar overrides of indexed parameters" begin
         pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
-        realized(overrides) = runtime_npz_model(;
-            plankton_pfts=pfts, parameters=overrides, scalar_type=Float32
-        ).parameters
+        realized(overrides) =
+            npzd_model(; plankton_pfts=pfts, parameters=overrides, scalar_type=Float32).parameters
         params = realized((;
             maximum_growth_rate=3e-5, palatability_matrix=0.4, assimilation_efficiency=0.6
         ))
@@ -119,30 +120,6 @@ end
             ),
         )
         @test_throws ArgumentError Agate.Construction.construct(invalid)
-    end
-end
-
-# Differentiate a weighted runtime vector without compiling an ODE adjoint.
-function weighted_parameters(input_values, parameter_map, weights)
-    return sum(parameter_map(input_values) .* weights)
-end
-
-function parameter_map_gradient(input_values, parameter_map, weights)
-    return Enzyme.gradient(
-        Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal),
-        weighted_parameters,
-        copy(input_values),
-        Enzyme.Const(parameter_map),
-        Enzyme.Const(weights),
-    ).derivs[1]
-end
-
-function input_finite_difference(f, input_values; h=1e-5)
-    return map(eachindex(input_values)) do i
-        plus, minus = copy(input_values), copy(input_values)
-        plus[i] += h
-        minus[i] -= h
-        return (f(plus) - f(minus)) / (2h)
     end
 end
 
@@ -430,7 +407,7 @@ end
 end
 
 @testset "Mixed active inputs and allometric coefficients" begin
-    base = runtime_npz_definition()
+    base = npzd_definition()
     law = AllometricParam(PowerLaw(); prefactor=0.5, exponent=-0.15)
     parameter_definitions = merge(
         base.parameter_definitions,
@@ -472,7 +449,7 @@ end
             ) = input_values
             growth = growth_prefactor .* (T(pi / 6) .* T[2, 10] .^ 3) .^ growth_exponent
             isempty(fixed) || (growth[1] = T(fixed.maximum_growth_rate.P_1))
-            bgc = runtime_npz_model(;
+            bgc = npzd_model(;
                 scalar_type=T,
                 parameters=(;
                     maximum_growth_rate=growth,

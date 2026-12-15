@@ -48,7 +48,7 @@ end
 column_PAR(z) = 70.0f0 * exp(0.5f0 * z)
 
 function light_and_sinking_column(arch, rate)
-    grid = RectilinearGrid(arch, Float32; size=4, z=(-4, 0), topology=(Flat, Flat, Bounded))
+    grid = np_column_grid(arch, Float32)
     light = Agate.Processes.Light(Agate.Processes.ExponentialSaturation(); driver=:PAR)
     definition = np_growth_definition(
         rate;
@@ -60,11 +60,7 @@ function light_and_sinking_column(arch, rate)
     )
     PAR = FunctionField{Center,Center,Center}(column_PAR, grid)
     light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
-    return HydrostaticFreeSurfaceModel(
-        grid;
-        biogeochemistry=OceanBioME.Biogeochemistry(bgc; light_attenuation),
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
-    )
+    return np_column(grid, bgc; wrapped=true, light_attenuation)
 end
 
 @testset "Prescribed light and sinking" begin

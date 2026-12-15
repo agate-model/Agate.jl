@@ -16,14 +16,14 @@ using Test
 struct AlternativeTestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::AlternativeTestNPZFamily) = :TestNPZ
 function Agate.ModelFamilies.component_definitions(::AlternativeTestNPZFamily)
-    return runtime_npz_definition().components
+    return npzd_definition().components
 end
 function Agate.ModelFamilies.process_definitions(::AlternativeTestNPZFamily)
-    return runtime_npz_definition().processes
+    return npzd_definition().processes
 end
 function Agate.Parameters.parameter_definitions(::AlternativeTestNPZFamily)
     return merge(
-        runtime_npz_definition().parameter_definitions,
+        npzd_definition().parameter_definitions,
         (detritus_remineralization=Agate.Parameters.Parameter(2e-5),),
     )
 end
@@ -49,7 +49,7 @@ end
     grid = BoxModelGrid(Float32)
     bgc, default_recipe = construct_plus_recipe(family; plankton_pfts=pfts, grid)
     replayed = construct(family, default_recipe; grid)
-    direct = construct(runtime_npz_definition(); plankton_pfts=pfts, grid)
+    direct = construct(npzd_definition(); plankton_pfts=pfts, grid)
     @test bgc.parameters == replayed.parameters == direct.parameters
     @test required_biogeochemical_tracers(bgc) == required_biogeochemical_tracers(replayed)
 

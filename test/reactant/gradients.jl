@@ -1,13 +1,8 @@
 using Enzyme
-using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
-using Agate.Parameters: DiameterIndexedVectorDefault
+using Agate.Library.Allometry: SplitPowerLaw
 using Agate.Runtime: realize_parameters
 
-growth_rate(rate) = rate
-function growth_rate(prefactor, exponent)
-    law = AllometricParam(PowerLaw(); prefactor, exponent)
-    return DiameterIndexedVectorDefault(law; default=0)
-end
+include("../gradient_helpers.jl")
 
 function growth_parameters(values, selection)
     definition = np_growth_definition(growth_rate(values...))
@@ -31,12 +26,10 @@ function growth_reference(inputs, steps)
         return terminal_biomass!(model)
     end
     x = Float64.(inputs)
-    function central(i, h)
-        δ = zero(x)
-        δ[i] = h
-        return (biomass(x + δ) - biomass(x - δ)) / (2h)
-    end
-    fd = [central(i, steps[i] / scale) for i in eachindex(x), scale in (1, 2)]
+    fd = [
+        central_difference(biomass, x, i, steps[i] / scale) for
+        i in eachindex(x), scale in (1, 2)
+    ]
     return biomass(x), fd
 end
 

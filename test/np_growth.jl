@@ -1,28 +1,31 @@
-# Nutrient–plankton (NP) model with one nitrogen pool and one plankton size class.
-function np_growth_definition(
-    rate; nutrient_tracer=:N, diameter=2.0, factors=(;), factor_parameters=(;)
-)
-    return Agate.ModelDefinition(;
-        components=(;
-            nutrient_tracer => Agate.Components.Pool(:nitrogen),
-            P=Agate.Components.Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[diameter],
-            ),
-        ),
-        processes=(
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=nutrient_tracer,
-                factors,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-            ),
-        ),
-        parameter_definitions=(;
-            maximum_growth_rate=Agate.Parameters.Parameter(rate), factor_parameters...
-        ),
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Parameters: DiameterIndexedVectorDefault
+
+isdefined(@__MODULE__, :np_growth_definition) || include("plankton_models.jl")
+
+growth_law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
+growth_rate(rate) = rate
+function growth_rate(prefactor, exponent)
+    return DiameterIndexedVectorDefault(growth_law(prefactor, exponent); default=0)
+end
+
+function np_column_grid(arch, FT; nz=4)
+    return RectilinearGrid(arch, FT; size=nz, z=(-nz, 0), topology=(Flat, Flat, Bounded))
+end
+
+function np_column(grid, bgc; wrapped, light_attenuation=nothing)
+    biology = wrapped ? OceanBioME.Biogeochemistry(bgc; light_attenuation) : bgc
+    return HydrostaticFreeSurfaceModel(
+        grid;
+        biogeochemistry=biology,
+        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
     )
+end
+
+function start_growth!(model)
+    FT = eltype(model.grid)
+    set!(model; N=one(FT), P_1=FT(0.1))
+    return nothing
 end
 
 function set_growth_rates!(model, rates)

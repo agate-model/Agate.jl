@@ -1,7 +1,5 @@
 using Agate
 using Agate.Runtime: active_parameters, realize_parameters
-using Agate.Library.Allometry: AllometricParam, PowerLaw
-using Agate.Parameters: DiameterIndexedVectorDefault
 using Enzyme
 using OceanBioME
 using Oceananigans
@@ -9,6 +7,7 @@ using Oceananigans.Architectures: CPU
 using Test
 
 include("np_growth.jl")
+include("gradient_helpers.jl")
 
 # The same parameterized Agate model is stepped directly and through OceanBioME.
 function _spatial_ad_endpoint!(p, model, dt, nsteps)
@@ -25,26 +24,15 @@ end
 
 @testset "Enzyme through OceanBioME-wrapped Oceananigans" begin
     mu, dt, nsteps = 1e-5, 300.0, 12
-    grid = Oceananigans.RectilinearGrid(
-        CPU();
-        size=1,
-        z=(-1, 0),
-        topology=(Oceananigans.Flat, Oceananigans.Flat, Oceananigans.Bounded),
-    )
-    law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
-    definition = np_growth_definition(DiameterIndexedVectorDefault(law(mu, 0.0); default=0))
+    grid = np_column_grid(CPU(), Float64; nz=1)
+    definition = np_growth_definition(growth_rate(mu, 0.0))
     bgc = Agate.Construction.construct(definition; grid)
     derived = active_parameters(bgc; maximum_growth_rate=(; prefactor=true, exponent=true))
     p = realize_parameters(derived, derived.values)
     runtime() = Agate.Runtime.parameterized(bgc, copy(p); active_parameters=derived)
     function make_model(biology, wrapped)
-        biology = wrapped ? OceanBioME.Biogeochemistry(biology) : biology
-        model = Oceananigans.HydrostaticFreeSurfaceModel(
-            grid;
-            biogeochemistry=biology,
-            free_surface=Oceananigans.Models.ExplicitFreeSurface(),
-        )
-        Oceananigans.set!(model; N=1.0, P_1=0.1)
+        model = np_column(grid, biology; wrapped)
+        start_growth!(model)
         return model
     end
     function objective(rate, wrapped)
@@ -104,17 +92,12 @@ end
     )
 
     # Pull back the same simulation gradient to the active inputs.
-    weighted_parameters(input_values, parameter_map, weights) =
-        sum(parameter_map(input_values) .* weights)
-    input_gradient = Enzyme.gradient(
-        mode,
-        weighted_parameters,
-        copy(derived.values),
-        Enzyme.Const(derived.parameter_map),
-        Enzyme.Const(result.derivs[1]),
-    ).derivs[1]
+    input_gradient = parameter_map_gradient(
+        derived.values, derived.parameter_map, result.derivs[1]; mode
+    )
     h = 1e-4
-    exponent_fd = (objective(law(mu, h), true) - objective(law(mu, -h), true)) / (2h)
+    exponent_fd =
+        (objective(growth_law(mu, h), true) - objective(growth_law(mu, -h), true)) / (2h)
     @test input_gradient[1] ≈ gradient
     @test isapprox(input_gradient[2], exponent_fd; rtol=1e-5)
     @test isapprox(tangent, exponent_fd; rtol=1e-5)

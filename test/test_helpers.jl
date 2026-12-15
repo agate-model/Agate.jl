@@ -5,7 +5,8 @@ import OceanBioME
 import Oceananigans.Architectures: architecture, CPU
 
 using Agate.Library.Allometry: AllometricParam, ConstantParam, PowerLaw
-using Oceananigans.Units: day
+
+include("plankton_models.jl")
 
 const PROCESS_COMPILER_RTOL = 1e-12
 function process_compiler_isapprox(x, y)
@@ -177,152 +178,6 @@ function quota_runtime_args(;
     )
 end
 
-function direct_npz_definition()
-    C, P, Params = Agate.Components, Agate.Processes, Agate.Parameters
-    components = (
-        N=C.Pool(:nitrogen),
-        P=C.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-        Z=C.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
-        ),
-    )
-    processes = (
-        growth_P=P.Growth(;
-            plankton=:P,
-            reference_resource=:N,
-            bindings=(maximum_rate=:maximum_growth_rate,),
-            factors=(
-                light=P.Light(P.Smith(); driver=:PAR),
-                nutrients=P.NutrientResponse(
-                    P.Monod();
-                    resource=:N,
-                    bindings=(half_saturation=:nutrient_half_saturation,),
-                ),
-            ),
-        ),
-        grazing_Z_on_P=P.Consumption(
-            P.PreferentialGrazing();
-            consumers=:Z,
-            resources=:P,
-            bindings=(
-                maximum_rate=:maximum_predation_rate,
-                half_saturation=:holling_half_saturation,
-                palatability=:palatability_matrix,
-                assimilation=:assimilation_matrix,
-            ),
-            unassimilated_products=:N,
-        ),
-    )
-    parameter_definitions = (
-        maximum_growth_rate=Params.Parameter(Params.ConstantDefault(2e-5)),
-        alpha=Params.Parameter(Params.ConstantDefault(2e-6)),
-        nutrient_half_saturation=Params.Parameter(Params.ConstantDefault(0.2)),
-        maximum_predation_rate=Params.Parameter(Params.ConstantDefault(5e-5)),
-        holling_half_saturation=Params.Parameter(Params.ConstantDefault(0.1)),
-        optimum_predator_prey_ratio=Params.ConstructionParameter(
-            Params.ConstantDefault(10.0); axes=:consumer
-        ),
-        specificity=Params.ConstructionParameter(
-            Params.ConstantDefault(0.3); axes=:consumer
-        ),
-        protection=Params.ConstructionParameter(
-            Params.ConstantDefault(0.0); axes=:resource
-        ),
-        assimilation_efficiency=Params.ConstructionParameter(
-            Params.ConstantDefault(0.7); axes=:consumer
-        ),
-        palatability_matrix=Params.Parameter(
-            Params.DerivedDefault(
-                Params.AllometricPalatability();
-                deps=(:optimum_predator_prey_ratio, :specificity, :protection),
-            ),
-        ),
-        assimilation_matrix=Params.Parameter(
-            Params.DerivedDefault(
-                Params.BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
-            ),
-        ),
-    )
-    return Agate.ModelDefinition(; components, processes, parameter_definitions)
-end
-
-# Small process-defined model for Agate runtime and AD behavior tests.
-# It intentionally uses Agate's direct-construction API, not a provider package.
-function runtime_npz_definition()
-    base = direct_npz_definition()
-    nitrogen_plankton(diameters) = Agate.Components.Plankton(;
-        states=(nitrogen=:nitrogen,),
-        reference_state=:nitrogen,
-        size_structure=diameters,
-    )
-    components = (
-        N=base.components.N,
-        D=Agate.Components.Pool(:nitrogen),
-        P=nitrogen_plankton([2.0, 10.0]),
-        Z=nitrogen_plankton([20.0, 100.0]),
-    )
-    remineralization = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
-        sources=:D,
-        destination=:N,
-        bindings=(rate=:detritus_remineralization,),
-    )
-    return Agate.ModelDefinition(;
-        components,
-        processes=merge(base.processes, (; remineralization)),
-        parameter_definitions=merge(
-            base.parameter_definitions,
-            (detritus_remineralization=Agate.Parameters.Parameter(1e-5),),
-        ),
-    )
-end
-
-function runtime_npz_model(;
-    plankton_pfts=nothing,
-    parameters=(;),
-    grid=nothing,
-    scalar_type=nothing,
-    sinking_tracers=nothing,
-    open_bottom=true,
-)
-    return Agate.Construction.construct(
-        runtime_npz_definition();
-        plankton_pfts,
-        parameter_overrides=parameters,
-        grid,
-        scalar_type,
-        sinking_tracers,
-        open_bottom,
-    )
-end
-
-function runtime_npz_named_pfts()
-    return (
-        P=(diat=[2.0, 5.0, 10.0], dino=[8.0, 20.0]),
-        Z=(microzoo=[30.0, 60.0], mesozoo=[100.0]),
-    )
-end
-
-function runtime_npz_test_state(::Type{T}=Float64) where {T<:AbstractFloat}
-    return (; N=T(7), D=T(1), P_1=T(0.01), P_2=T(0.01), Z_1=T(0.05), Z_2=T(0.05))
-end
-
-function runtime_npz_u0(::Type{T}=Float64) where {T<:AbstractFloat}
-    return collect(values(runtime_npz_test_state(T)))
-end
-
-function runtime_npz_args(::Type{T}=Float64; PAR=100) where {T<:AbstractFloat}
-    return (0, 0, 0, 0, values(runtime_npz_test_state(T))..., T(PAR))
-end
-
-function runtime_npz_growth_fixture(; mu=0.7 / day, kwargs...)
-    return runtime_npz_model(;
-        parameters=(maximum_growth_rate=(P_1=mu, P_2=mu),), kwargs...
-    )
-end
-
 function test_tendencies(model, state::NamedTuple, expected::NamedTuple)
     names = Agate.Introspection.tracer_names(model)
     args = (0.0, 0.0, 0.0, 0.0, Tuple(getproperty(state, name) for name in names)...)
@@ -339,13 +194,13 @@ end
 struct TestNPZFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::TestNPZFamily) = :TestNPZ
 function Agate.ModelFamilies.component_definitions(::TestNPZFamily)
-    return runtime_npz_definition().components
+    return npzd_definition().components
 end
 function Agate.ModelFamilies.process_definitions(::TestNPZFamily)
-    return runtime_npz_definition().processes
+    return npzd_definition().processes
 end
 function Agate.Parameters.parameter_definitions(::TestNPZFamily)
-    return runtime_npz_definition().parameter_definitions
+    return npzd_definition().parameter_definitions
 end
 
 # A directly authored model exercises Agate's NPD adapter independently of providers.
@@ -359,9 +214,7 @@ function npd_test_definition()
         solid_waste=C.Pool(:nitrogen),
         dissolved_waste=C.Pool(:nitrogen),
         inorganic_waste=C.Pool(:nitrogen),
-        P=C.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
+        P=nitrogen_plankton([1.0]),
     )
     processes = (
         growth=P.Growth(;

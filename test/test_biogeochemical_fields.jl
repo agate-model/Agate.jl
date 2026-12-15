@@ -21,7 +21,7 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
 
 @testset "Live spatial diagnostics and output" begin
     grid = RectilinearGrid(; size=(2, 2, 4), extent=(2, 2, 4))
-    bgc = runtime_npz_model(; grid)
+    bgc = npzd_model(; grid)
     clock = Clock(; time=0.0)
     irradiance(x, y, z, t) = 10.0 + z + t
     par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
@@ -29,7 +29,7 @@ using Oceananigans.Fields: ConstantField, FunctionField, interior
     model = NonhydrostaticModel(
         grid; clock, biogeochemistry=Biogeochemistry(bgc; light_attenuation)
     )
-    set!(model; runtime_npz_test_state()...)
+    set!(model; npzd_state()...)
     set!(model; P_1=(x, y, z) -> 0.01 + 0.001x)
 
     outputs = biogeochemical_fields(model, (NPP, GrazingLoss); tracer=:P)
@@ -95,7 +95,7 @@ end
 
 @testset "Live BoxModel diagnostics" begin
     grid = BoxModelGrid()
-    bgc = runtime_npz_model(; grid)
+    bgc = npzd_model(; grid)
     clock = Clock(; time=0.0)
     irradiance(t) = 100.0 + t / 60
     par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
@@ -104,7 +104,7 @@ end
     selectors = (NPP, GrazingLoss, Light)
     outputs = biogeochemical_fields(model, selectors; tracer=:P)
     rates = biogeochemical_diagnostics(bgc, selectors; tracer=:P)
-    initial = runtime_npz_test_state()
+    initial = npzd_state()
     for (t, state) in ((0.0, initial), (600.0, merge(initial, (P_1=0.02,))))
         clock.time = t
         set!(model; state...)

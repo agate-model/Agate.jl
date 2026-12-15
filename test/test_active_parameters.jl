@@ -16,13 +16,13 @@ using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
 
 @testset "parameterized BGC" begin
     mu0 = 0.7 / day
-    base_bgc = runtime_npz_growth_fixture(; mu=mu0)
+    base_bgc = npzd_growth_fixture(; mu=mu0)
 
     active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
     p = [mu0]
     bgc_p = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active_growth)
 
-    args = runtime_npz_args()
+    args = npzd_args()
     base_tendency = base_bgc(Val(:P_1), args...)
     active_tendency = bgc_p(Val(:P_1), args...)
 
@@ -68,7 +68,7 @@ end
 @testset "parameterized BGC OceanBioME compatibility" begin
     grid = BoxModelGrid()
     mu0 = 0.7 / day
-    base_bgc = runtime_npz_growth_fixture(; mu=mu0, grid)
+    base_bgc = npzd_growth_fixture(; mu=mu0, grid)
 
     active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
     p = copy(active_growth.values)
@@ -79,7 +79,7 @@ end
 
     box_model = BoxModel(; grid, biogeochemistry=bgc_model)
 
-    state, auxiliary = runtime_npz_test_state(), (PAR=100.0,)
+    state, auxiliary = npzd_state(), (PAR=100.0,)
     set!(box_model; state...)
     field = only(biogeochemical_fields(box_model, NPP; tracer=:P_1))
     rates = biogeochemical_diagnostics(base_bgc, NPP; tracer=:P_1)
@@ -92,9 +92,9 @@ end
 
 @testset "ODE problem active parameters" begin
     mu0 = 0.7 / day
-    base_bgc = runtime_npz_growth_fixture(; mu=mu0)
+    base_bgc = npzd_growth_fixture(; mu=mu0)
 
-    u0 = runtime_npz_u0()
+    u0 = npzd_u0()
     active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
     p = [mu0]
 
@@ -193,8 +193,8 @@ end
 end
 
 @testset "ODE problem named initial conditions" begin
-    bgc = runtime_npz_growth_fixture()
-    state = runtime_npz_test_state()
+    bgc = npzd_growth_fixture()
+    state = npzd_state()
     named = (;
         Z_2=state.Z_2, P_1=state.P_1, N=state.N, Z_1=state.Z_1, D=state.D, P_2=state.P_2
     )
@@ -206,7 +206,7 @@ end
         bgc, named, tspan; p, active_parameters=active, auxiliary
     )
     from_vector = Agate.Runtime.ode_problem(
-        bgc, runtime_npz_u0(), tspan; p, active_parameters=active, auxiliary
+        bgc, npzd_u0(), tspan; p, active_parameters=active, auxiliary
     )
     @test from_names.u0 == from_vector.u0
     @test Agate.Runtime.ode_problem(bgc, named, day; auxiliary).tspan == tspan
@@ -217,7 +217,7 @@ end
     @test du_named ≈ du_vector
 
     @test eltype(
-        Agate.Runtime.ode_problem(bgc, runtime_npz_test_state(Float32), tspan; auxiliary).u0
+        Agate.Runtime.ode_problem(bgc, npzd_state(Float32), tspan; auxiliary).u0
     ) === Float32
 
     rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
@@ -231,7 +231,7 @@ end
 end
 
 @testset "active parameter selector validation" begin
-    base_bgc = runtime_npz_model()
+    base_bgc = npzd_model()
     for name in
         (:specificity, :protection, :optimum_predator_prey_ratio, :assimilation_efficiency)
         @test !hasproperty(base_bgc.parameters, name)
@@ -249,8 +249,7 @@ end
     for active in (direct, derived)
         @test active isa Agate.Runtime.ActiveParameterSet
         runtime = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active)
-        @test runtime(Val(:P_1), runtime_npz_args()...) ≈
-            base_bgc(Val(:P_1), runtime_npz_args()...)
+        @test runtime(Val(:P_1), npzd_args()...) ≈ base_bgc(Val(:P_1), npzd_args()...)
     end
 
     @test_throws ArgumentError Agate.Runtime.active_parameters(
@@ -290,7 +289,7 @@ end
 end
 
 @testset "active parameter set" begin
-    base_bgc = runtime_npz_model()
+    base_bgc = npzd_model()
 
     active = Agate.Runtime.active_parameters(
         base_bgc;
@@ -348,12 +347,10 @@ end
 end
 
 @testset "named-PFT runtime active parameters" begin
-    named_bgc = runtime_npz_model(;
+    named_bgc = npzd_model(;
         plankton_pfts=(; P=(diat=[2.0], dino=[10.0]), Z=(microzoo=[20.0], mesozoo=[100.0]))
     )
-    flat_bgc = runtime_npz_model(;
-        plankton_pfts=(; P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
-    )
+    flat_bgc = npzd_model(; plankton_pfts=(; P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],)))
 
     function runtime_active(bgc, producers, consumers)
         producer_1, producer_2 = producers
@@ -382,7 +379,7 @@ end
     p[3] *= 0.8
     p[4] *= 0.9
 
-    args = runtime_npz_args()
+    args = npzd_args()
     named_parameterized = Agate.Runtime.parameterized(
         named_bgc, p; active_parameters=named_active
     )
@@ -393,7 +390,7 @@ end
         flat_parameterized(Val(:P_1), args...)
 
     named_to_flat = (N=:N, D=:D, diat_1=:P_1, dino_1=:P_2, microzoo_1=:Z_1, mesozoo_1=:Z_2)
-    reference_state = runtime_npz_test_state()
+    reference_state = npzd_state()
     function rhs(bgc, active, state_name=identity)
         tracers = Tuple(Agate.Introspection.tracer_names(bgc))
         u0 = [getproperty(reference_state, state_name(tracer)) for tracer in tracers]

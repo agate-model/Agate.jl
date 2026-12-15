@@ -14,6 +14,7 @@ using Oceananigans.Fields: FunctionField, ZeroField, interior
 using Oceananigans.Grids: Periodic, Bounded
 using Oceananigans.Units: day
 
+isdefined(@__MODULE__, :np_growth_definition) || include("../plankton_models.jl")
 isdefined(@__MODULE__, :DiagnosticMetrics) ||
     include(joinpath(@__DIR__, "..", "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
@@ -44,47 +45,19 @@ using .DiagnosticMetrics
         end
 
         # A small directly authored model exercises generic GPU compilation and NPD coupling.
-        components = (
-            NO₃=Agate.Components.Pool(:nitrogen),
-            P=Agate.Components.Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[2.0],
-            ),
-        )
-        processes = (
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=:NO₃,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-                factors=(
-                    light=Agate.Processes.Light(Agate.Processes.Smith(); driver=:PAR),
-                ),
-            ),
-        )
-        parameters = (
-            maximum_growth_rate=Agate.Parameters.Parameter(2e-5),
-            alpha=Agate.Parameters.Parameter(2e-6),
+        mu = 2e-5
+        light = Agate.Processes.Light(Agate.Processes.Smith(); driver=:PAR)
+        alpha = Agate.Parameters.Parameter(2e-6)
+        np = np_growth_definition(
+            mu; nutrient_tracer=:NO₃, factors=(; light), factor_parameters=(; alpha)
         )
         # Include a grazing interaction with a derived matrix to cover GPU adaptation
         # and consumption/product-routing kernels without relying on an external model.
         grazing_components = merge(
-            components,
-            (
-                P=Agate.Components.Plankton(;
-                    states=(nitrogen=:nitrogen,),
-                    reference_state=:nitrogen,
-                    size_structure=[2.0, 4.0],
-                ),
-                Z=Agate.Components.Plankton(;
-                    states=(nitrogen=:nitrogen,),
-                    reference_state=:nitrogen,
-                    size_structure=[20.0],
-                ),
-            ),
+            np.components, (P=nitrogen_plankton([2.0, 4.0]), Z=nitrogen_plankton([20.0]))
         )
         grazing_processes = merge(
-            processes,
+            np.processes,
             (
                 mortality=Agate.Processes.Mortality(
                     Agate.Processes.LinearMortality();
@@ -108,7 +81,7 @@ using .DiagnosticMetrics
         )
         CP, D = Agate.Parameters.ConstructionParameter, Agate.Parameters.DerivedDefault
         grazing_parameters = merge(
-            parameters,
+            np.parameter_definitions,
             (
                 mortality_rate=Agate.Parameters.Parameter(1e-6),
                 maximum_predation_rate=Agate.Parameters.Parameter(5e-5),
@@ -180,33 +153,20 @@ using .DiagnosticMetrics
         @test all(Array(interior(model.tracers.Z_1)) .> 0.05f0)
 
         # A temperature-dependent variant exercises the composed OceanBioME NPD adapter.
-        npd_processes = (
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=:NO₃,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-                factors=(
-                    light=Agate.Processes.Light(Agate.Processes.Smith(); driver=:PAR),
-                    temperature=Agate.Processes.Temperature(
-                        Agate.Processes.Q10(:plankton);
-                        driver=:T,
-                        bindings=(
-                            q10=:temperature_q10,
-                            reference_temperature=:reference_temperature,
-                        ),
-                    ),
-                ),
-            ),
+        temperature = Agate.Processes.Temperature(
+            Agate.Processes.Q10(:plankton);
+            driver=:T,
+            bindings=(q10=:temperature_q10, reference_temperature=:reference_temperature),
         )
-        npd_parameters = merge(
-            parameters,
-            (
+        npd_definition = np_growth_definition(
+            mu;
+            nutrient_tracer=:NO₃,
+            factors=(; light, temperature),
+            factor_parameters=(;
+                alpha,
                 temperature_q10=Agate.Parameters.Parameter(2.0f0),
                 reference_temperature=Agate.Parameters.Parameter(20.0f0),
             ),
-        )
-        npd_definition = Agate.ModelDefinition(;
-            components, processes=npd_processes, parameter_definitions=npd_parameters
         )
         npd_runtime = Agate.Construction.construct(
             npd_definition; grid, sinking_tracers=(P_1=sinking_rate,)

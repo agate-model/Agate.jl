@@ -10,6 +10,7 @@ using SciMLBase: remake, successful_retcode
 
 using Oceananigans.Units: day
 
+include("gradient_helpers.jl")
 include(joinpath(@__DIR__, "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
 
@@ -43,7 +44,7 @@ end
 
 @testset "Enzyme parameterized tendency gradients" begin
     mu0 = 0.7 / day
-    base_bgc = runtime_npz_growth_fixture(; mu=mu0)
+    base_bgc = npzd_growth_fixture(; mu=mu0)
 
     active = Agate.Runtime.active_parameters(
         base_bgc;
@@ -53,7 +54,7 @@ end
         assimilation_matrix=((:Z_1, :P_1),),
     )
 
-    args = runtime_npz_args()
+    args = npzd_args()
 
     function diagnostic(p)
         bgc_p = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active)
@@ -77,11 +78,7 @@ end
 
     for i in eachindex(p0)
         δ = max(abs(p0[i]), 1.0) * 1e-6
-        p_plus = copy(p0)
-        p_minus = copy(p0)
-        p_plus[i] += δ
-        p_minus[i] -= δ
-        fd = (diagnostic(p_plus) - diagnostic(p_minus)) / (2δ)
+        fd = central_difference(diagnostic, p0, i, δ)
         @test isapprox(grad[i], fd; rtol=1e-4, atol=1e-10)
     end
 end
@@ -120,16 +117,16 @@ end
         save_end=true,
         save_everystep=false,
     )
-    initial_conditions = runtime_npz_test_state()
+    initial_conditions = npzd_state()
 
     for integrated in (false, true)
         bgc = if integrated
-            runtime_npz_model(;
+            npzd_model(;
                 plankton_pfts=(P=(P=[2.0],), Z=(Z=[20.0],)),
                 parameters=(maximum_growth_rate=(P_1=0.7 / day,),),
             )
         else
-            runtime_npz_growth_fixture()
+            npzd_growth_fixture()
         end
         tracers = Agate.Introspection.tracer_names(bgc)
         u0 = [initial_conditions[tracer] for tracer in tracers]
@@ -170,24 +167,15 @@ end
         gradient = DifferentiationInterface.gradient(
             p -> endpoint(p; sensealg), backend, copy(p0)
         )
-        fd = map(eachindex(p0)) do i
-            delta = max(abs(p0[i]), 1e-5) * 1e-3
-            p_plus, p_minus = copy(p0), copy(p0)
-            p_plus[i] += delta
-            p_minus[i] -= delta
-            return (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
-        end
+        steps = max.(abs.(p0), 1e-5) .* 1e-3
+        fd = input_finite_difference(endpoint, p0; steps)
 
         @test length(gradient) == length(p0) == 3 && all(isfinite, gradient)
         @test all(x -> !iszero(x), fd)
         @test all(isapprox.(gradient, fd; rtol=1e-2, atol=1e-6))
 
         # Check the reference derivative remains stable with a smaller perturbation.
-        delta = max(abs(p0[1]), 1e-5) * 5e-4
-        p_plus, p_minus = copy(p0), copy(p0)
-        p_plus[1] += delta
-        p_minus[1] -= delta
-        fd_half = (endpoint(p_plus) - endpoint(p_minus)) / (2delta)
+        fd_half = central_difference(endpoint, p0, 1, steps[1] / 2)
         @test isapprox(fd[1], fd_half; rtol=1e-2, atol=1e-6)
     end
 end

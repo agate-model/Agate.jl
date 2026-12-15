@@ -9,13 +9,9 @@ using Oceananigans.TimeSteppers: first_time_step!, reset!
 include("../np_growth.jl")
 
 function growth_column(arch, rate; wrapped, FT=Float32, active_rate=arch isa ReactantState)
-    grid = RectilinearGrid(arch, FT; size=4, z=(-4, 0), topology=(Flat, Flat, Bounded))
+    grid = np_column_grid(arch, FT)
     bgc = growth_bgc(grid, np_growth_definition(rate); active_rate)
-    return HydrostaticFreeSurfaceModel(
-        grid;
-        biogeochemistry=wrapped ? OceanBioME.Biogeochemistry(bgc) : bgc,
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
-    )
+    return np_column(grid, bgc; wrapped)
 end
 
 function growth_bgc(grid, definition; active_rate, sinking_tracers=nothing)
@@ -29,12 +25,6 @@ function growth_bgc(grid, definition; active_rate, sinking_tracers=nothing)
         return Reactant.to_rarray(Adapt.adapt(Array, bgc))
     end
     return bgc
-end
-
-function start_growth!(model)
-    FT = eltype(model.grid)
-    set!(model; N=one(FT), P_1=FT(0.1))
-    return nothing
 end
 
 function step_growth!(model, step)

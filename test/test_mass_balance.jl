@@ -102,9 +102,9 @@ end
         detritus=[:D => 1],
     )
     for (T, rtol) in ((Float64, 1e-12), (Float32, 1e-5))
-        @testset "Direct NPZ $(T) conservation" begin
+        @testset "Direct NPZD $(T) conservation" begin
             grid = BoxModelGrid(T)
-            bgc = runtime_npz_model(; grid, scalar_type=T)
+            bgc = npzd_model(; grid, scalar_type=T)
             box_model = build_box_model(bgc, grid)
             set!(
                 box_model;
@@ -150,7 +150,7 @@ end
         )
 
         # The shared quota fixture uses rates in inverse seconds, so integrate over a
-        # short interval rather than the multi-day NPZ conservation horizon.
+        # short interval rather than the multi-day NPZD conservation horizon.
         result = box_model_mass_balance(box_model, quota_budgets; dt=0.01, nsteps=100)
         @test isapprox(result.initial.carbon, result.final.carbon; rtol=1e-10)
         @test isapprox(result.initial.nitrogen, result.final.nitrogen; rtol=1e-10)

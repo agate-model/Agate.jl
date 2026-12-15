@@ -17,8 +17,6 @@ using OceanBioME.Models.NutrientsPlanktonDetritusModels:
 using OceanBioME.Models.NutrientsPlanktonDetritusModels.NutrientsModels:
     Nutrients, NitrateAmmonia, N, PO₄
 
-include("np_growth.jl")
-
 npd_test_cell(x) = fill(x, 1, 1, 1)
 function npd_test_fields(; NO₃=1.0, NH₄=0.1, DOM=0.5, P_1=1.0, T=20.0)
     return (
@@ -295,7 +293,7 @@ end
     @test npd(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, (;)) ≈ 1.0
 
     # Unused exchange channels are absent in a model with no waste pools.
-    bare = runtime_npz_model(; grid)
+    bare = npzd_model(; grid)
     wrapper = NPDPlankton(
         bare;
         owned_components=(:P, :Z),
