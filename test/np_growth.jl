@@ -1,5 +1,7 @@
 # Nutrient–plankton (NP) model with one nitrogen pool and one plankton size class.
-function np_growth_definition(rate; nutrient_tracer=:N, diameter=2.0)
+function np_growth_definition(
+    rate; nutrient_tracer=:N, diameter=2.0, factors=(;), factor_parameters=(;)
+)
     return Agate.ModelDefinition(;
         components=(;
             nutrient_tracer => Agate.Components.Pool(:nitrogen),
@@ -13,10 +15,13 @@ function np_growth_definition(rate; nutrient_tracer=:N, diameter=2.0)
             growth=Agate.Processes.Growth(;
                 plankton=:P,
                 reference_resource=nutrient_tracer,
+                factors,
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
-        parameter_definitions=(maximum_growth_rate=Agate.Parameters.Parameter(rate),),
+        parameter_definitions=(;
+            maximum_growth_rate=Agate.Parameters.Parameter(rate), factor_parameters...
+        ),
     )
 end
 
