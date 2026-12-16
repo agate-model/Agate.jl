@@ -3,6 +3,8 @@ using Agate, Oceananigans, Reactant, Test
 using Agate: Onyx
 using Agate.Library.Allometry: AllometricParam, PowerLaw
 using Agate.Runtime: active_parameters
+using Oceananigans.Biogeochemistry: biogeochemical_auxiliary_fields
+using Oceananigans.TimeSteppers: update_state!
 using Oceananigans.Units: day, hour
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
@@ -51,6 +53,17 @@ end
     sinking_speed = 2 / day
     bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
     settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
+
+    @testset "Seasonal light" begin
+        model = make_column(bgc, grid)
+        PAR = biogeochemical_auxiliary_fields(model.biogeochemistry).PAR
+        # The top cell centre is 5 m below the surface.
+        for (time, surface) in ((0.0, 2), (365day / 2, 122), (365day, 2))
+            model.clock.time = time
+            update_state!(model)
+            @test PAR[1, 1, grid.Nz] ≈ surface * exp(-0.05 * 5)
+        end
+    end
 
     @testset "Phytoplankton profiles" begin
         active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))

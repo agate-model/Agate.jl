@@ -5,7 +5,7 @@
 # differentiation propagates a single trait perturbation through the ecosystem
 # and returns sensitivities at every saved depth and time.
 #
-# We use the same Onyx ecosystem, constant surface irradiance, uniform
+# We use the same Onyx ecosystem, seasonal surface irradiance, uniform
 # diffusivity and hourly time steps as the
 # [reverse-mode column](@ref reverse_mode_ad_column_example).
 # Here the output is a pair of phytoplankton concentration fields rather than
@@ -43,9 +43,11 @@ nothing #hide
 
 # ## Configure the column
 #
-# Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with
-# depth, with an attenuation coefficient of 0.05 m⁻¹. The model uses constant
-# vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.
+# As in the [BATS-like column](@ref 1D_column_example), surface irradiance
+# follows an annual cosine cycle from 2 W m⁻² in midwinter (day 0) to 122 W m⁻²
+# in midsummer (day 182.5). Here light decreases exponentially with depth
+# at an attenuation coefficient of 0.05 m⁻¹.
+# The model uses constant vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
 using .OnyxColumn: prepare_column, forward_profiles

@@ -8,14 +8,17 @@ using Oceananigans.Architectures: ReactantState
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans
 using Oceananigans.Fields: FunctionField, interior
+using Oceananigans.Units: day
 
 const INITIAL_TRACERS = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
 
-@inline column_PAR(z, t) = 70.0 * exp(0.05z)
+@inline column_PAR(z, t) = (2 + 60 * (1 - cos(2π * t / (365day)))) * exp(0.05z)
 
 function make_column(bgc, grid)
     clock = Clock(grid)
-    PAR = FunctionField{Center,Center,Center}(column_PAR, grid; clock)
+    # OceanBioME refreshes PAR on each model update, keeping the seasonal calculation
+    # out of the tracer kernels compiled by Reactant.
+    PAR = Field(FunctionField{Center,Center,Center}(column_PAR, grid; clock); compute=false)
     biology = Biogeochemistry(
         bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
     )

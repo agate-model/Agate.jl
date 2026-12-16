@@ -5,7 +5,7 @@
 # differentiate cumulative export at 100 m from day 120 to day 365 with
 # respect to model parameters, and visualise the ecosystem and its sensitivities.
 #
-# The model has two phytoplankton and two zooplankton size classes, constant
+# The model has two phytoplankton and two zooplankton size classes, seasonal
 # surface irradiance and a uniform vertical diffusivity of 10⁻⁴ m² s⁻¹, with
 # hourly time steps.
 
@@ -50,9 +50,11 @@ input_values = active.values
 
 # ## Configure the column
 
-# Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with
-# depth, with an attenuation coefficient of 0.05 m⁻¹. Vertical diffusion and
-# initial tracer concentrations are uniform in depth.
+# As in the [BATS-like column](@ref 1D_column_example), surface irradiance
+# follows an annual cosine cycle from 2 W m⁻² in midwinter (day 0) to 122 W m⁻²
+# in midsummer (day 182.5). Here light decreases exponentially with depth
+# at an attenuation coefficient of 0.05 m⁻¹.
+# Vertical diffusion and initial tracer concentrations are uniform in depth.
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
 using .OnyxColumn:
