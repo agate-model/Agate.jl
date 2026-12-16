@@ -147,11 +147,12 @@ compiled model structure. The ordinary SciML RHS captures its parameterized
 model before stepping; active-parameter evaluation uses the selected values
 through `ParameterizedBGC`. Both paths evaluate the same compiled equations.
 
-The [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
+The [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example)
+compares Onyx sensitivities against finite differences. The
 [forward-mode column](@ref forward_mode_ad_column_example) and
-[reverse-mode column](@ref reverse_mode_ad_column_example) examples compare
-Onyx model sensitivities against finite differences.
-The test suite also exercises a spatial OceanBioME/Oceananigans sensitivity.
+[reverse-mode column](@ref reverse_mode_ad_column_example) use Reactant to compile
+the simulation and its Enzyme derivatives. The column tests compare these
+sensitivities against finite differences from fresh CPU simulations.
 Such comparisons verify derivatives for the tested objectives and simulation
 setups; scientific equations are checked independently against their
 intended formulations.

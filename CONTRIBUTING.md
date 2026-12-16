@@ -23,7 +23,7 @@ documentation used to verify it. Small, focused changes are easiest to review.
 
 ## Development environment
 
-Install [Julia](https://julialang.org/) (Julia 1.10 or newer), then from your
+Install [Julia](https://julialang.org/) (Julia 1.11 or newer), then from your
 Agate checkout run:
 
 ```bash
@@ -63,7 +63,6 @@ coupling. Prepare its environment from the repository root:
 ```bash
 JULIA_PKG_PRECOMPILE_AUTO=0 julia --project=test/gpu -e '
 using Pkg
-Pkg.develop(path=pwd())
 Pkg.instantiate()
 Pkg.update(["OceanBioME", "Oceananigans"])
 Pkg.status(["Agate", "OceanBioME", "Oceananigans"])
@@ -110,7 +109,7 @@ parameters by their role, such as `Name`, `Index` or `Sign`.
 ## Benchmarks
 
 The grazing-scaling benchmark uses Agate's bundled Onyx reference model. Its
-setup script develops the local Agate checkout:
+environment uses the local Agate checkout:
 
 ```bash
 julia --project=benchmark benchmark/setup.jl

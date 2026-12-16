@@ -11,7 +11,7 @@
 
 ## Installation
 
-Agate is registered in the Julia General registry and requires Julia 1.10 or later.
+Agate is registered in the Julia General registry and requires Julia 1.11 or later.
 
 Install it from the Julia package manager:
 

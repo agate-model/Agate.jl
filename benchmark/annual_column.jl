@@ -1,6 +1,6 @@
-# Run each mode in a fresh process, e.g. julia --project=benchmark benchmark/annual_column.jl forward
-# Append cpu or gpu to compare against Reactant in its isolated environment.
-using Serialization
+# julia --project=benchmark benchmark/annual_column.jl forward|reverse [cpu|gpu] [--check]
+# --check compares one direction with two extra native CPU simulations.
+import CUDA, Reactant
 using Agate
 using Agate: Onyx
 using Agate.Runtime: active_parameters, realize_parameters, parameterized, ode_problem
@@ -8,18 +8,31 @@ using BenchmarkTools
 using Enzyme
 import OceanBioME
 using Oceananigans
+using Oceananigans.Models: reset!
 using Oceananigans.Units: day, hour
 
-length(ARGS) in (1, 2) &&
-first(ARGS) in ("forward", "reverse") &&
-(length(ARGS) == 1 || last(ARGS) in ("cpu", "gpu")) ||
-    error("Usage: annual_column.jl forward|reverse [cpu|gpu]")
-const MODE = first(ARGS)
+const CHECK = "--check" in ARGS
+args = filter(!=("--check"), ARGS)
+length(args) in (1, 2) &&
+first(args) in ("forward", "reverse") &&
+(length(args) == 1 || last(args) in ("cpu", "gpu")) ||
+    error("Usage: annual_column.jl forward|reverse [cpu|gpu] [--check]")
+const MODE = first(args)
+const BACKEND = get(args, 2, "cpu")
+BACKEND == "gpu" && !CUDA.functional() && error("CUDA GPU is unavailable")
+Reactant.set_default_backend(BACKEND)
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
-include("column_ad.jl")
 using .OnyxColumn:
-    INITIAL_TRACERS, column_PAR, make_column, profiles_at_ratio, export_at_inputs
+    INITIAL_TRACERS,
+    column_PAR,
+    make_column,
+    prepare_column,
+    forward_profiles,
+    export_gradient,
+    run_column!,
+    save_profiles!,
+    cumulative_export!
 
 const SELECTION = if MODE == "forward"
     (; optimum_predator_prey_ratio=(:Z_1,))
@@ -34,44 +47,49 @@ end
 
 select_inputs(bgc) = active_parameters(bgc; SELECTION...)
 
-# Run Reactant first so its compiler and buffers are released before native AD.
-function reactant_year(backend, config)
-    project = joinpath(@__DIR__, "..", "test", "gpu", "reactant")
-    script = joinpath(@__DIR__, "reactant_column.jl")
-    return mktempdir() do dir
-        serialize(joinpath(dir, "config"), config)
-        cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project $script $backend $dir`
-        run(addenv(cmd, "JULIA_LOAD_PATH" => (Sys.iswindows() ? "@;@stdlib" : "@:@stdlib")))
-        return deserialize(joinpath(dir, "result"))
-    end
-end
-
-function check_reactant(native, traced)
-    errors = map(native, traced) do a, b
-        @assert size(a) == size(b)
-        @assert all(isapprox.(a, b; rtol=1e-8, atol=1e-10))
-        return maximum(abs, a .- b)
-    end
-    return println(
-        "Maximum absolute differences from native AD (output, sensitivity) = ", errors
+function annual_ad(bgc, active, grid_options, settings)
+    model, inputs, parameter_map = @time "Column preparation" prepare_column(
+        bgc, active, grid_options
     )
-end
-
-function annual_ad(bgc, active, grid, settings)
-    p = realize_parameters(active, active.values)
-    runtime = parameterized(bgc, p; active_parameters=active)
-    model = make_column(runtime, grid)
-    evaluate = MODE == "forward" ? forward_profiles : adjoint_export
-    output = evaluate(model, active.values, active.parameter_map, settings)
-    @assert model.clock.iteration == settings.nsteps
-    return output
-end
-
-function ordinary_year(active, grid, sinking, settings)
-    if MODE == "forward"
-        return profiles_at_ratio(only(active.values), grid, sinking.D, settings)
+    f = MODE == "forward" ? forward_profiles : export_gradient
+    compiled = @time "Reactant compilation" Reactant.@compile raise = true raise_first =
+        true sync = true f(model, inputs, parameter_map, settings)
+    function evaluate()
+        reset!(model.clock)
+        value, derivative = compiled(model, inputs, parameter_map, settings)
+        @assert Int(model.clock.iteration) == settings.nsteps
+        @assert Float64(model.clock.time) == settings.nsteps * settings.Δt
+        return (MODE == "forward" ? Array(value) : Float64(value)), Array(derivative)
     end
-    return export_at_inputs(active.values, grid, settings)
+    first_run = @time "First annual AD" evaluate()
+    warm = @time "Warm annual AD" evaluate()
+    @assert all(isapprox.(first_run, warm))
+    @assert all(isfinite, last(warm))
+    return warm
+end
+
+function ordinary_year(bgc, grid, settings)
+    model = make_column(bgc, grid)
+    MODE == "reverse" && return cumulative_export!(model, settings)
+    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
+    run_column!(model, settings, save_profiles!, profiles)
+    return profiles
+end
+
+function check_direction(bgc, grid, settings, active, derivative)
+    # Scale each perturbation to its input, since the rates and size ratio differ in units.
+    x = active.values
+    direction = [isodd(i) ? x[i] : -x[i] for i in eachindex(x)]
+    function objective(inputs)
+        p = realize_parameters(active, inputs)
+        runtime = parameterized(bgc, p; active_parameters=active)
+        return ordinary_year(runtime, grid, settings)
+    end
+    h = 1e-6
+    fd = (objective(x + h * direction) - objective(x - h * direction)) / (2h)
+    ad = MODE == "forward" ? derivative * only(direction) : sum(derivative .* direction)
+    @assert isapprox(ad, fd; rtol=1e-3, atol=1e-8)
+    return println("Maximum absolute directional error = ", maximum(abs, ad .- fd))
 end
 
 function report(label, trial)
@@ -79,8 +97,9 @@ function report(label, trial)
     return println("$label median_ns=$(t.time) bytes=$(t.memory) allocations=$(t.allocs)")
 end
 
-println("Onyx $MODE CPU $(Sys.CPU_NAME) threads=$(Threads.nthreads()) Julia $VERSION")
-for package in (Agate, Oceananigans, OceanBioME, Enzyme, BenchmarkTools)
+println("Onyx $MODE Reactant $BACKEND Julia $VERSION")
+println("Devices: ", join(string.(Reactant.addressable_devices()), ", "))
+for package in (Agate, Oceananigans, OceanBioME, Enzyme, Reactant, CUDA, BenchmarkTools)
     println(nameof(package), " ", pkgversion(package))
 end
 grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
@@ -98,11 +117,6 @@ end
 println(eltype(grid), " ", size(grid), " ", settings)
 flush(stdout)
 
-if length(ARGS) == 2
-    config = (; mode=MODE, grid_options, sinking, settings, selection=SELECTION)
-    traced = reactant_year(last(ARGS), config)
-end
-
 bgc = @time "Onyx construction" @eval Onyx.construct(; grid, sinking_tracers=sinking)
 active = @time "Map preparation" @eval select_inputs(bgc)
 println("metadata_bytes=", Base.summarysize(bgc.metadata))
@@ -110,33 +124,26 @@ println("map_bytes=", Base.summarysize(active.parameter_map))
 println("inputs=", active.labels)
 flush(stdout)
 
-# Include first-call compilation in the timings. Each invocation starts a new column.
-GC.gc()
-first_run = @time "First annual AD" @eval annual_ad(bgc, active, grid, settings)
-flush(stdout)
-GC.gc()
-warm = @time "Warm annual AD" annual_ad(bgc, active, grid, settings)
-@assert all(isapprox.(first_run, warm))
-@assert all(isfinite, last(warm))
+value, derivative = annual_ad(bgc, active, grid_options, settings)
 println("Peak RSS through annual AD (bytes) = ", Sys.maxrss())
 flush(stdout)
 
-if length(ARGS) == 2
-    @assert active.labels == traced.labels
-    check_reactant(warm, traced.output)
-end
-
-# Rebuild the ordinary model from scientific inputs, independently of the active map.
-reference = @time "First ordinary year" @eval ordinary_year(active, grid, sinking, settings)
-@assert isapprox(first(warm), reference; rtol=1e-8, atol=MODE == "forward" ? 1e-10 : 0.0)
-@time "Warm ordinary year" ordinary_year(active, grid, sinking, settings)
+reference = @time "First ordinary year" ordinary_year(bgc, grid, settings)
+@assert isapprox(value, reference; rtol=1e-8, atol=MODE == "forward" ? 1e-10 : 0.0)
+@time "Warm ordinary year" ordinary_year(bgc, grid, settings)
 if MODE == "forward"
     println(
-        "Max absolute sensitivity by field = ", maximum.(abs, eachslice(last(warm); dims=3))
+        "Max absolute sensitivity by field = ", maximum.(abs, eachslice(derivative; dims=3))
     )
 else
-    println("Cumulative export = ", first(warm), " elasticities = ", last(warm))
+    println(
+        "Cumulative export = ",
+        value,
+        " elasticities = ",
+        active.values .* derivative ./ value,
+    )
 end
+CHECK && check_direction(bgc, grid, settings, active, derivative)
 flush(stdout)
 
 construction = @benchmark Onyx.construct(; grid=$grid, sinking_tracers=$sinking) samples =
@@ -160,6 +167,7 @@ report("RHS", rhs)
 # Time the second step from the same initial conditions in every sample.
 function started_column(bgc, grid)
     model = make_column(bgc, grid)
+    set!(model; INITIAL_TRACERS...)
     time_step!(model, hour)
     return model
 end

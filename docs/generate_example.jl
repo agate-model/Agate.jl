@@ -35,5 +35,10 @@ end
 if abspath(PROGRAM_FILE) == abspath(@__FILE__)
     using CairoMakie
     CairoMakie.enable_only_mime!("png")
-    generate_example(only(ARGS))
+    filename = only(ARGS)
+    # Keep first-load compilation output out of the executable column pages.
+    if endswith(filename, "_ad_column")
+        import Agate, CUDA, Reactant
+    end
+    generate_example(filename)
 end

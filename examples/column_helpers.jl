@@ -1,11 +1,13 @@
 # Numerical functions shared by the annual Onyx tutorials and their benchmark.
 module OnyxColumn
 
-using Agate: Onyx
-using Agate.Library.Allometry: AllometricParam, PowerLaw
+import CUDA # Oceananigans kernel compilation also uses CUDA.jl on CPU.
+using Adapt, Enzyme, Reactant
+using Agate.Runtime: parameterized
+using Oceananigans.Architectures: ReactantState
 using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
 using Oceananigans
-using Oceananigans.Fields: FunctionField
+using Oceananigans.Fields: FunctionField, interior
 
 const INITIAL_TRACERS = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
 
@@ -17,62 +19,70 @@ function make_column(bgc, grid)
     biology = Biogeochemistry(
         bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
     )
-    model = HydrostaticFreeSurfaceModel(
+    return HydrostaticFreeSurfaceModel(
         grid; clock, biogeochemistry=biology, closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4)
     )
-    set!(model; INITIAL_TRACERS...)
-    return model
 end
 
-# Record both phytoplankton size classes at every time step, including the
-# initial state.
+# Keep model metadata on the host. Only the numerical model, inputs and map are traced.
+function prepare_column(bgc, active, grid_options)
+    grid = RectilinearGrid(ReactantState(), Float64; grid_options...)
+    runtime = parameterized(
+        bgc, copy(active.runtime_parameters.values); active_parameters=active
+    )
+    model = make_column(Reactant.to_rarray(Adapt.adapt(Array, runtime)), grid)
+    return model,
+    Reactant.to_rarray(active.values),
+    Reactant.to_rarray(active.parameter_map)
+end
 
-function record_profiles!(profiles, model, settings)
-    (; Δt, nsteps) = settings
-    for i in 1:(nsteps + 1)
-        for k in 1:model.grid.Nz
-            profiles[i, k, 1] = model.tracers.P_1[1, 1, k]
-            profiles[i, k, 2] = model.tracers.P_2[1, 1, k]
-        end
-        i <= nsteps && time_step!(model, Δt; callbacks=())
-    end
+# Restore the evolving fields on each run, leaving prescribed light untouched.
+# Oceananigans records the initial state and each completed step.
+function run_column!(model, settings, record!, parameters)
+    set!(model; u=0.0, v=0.0, INITIAL_TRACERS...)
+    simulation = Simulation(
+        model; Δt=settings.Δt, stop_iteration=settings.nsteps, verbose=false
+    )
+    add_callback!(simulation, record!, IterationInterval(1); parameters)
+    run!(simulation)
+    return nothing
+end
+
+function save_profiles!(simulation, profiles)
+    model = simulation.model
+    i = model.clock.iteration + 1
+    profiles[i, :, 1] = vec(interior(model.tracers.P_1))
+    profiles[i, :, 2] = vec(interior(model.tracers.P_2))
     return nothing
 end
 
 function simulate_profiles!(profiles, input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
     copyto!(runtime.parameters.p, parameter_map(input_values))
-    record_profiles!(profiles, model, settings)
+    run_column!(model, settings, save_profiles!, profiles)
     return nothing
-end
-
-function profiles_at_ratio(ratio, grid, sinking_speed, settings)
-    bgc = Onyx.construct(;
-        grid,
-        sinking_tracers=(; D=sinking_speed),
-        parameters=(; optimum_predator_prey_ratio=(; Z_1=ratio)),
-    )
-    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
-    record_profiles!(profiles, make_column(bgc, grid), settings)
-    return profiles
 end
 
 # The downward flux at 100 m uses the sinking detritus concentration in the
 # cell immediately above the interface.
 
 @inline export_flux(model, settings) =
-    settings.sinking_speed * model.tracers.D[1, 1, settings.export_index]
+    settings.sinking_speed *
+    sum(view(interior(model.tracers.D), :, :, settings.export_index))
+
+function accumulate_export!(simulation, parameters)
+    model = simulation.model
+    (; total, settings) = parameters
+    flux = export_flux(model, settings)
+    total .+= ifelse(model.clock.iteration > settings.spinup_steps, settings.Δt * flux, 0.0)
+    return nothing
+end
 
 function cumulative_export!(model, settings)
-    (; Δt, nsteps, spinup_steps) = settings
-    total = 0.0
-    for step in 1:nsteps
-        time_step!(model, Δt; callbacks=())
-        if step > spinup_steps
-            total += Δt * export_flux(model, settings)
-        end
-    end
-    return total
+    total = similar(parent(model.tracers.D), 1)
+    fill!(total, 0.0)
+    run_column!(model, settings, accumulate_export!, (; total, settings))
+    return sum(total)
 end
 
 function active_export!(input_values, model, parameter_map, settings)
@@ -81,23 +91,33 @@ function active_export!(input_values, model, parameter_map, settings)
     return cumulative_export!(model, settings)
 end
 
-function export_at_inputs(input_values, grid, settings)
-    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
-    bgc = Onyx.construct(;
-        grid,
-        sinking_tracers=(; D=settings.sinking_speed),
-        parameters=(;
-            maximum_growth_rate=AllometricParam(
-                PowerLaw(); prefactor=growth_prefactor, exponent=-0.15
-            ),
-            maximum_predation_rate=AllometricParam(
-                PowerLaw(); prefactor=predation_prefactor, exponent=-0.16
-            ),
-            detritus_remineralization=remineralization,
-            optimum_predator_prey_ratio=(; Z_1=ratio),
-        ),
+function forward_profiles(model, inputs, parameter_map, settings)
+    profiles = similar(inputs, settings.nsteps + 1, model.grid.Nz, 2)
+    sensitivity = zero(profiles)
+    Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.Forward),
+        simulate_profiles!,
+        Enzyme.Const,
+        Enzyme.Duplicated(profiles, sensitivity),
+        Enzyme.Duplicated(inputs, one.(inputs)),
+        Enzyme.Duplicated(model, Enzyme.make_zero(model)),
+        Enzyme.Const(parameter_map),
+        Enzyme.Const(settings),
     )
-    return cumulative_export!(make_column(bgc, grid), settings)
+    return profiles, sensitivity
+end
+
+function export_gradient(model, inputs, parameter_map, settings)
+    mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
+    result = Enzyme.gradient(
+        mode,
+        active_export!,
+        inputs,
+        model,
+        Enzyme.Const(parameter_map),
+        Enzyme.Const(settings),
+    )
+    return result.val, result.derivs[1]
 end
 
 end # module

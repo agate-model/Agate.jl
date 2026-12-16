@@ -1,0 +1,100 @@
+# Check the tutorial objectives against fresh CPU columns built from scientific inputs.
+using Agate, Oceananigans, Reactant, Test
+using Agate: Onyx
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+using Agate.Runtime: active_parameters
+using Oceananigans.Units: day, hour
+
+include(pkgdir(Agate, "examples", "column_helpers.jl"))
+using .OnyxColumn:
+    make_column,
+    run_column!,
+    save_profiles!,
+    cumulative_export!,
+    prepare_column,
+    forward_profiles,
+    export_gradient
+
+function profiles_at_ratio(ratio, grid, sinking_speed, settings)
+    bgc = Onyx.construct(;
+        grid,
+        sinking_tracers=(; D=sinking_speed),
+        parameters=(; optimum_predator_prey_ratio=(; Z_1=ratio)),
+    )
+    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
+    run_column!(make_column(bgc, grid), settings, save_profiles!, profiles)
+    return profiles
+end
+
+function export_at_inputs(input_values, grid, settings)
+    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
+    bgc = Onyx.construct(;
+        grid,
+        sinking_tracers=(; D=settings.sinking_speed),
+        parameters=(;
+            maximum_growth_rate=AllometricParam(
+                PowerLaw(); prefactor=growth_prefactor, exponent=-0.15
+            ),
+            maximum_predation_rate=AllometricParam(
+                PowerLaw(); prefactor=predation_prefactor, exponent=-0.16
+            ),
+            detritus_remineralization=remineralization,
+            optimum_predator_prey_ratio=(; Z_1=ratio),
+        ),
+    )
+    return cumulative_export!(make_column(bgc, grid), settings)
+end
+
+@testset "Annual Onyx column" begin
+    grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
+    grid = RectilinearGrid(; grid_options...)
+    sinking_speed = 2 / day
+    bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+    settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
+
+    @testset "Phytoplankton profiles" begin
+        active = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+        model, inputs, parameter_map = prepare_column(bgc, active, grid_options)
+        compiled = Reactant.@compile raise = true raise_first = true sync = true forward_profiles(
+            model, inputs, parameter_map, settings
+        )
+        profiles, sensitivity = compiled(model, inputs, parameter_map, settings)
+        x = active.values
+        at_ratio(y) = profiles_at_ratio(only(y), grid, sinking_speed, settings)
+        @test Array(profiles) ≈ at_ratio(x) rtol = 1e-8 atol = 1e-10
+        fd = central_difference(at_ratio, x, 1, 5e-5 * only(x))
+        tangent = Array(sensitivity)
+        for k in axes(tangent, 3)
+            @test tangent[:, :, k] ≈ fd[:, :, k] rtol = 1e-3 atol = 1e-9
+        end
+    end
+
+    @testset "Cumulative export at 100 m" begin
+        active = active_parameters(
+            bgc;
+            maximum_growth_rate=(; prefactor=true),
+            maximum_predation_rate=(; prefactor=true),
+            detritus_remineralization=true,
+            optimum_predator_prey_ratio=(:Z_1,),
+        )
+        export_settings = (;
+            settings...,
+            spinup_steps=round(Int, 120day / hour),
+            sinking_speed,
+            export_index=11,
+        )
+        model, inputs, parameter_map = prepare_column(bgc, active, grid_options)
+        compiled = Reactant.@compile raise = true raise_first = true sync = true export_gradient(
+            model, inputs, parameter_map, export_settings
+        )
+        total, gradient = compiled(model, inputs, parameter_map, export_settings)
+        x = active.values
+        at_inputs(y) = export_at_inputs(y, grid, export_settings)
+        @test Float64(total) ≈ at_inputs(x) rtol = 1e-8
+        elasticities = x .* Array(gradient) ./ Float64(total)
+        @testset "$(active.labels[i])" for i in eachindex(x)
+            fd = central_difference(at_inputs, x, i, 1e-6 * x[i])
+            @test elasticities[i] ≈ x[i] * fd / Float64(total) rtol = 1e-3 atol = 1e-6
+        end
+    end
+end

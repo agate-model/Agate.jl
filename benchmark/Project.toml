@@ -1,4 +1,6 @@
 [deps]
+Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
+Reactant = "3c362404-f566-11ee-1572-e11a4b42c853"
 Agate = "41889b7c-c35c-4f16-abd7-94b299d9fd29"
 BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
@@ -10,9 +12,14 @@ Oceananigans = "9e8cae18-63c1-5223-a75c-80ca9d6e9a09"
 Agate = {path = ".."}
 
 [compat]
+Adapt = "4"
+Reactant = "0.2.314"
 BenchmarkTools = "1"
 CUDA = "6"
-Enzyme = "0.13.223"
+Enzyme = "=0.13.220, 0.13.223"
 OceanBioME = "0.21, 0.22"
 Oceananigans = "0.118"
-julia = "1.10"
+julia = "1.11"
+
+[preferences.Reactant]
+xla_runtime = "IFRT"
