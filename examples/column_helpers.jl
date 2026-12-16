@@ -83,14 +83,6 @@ if abspath(PROGRAM_FILE) == @__FILE__ #src
     fig
 end #src
 
-# ## Estimating seasonal mixing from a physical model
-#
-# The [MASTS physics scripts](https://github.com/nanophyto/masts-asm-2026-modelling/tree/0175c4cda8fbee874bd394c462d1f5db92b053c3/physics)
-# show how to run a NumericalEarth column with JRA-55 atmospheric forcing,
-# diagnose the mixing depth from the simulated diffusivity and fit a seasonal
-# cycle. The examples here use the prescribed curves above and can run
-# without the physical simulation or its output files.
-
 # ## Couple the ecosystem to Oceananigans
 #
 # The light field and the model share a clock. OceanBioME updates the

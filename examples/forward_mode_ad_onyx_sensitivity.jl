@@ -1,120 +1,136 @@
 # # [Forward-mode AD in a SciML box model](@id forward_mode_ad_onyx_sensitivity_example)
 
-# In this example we use ForwardDiff.jl to compute the sensitivity of phytoplankton 1 (P_1) in an N2P2ZD model to P_1's maximum growth rate parameter.
+# Where is the biomass of the first phytoplankton size class (`P_1`) most
+# sensitive to its maximum growth rate? We revisit the nitrate and light
+# combinations from the [SciML box model](@ref sciml_box_model_example).
+# ForwardDiff.jl differentiates all 16 annual means in one forward pass.
 
-# ## Loading dependencies
-# The example uses Agate.jl for the ecosystem model, OrdinaryDiffEq.jl for a small standalone ODE solve,
-# ForwardDiff.jl for the derivative, and CairoMakie.jl for plotting.
-
-using Agate
 using Agate: Onyx
+using Agate.Runtime: active_parameters, ode_problem
+using Agate.Introspection: tracer_indices
 using ForwardDiff
 using OrdinaryDiffEq: Tsit5, solve
+using SciMLBase: EnsembleProblem, EnsembleThreads, successful_retcode
+using Oceananigans.Units: day, hour
 using CairoMakie
-using Printf
 
-using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
-using Oceananigans.Units: day
+# ## Select the active input
 
-# ## Static model and active parameter
-
-# We construct the model once and let `Agate.Runtime.ode_problem` read P_1's
-# maximum growth rate from the ODE parameter vector. During ForwardDiff.jl
-# calls only this active entry becomes a dual number; the stored model parameters
-# remain ordinary floating-point values. For sensitivity to allometric coefficients
-# and construction traits, use the parameter map in the
-# [reverse-mode column example](@ref reverse_mode_ad_column_example).
+# Start at the default maximum growth rate of `P_1`. Only this rate varies.
+# The maximum growth rate of `P_2` stays fixed.
 
 bgc = Onyx.construct()
-active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
-@assert required_biogeochemical_tracers(bgc) == (:N, :D, :P_1, :P_2, :Z_1, :Z_2)
+idx = tracer_indices(bgc)
+active = active_parameters(bgc; maximum_growth_rate=(:P_1,))
+μ₀ = only(active.values)
 
-# Here `runtime_values[1]` is the maximum growth rate of `P_1`. The `P_2` growth rate and
-# omitted zooplankton entries are held fixed at the model defaults.
+# ## Explore niche space
 
-# ## Standalone ODE problem
+# Each box has a fixed nitrate concentration and constant irradiance (PAR).
+# We run for two years, allowing one year for spin-up. The second year is
+# our observation window. Some sensitivities change sign in year three,
+# so the results describe this particular year.
 
-# We define a small standalone ODE through Agate.jl's SciML problem helper.
+N0 = [0.01, 0.1, 0.5, 5.0]
+PAR0 = [10.0, 50.0, 100.0, 200.0]
+conditions = collect(Iterators.product(N0, PAR0))
+nothing #hide
 
-function solve_onyx(runtime_values, bgc, active; saveat)
-    T = eltype(runtime_values)
-    problem = Agate.Runtime.ode_problem(
-        bgc,
-        T[7.0, 1.0, 0.01, 0.01, 0.05, 0.05],
-        (first(saveat), last(saveat));
-        p=runtime_values,
-        active_parameters=active,
-        auxiliary=(; PAR=t -> T(100.0)),
+# Save hourly values from day 365 to day 730. The trapezoidal rule gives
+# the two endpoints half weight when averaging over the 8,760 intervals.
+
+function annual_mean(sol)
+    P = sol[idx.P_1, :]
+    return (sum(P) - (first(P) + last(P)) / 2) / (length(P) - 1)
+end
+nothing #hide
+
+# The initial concentrations take the numeric type of `μ` so the solver can
+# propagate ForwardDiff's dual numbers through both spin-up and observation.
+
+function mean_biomass(μ)
+    function problem(N, PAR)
+        initial = (; N, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
+        return ode_problem(
+            bgc,
+            map(typeof(μ), initial),
+            730day;
+            p=[μ],
+            active_parameters=active,
+            auxiliary=(; PAR),
+            fixed_tracers=(:N,),
+        )
+    end
+
+    ensemble = EnsembleProblem(
+        problem(first(conditions)...);
+        prob_func=(_, ctx) -> problem(conditions[ctx.sim_id]...),
     )
-
-    return solve(problem, Tsit5(); saveat=saveat, abstol=1e-10, reltol=1e-10)
+    solutions = solve(
+        ensemble,
+        Tsit5(),
+        EnsembleThreads();
+        trajectories=length(conditions),
+        saveat=365day:hour:730day,
+        save_start=false,
+        abstol=1e-12,
+        reltol=1e-12,
+    )
+    @assert all(successful_retcode, solutions.u) #hide
+    return reshape(annual_mean.(solutions.u), size(conditions))
 end
 nothing #hide
 
-# We expose the `P_1` trajectory (e.g. biomass values over time) as a vector-valued function of one parameter.
-# This is the function that ForwardDiff.jl differentiates.
+# ## Estimate the biomass response
 
-function p_1_trajectory(runtime_values, bgc, active; saveat)
-    sol = solve_onyx(runtime_values, bgc, active; saveat)
-    values = reduce(hcat, sol.u)
-    return vec(values[3, :])
-end
+# Multiply the local slope by 1% of the reference rate to estimate the
+# [change in biomass](@ref parameter_elasticity) in concentration units.
+# This avoids dividing by biomass where `P_1` is scarce.
+
+biomass = mean_biomass(μ₀)
+sensitivity = ForwardDiff.derivative(mean_biomass, μ₀)
+response = 0.01 * μ₀ * sensitivity
 nothing #hide
 
-# ## ForwardDiff.jl and finite differences
+# Check the derivative in each box against a central finite difference.
+# Both perturbed ensembles start from day zero.
 
-# We compute the time-dependent sensitivity of `P_1` to its own maximum growth rate.
-# A central finite difference provides a simple independent check.
+h = 1e-5 * μ₀
+finite_difference = (mean_biomass(μ₀ + h) - mean_biomass(μ₀ - h)) / (2h)
+fd_response = 0.01 * μ₀ * finite_difference
+@assert all(isapprox.(response, fd_response; rtol=1e-3, atol=1e-8)) #hide
+maximum(abs, response - fd_response)
 
-saveat = collect(range(0.0, 365day; length=366))
-mu0 = 0.7 / day
-delta = mu0 * 1e-6
+# ## Compare biomass and sensitivity
 
-trajectory = runtime_values -> p_1_trajectory(runtime_values, bgc, active; saveat)
-baseline = trajectory([mu0])
-forwarddiff_sensitivity = ForwardDiff.jacobian(trajectory, [mu0])[:, 1]
-finite_difference_sensitivity =
-    (trajectory([mu0 + delta]) .- trajectory([mu0 - delta])) ./ (2delta)
-
-@printf("Final dP_1/dmu, ForwardDiff:       %.8e\n", forwarddiff_sensitivity[end])
-@printf("Final dP_1/dmu, finite difference: %.8e\n", finite_difference_sensitivity[end])
-@printf(
-    "Maximum absolute sensitivity difference: %.8e\n",
-    maximum(abs.(forwarddiff_sensitivity .- finite_difference_sensitivity)),
+fig = Figure(; size=(960, 500))
+axes_options = (;
+    xlabel="Fixed nitrate (mmol N m⁻³)",
+    ylabel="PAR (W m⁻²)",
+    xticks=(eachindex(N0), string.(N0)),
+    yticks=(eachindex(PAR0), string.(PAR0)),
 )
-
-# ## Plotting
-
-# The top panel shows P_1 biomass over time.
-# The bottom panel compares the ForwardDiff.jl sensitivity with the central finite difference estimate.
-
-time_days = saveat ./ day
-fig = Figure(; size=(900, 620), fontsize=14)
-
-ax1 = Axis(
-    fig[1, 1]; xlabel="time (days)", ylabel="P_1 concentration", title="Onyx P_1 biomass"
-)
-lines!(ax1, time_days, baseline; label="P_1", linewidth=3)
-axislegend(ax1; position=:rb)
-
-ax2 = Axis(
-    fig[2, 1];
-    xlabel="time (days)",
-    ylabel="sensitivity to P_1 growth rate",
-    title="ForwardDiff sensitivity vs finite-difference sensitivity",
-)
-lines!(ax2, time_days, forwarddiff_sensitivity; label="dP_1/dμ₁, ForwardDiff", linewidth=3)
-lines!(
-    ax2,
-    time_days,
-    finite_difference_sensitivity;
-    linestyle=:dash,
-    label="dP_1/dμ₁, finite difference",
-    linewidth=3,
-)
-axislegend(ax2; position=:rb)
+ax1 = Axis(fig[1, 1]; axes_options..., title="Mean biomass in year two")
+ax2 = Axis(fig[1, 2]; axes_options..., title="Sensitivity per 1% increase in growth rate")
+hm1 = heatmap!(ax1, biomass; colormap=:viridis)
+hm2 = heatmap!(ax2, response; colormap=:magma)
+Colorbar(fig[2, 1], hm1; vertical=false, label="P₁ biomass (mmol N m⁻³)")
+Colorbar(fig[2, 2], hm2; vertical=false, label="Change in P₁ biomass (mmol N m⁻³)")
 
 output_path = joinpath(@__DIR__, "forward_mode_ad_onyx_sensitivity.png")
 save(output_path, fig)
 
 fig
+
+# Mean biomass peaks at 0.5 mmol N m⁻³ nitrate and 200 W m⁻² PAR.
+# The largest local sensitivity occurs at higher nitrate and lower light.
+# How well does the local slope predict a full 1% change in that box?
+
+i = argmax(response)
+N, PAR = conditions[i]
+simulated = mean_biomass(1.01 * μ₀) - biomass
+(; N, PAR, linear_estimate=response[i], simulated_change=simulated[i])
+
+# The linear estimate overstates the change here. The central difference
+# checks the slope near the default rate. A full 1% increase takes us far
+# enough along the response curve for that slope to change appreciably.

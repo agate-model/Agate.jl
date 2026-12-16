@@ -22,19 +22,24 @@ function profiles_at_ratio(ratio, grid, sinking_speed, settings)
 end
 
 function export_at_inputs(input_values, grid, settings)
-    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
+    (
+        growth_prefactor,
+        growth_exponent,
+        predation_prefactor,
+        predation_exponent,
+        remineralization,
+    ) = input_values
     bgc = Onyx.construct(;
         grid,
         sinking_tracers=(; D=settings.sinking_speed),
         parameters=(;
             maximum_growth_rate=AllometricParam(
-                PowerLaw(); prefactor=growth_prefactor, exponent=-0.15
+                PowerLaw(); prefactor=growth_prefactor, exponent=growth_exponent
             ),
             maximum_predation_rate=AllometricParam(
-                PowerLaw(); prefactor=predation_prefactor, exponent=-0.16
+                PowerLaw(); prefactor=predation_prefactor, exponent=predation_exponent
             ),
             detritus_remineralization=remineralization,
-            optimum_predator_prey_ratio=(; Z_1=ratio),
         ),
     )
     # Independently sum one flux per completed step, without the simulation callback.
@@ -93,10 +98,9 @@ end
     @testset "Cumulative export at 100 m" begin
         active = active_parameters(
             bgc;
-            maximum_growth_rate=(; prefactor=true),
-            maximum_predation_rate=(; prefactor=true),
+            maximum_growth_rate=(; prefactor=true, exponent=true),
+            maximum_predation_rate=(; prefactor=true, exponent=true),
             detritus_remineralization=true,
-            optimum_predator_prey_ratio=(:Z_1,),
         )
         export_settings = (; settings..., sinking_speed, export_index=11)
         model, inputs, parameter_map = prepare_column(bgc, active, grid_options)
@@ -109,7 +113,7 @@ end
         @test Float64(total) ≈ at_inputs(x) rtol = 1e-8
         elasticities = x .* Array(gradient) ./ Float64(total)
         @testset "$(active.labels[i])" for i in eachindex(x)
-            fd = central_difference(at_inputs, x, i, 1e-6 * x[i])
+            fd = central_difference(at_inputs, x, i, 1e-6 * abs(x[i]))
             @test elasticities[i] ≈ x[i] * fd / Float64(total) rtol = 1e-3 atol = 1e-6
         end
     end

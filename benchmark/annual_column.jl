@@ -31,10 +31,9 @@ const SELECTION = if MODE == "forward"
     (; optimum_predator_prey_ratio=(:Z_1,))
 else
     (;
-        maximum_growth_rate=(; prefactor=true),
-        maximum_predation_rate=(; prefactor=true),
+        maximum_growth_rate=(; prefactor=true, exponent=true),
+        maximum_predation_rate=(; prefactor=true, exponent=true),
         detritus_remineralization=true,
-        optimum_predator_prey_ratio=(:Z_1,),
     )
 end
 
@@ -68,7 +67,7 @@ function ordinary_year(bgc, grid, settings)
 end
 
 function check_direction(bgc, grid, settings, active, derivative)
-    # Scale each perturbation to its input, since the rates and size ratio differ in units.
+    # Use relative perturbations because the inputs have different scales.
     x = active.values
     direction = [isodd(i) ? x[i] : -x[i] for i in eachindex(x)]
     function objective(inputs)
