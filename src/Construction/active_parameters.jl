@@ -1,4 +1,5 @@
 using ..Library.Allometry: cast_paramdef
+using ..Parameters: _parameter_scalar_type
 import ..Runtime: active_parameters, _realize_parameters
 using ..Runtime: ActiveParameterSet, _direct_active_parameters
 using ..Runtime:
@@ -33,9 +34,16 @@ end
 
 @inline _replace_entries!(output, indices, values) = Base.setindex!(output, values, indices)
 
+@inline function _copy_baseline(baseline, input_values)
+    T = eltype(input_values)
+    return eltype(baseline) === T ? copy(baseline) : T.(baseline)
+end
+
 @inline function _update_parameter_value(input_values, baseline, selection::NamedTuple)
     return _replace_entries!(
-        copy(baseline), selection.indices, input_values[selection.positions]
+        _copy_baseline(baseline, input_values),
+        selection.indices,
+        input_values[selection.positions],
     )
 end
 
@@ -49,13 +57,14 @@ end
 # Each law still receives a named tuple of scalar coefficients and one diameter.
 function _prepare_allometry(law, diameters, positions)
     return function (inputs)
-        T = eltype(diameters)
+        T = _parameter_scalar_type(eltype(diameters), eltype(inputs))
         eltype(inputs) === T ||
             throw(ArgumentError("expected coefficient inputs of type $T"))
+        coefficients = T === eltype(diameters) ? law.coeffs : cast_paramdef(T, law).coeffs
         selected = map(i -> view(inputs, i:i), positions)
-        return broadcast(diameters, values(selected)...) do diameter, coefficients...
-            coeffs = merge(law.coeffs, NamedTuple{keys(positions)}(coefficients))
-            return oftype(diameter, law.model(coeffs, diameter))
+        return broadcast(diameters, values(selected)...) do diameter, values...
+            coeffs = merge(coefficients, NamedTuple{keys(positions)}(values))
+            return convert(T, law.model(coeffs, convert(T, diameter)))
         end
     end
 end
@@ -64,7 +73,9 @@ end
     input_values, baseline, coefficient_map::AllometricCoefficientMap
 )
     return _replace_entries!(
-        copy(baseline), coefficient_map.indices, coefficient_map.evaluate(input_values)
+        _copy_baseline(baseline, input_values),
+        coefficient_map.indices,
+        coefficient_map.evaluate(input_values),
     )
 end
 
@@ -107,7 +118,8 @@ end
 
 @inline function (parameter_map::ParameterMap{T})(input_values::AbstractVector) where {T}
     _check_input_length(parameter_map, input_values)
-    p = similar(input_values, T, parameter_map.nruntime_parameters)
+    S = _parameter_scalar_type(T, eltype(input_values))
+    p = similar(input_values, S, parameter_map.nruntime_parameters)
     eltype(input_values) === eltype(p) ||
         throw(ArgumentError("expected parameter inputs of type $T"))
     resolved = _realize_parameter_values(parameter_map, input_values)
@@ -319,7 +331,7 @@ end
 
 function _realize_parameters(parameter_map::ParameterMap, active, input_values)
     validation = active.validation
-    T = validation.scalar_type
+    T = _parameter_scalar_type(validation.scalar_type, eltype(input_values))
     length(input_values) == length(active.values) &&
     eltype(input_values) === T &&
     all(isfinite, input_values) || throw(

@@ -173,8 +173,9 @@ Map selected input values into `active.runtime_parameters.labels` order.
 The input must be a one-based vector with `length(active)` entries.
 For direct runtime selections the input vector is returned unchanged; runtime
 parameter domains and coupled constraints are checked by `parameterized` and
-`ode_problem`. For non-identity parameter maps, the input must have
-the same floating-point element type as `active.values` and finite entries.
+`ode_problem`. For non-identity parameter maps, use finite inputs with the
+same floating-point precision as `active.values`. ForwardDiff dual numbers
+carry derivatives through the map when the selected relationships support them.
 Realization checks the resulting runtime domains and coupled constraints.
 The baseline model is unchanged.
 """

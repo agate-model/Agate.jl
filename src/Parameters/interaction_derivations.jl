@@ -2,11 +2,11 @@ using ..Components: ModelLayout
 
 using ..Library.Allometry: _palatability_matrix, allometric_palatability_unimodal_protection
 
-"""Return `v` when it uses the construction scalar type, otherwise throw an `ArgumentError`."""
+"""Check that a trait vector preserves the construction precision during evaluation."""
 @inline function _require_scalar_vector(
     ::Type{T}, v::AbstractVector, name::Symbol
 ) where {T<:Number}
-    eltype(v) === T && return v
+    eltype(v) === _parameter_scalar_type(T, eltype(v)) && return v
     throw(
         ArgumentError(
             "expected trait vector :$name to have eltype $(T); got eltype $(eltype(v)) (type: $(typeof(v))). " *
@@ -75,6 +75,8 @@ function _prepare_palatability(
             values = _require_scalar_vector(T, getproperty(params, Protection), Protection)
             values[protection_indices]
         end
+        # Any of the three traits can carry derivatives, even with a fixed ratio.
+        ratios, specificity, protection = promote(ratios, specificity, protection)
         return _palatability_matrix(
             consumer_diameters,
             prey_diameters,
@@ -117,7 +119,8 @@ function _prepare_consumer_broadcast(
 ) where {T<:Real}
     return function (params)
         trait = first(values(params))
-        output = similar(trait, T, length(consumer_indices), nresources)
+        S = _parameter_scalar_type(T, eltype(trait))
+        output = similar(trait, S, length(consumer_indices), nresources)
         _require_scalar_vector(eltype(output), trait, first(keys(params)))
         output .= trait[consumer_indices]
         return output

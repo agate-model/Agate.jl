@@ -1,5 +1,6 @@
 using Agate
 using Enzyme
+using ForwardDiff
 using Agate.Introspection: runtime_parameter_names
 using Agate.Construction: construct
 using Agate.Runtime: active_parameters, realize_parameters
@@ -255,6 +256,14 @@ end
         @test p == T[only(getproperty(expected.parameters, name)) for name in targets]
         @test eltype(p) === T
         @test derived.parameter_map(input_values) == p
+        # The predator-prey ratio is fixed. Width and assimilation still carry derivatives.
+        jac = ForwardDiff.jacobian(x -> realize_parameters(derived, x), input_values)
+        @test eltype(jac) === T
+        @test jac ≈ ForwardDiff.jacobian(derived.parameter_map, input_values)
+        @test jac[1, end] == one(T)
+        if isempty(fixed)
+            @test jac[2, 1] ≈ -log(T(5)) * p[2]
+        end
         @test Agate.Runtime.parameterized(bgc, p; active_parameters=derived).parameters.palatability_matrix[
             1, 1
         ] == expected.parameters.palatability_matrix[1, 1]
@@ -483,6 +492,10 @@ end
             fd = input_finite_difference(
                 t -> sum(reference(t).values .* weights), input_values
             )
+            forward = ForwardDiff.gradient(
+                t -> sum(realize_parameters(derived, t) .* weights), input_values
+            )
+            @test isapprox(forward, fd; rtol=1e-6, atol=1e-8)
             gradient = parameter_map_gradient(input_values, parameter_map, weights)
             @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
             tangent = only(
@@ -502,6 +515,20 @@ end
         end
     end
     @testset "Standalone allometric coefficients" begin
+        # A user-defined law uses the same map as a built-in law.
+        linear(c, diameter) = c.slope * diameter + c.intercept
+        custom = AllometricParam(linear; slope=0.1, intercept=0.2)
+        for T in (Float32, Float64)
+            bgc = construct(
+                model; scalar_type=T, parameter_overrides=(; maximum_growth_rate=custom)
+            )
+            active = active_parameters(bgc; maximum_growth_rate=(; slope=true))
+            @test ForwardDiff.jacobian(active.parameter_map, active.values)[:, 1] ==
+                T[2, 10]
+            jac = ForwardDiff.jacobian(x -> realize_parameters(active, x), active.values)
+            @test jac[:, 1] == T[2, 10]
+        end
+
         partial = construct(model; parameter_overrides=(; maximum_growth_rate=(; P_1=0.1)))
         active = active_parameters(partial; maximum_growth_rate=(; exponent=true))
         @test active.runtime_parameters.labels == ("maximum_growth_rate.P_2",)
