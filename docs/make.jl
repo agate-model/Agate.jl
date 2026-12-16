@@ -49,13 +49,12 @@ configuration_examples = [
 simulation_examples = [
     "Onyx in a SciML box model" => "sciml_box_model",
     "A seasonal bloom in an OceanBioME box model" => "npd_plankton",
-    "1D BATS-like water column" => "1D_column",
+    "Onyx in a 1D column" => "1D_column",
 ]
 
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
     "Forward-mode AD in a SciML box model" => "forward_mode_ad_onyx_sensitivity",
-    "Building the Onyx water column" => "column_helpers",
     "Forward-mode AD in a 1D column" => "forward_mode_ad_column",
     "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]
@@ -78,6 +77,8 @@ example_catalogue = vcat(
 function generated_pages(entries)
     return [title => "generated/$(filename).md" for (title, filename) in entries]
 end
+
+generate_example("column_helpers")
 
 for (_, filename) in example_catalogue
     BUILD_COLUMN_EXAMPLE && filename in COLUMN_AD_EXAMPLES && continue
@@ -116,6 +117,7 @@ makedocs(;
             "Quick start" => "quick_start.md",
             "Available models" =>
                 ["Onyx" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+            "BATS-like 1D column" => "generated/column_helpers.md",
             "Running simulations" => generated_pages(simulation_examples),
             "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(

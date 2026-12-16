@@ -102,8 +102,8 @@ end
 nothing #hide
 
 if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
-    # The [column setup](@ref onyx_column_setup) describes the seasonal
-    # light and mixing used by `make_column`.
+    # The [BATS-like 1D column](@ref bats_column_setup) describes the
+    # seasonal light and mixing used by `make_column`.
 
     include(pkgdir(Agate, "examples", "column_helpers.jl"))
     using .ColumnExample: make_column
@@ -164,11 +164,14 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     # ## Depth-time sensitivity fields
 
     # The signed, parameter-normalised sensitivity `r ∂P/∂r` has concentration
-    # units and describes the local biomass change per unit fractional change
-    # in the predator ratio. For a small 1% increase in `r`, multiply the
-    # plotted sensitivity by 0.01. Positive values indicate more biomass and
-    # negative values indicate less. Each concentration panel has its own
-    # colour scale; the sensitivity panels share a symmetric scale.
+    # units. For a 1% increase in the predator ratio `r`, multiply the plotted
+    # value by 0.01 to estimate the local change in biomass. Dividing by the
+    # local concentration `P` would give the [elasticity](@ref parameter_elasticity)
+    # wherever `P` is positive.
+    #
+    # Positive values indicate more biomass and negative values indicate less.
+    # Each concentration panel has its own colour scale. The sensitivity panels
+    # share a symmetric scale.
 
     sensitivities = map(field -> ratio .* field, profile_fields(sensitivity))
     plot_tracer_depth_time(

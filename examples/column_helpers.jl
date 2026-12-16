@@ -1,14 +1,21 @@
-# # [Building the Onyx water column](@id onyx_column_setup)
+# # [BATS-like 1D column](@id bats_column_setup)
 #
-# The [forward-mode](@ref forward_mode_ad_column_example) and
-# [reverse-mode](@ref reverse_mode_ad_column_example) examples use the same
-# physical column. Both load the `ColumnExample` module from
-# `examples/column_helpers.jl`, the source of this page.
+# This idealised water column reproduces two features of the seasonal cycle
+# at the Bermuda Atlantic Time-series Study (BATS) site. In winter, mixing
+# carries plankton deep into dim water. In summer, the mixed layer is shallow
+# and surface light is strongest.
+#
+# [Onyx in a 1D column](@ref 1D_column_example) and the
+# [forward-mode](@ref forward_mode_ad_column_example) and
+# [reverse-mode](@ref reverse_mode_ad_column_example) differentiation examples
+# all use the same `make_column` function. This page is generated from
+# `examples/column_helpers.jl`, the file they load.
 #
 # ## The column grid
 #
-# Both examples use 20 cells, each 10 m thick. The two flat directions
-# leave only the vertical coordinate `z`.
+# All three examples use 20 cells, each 10 m thick. The two flat directions
+# leave only the vertical coordinate `z`. The surface is at `z = 0` and
+# the bottom at `z = -200` m.
 #
 # We create the grid first because `Onyx.construct` uses it to build the
 # sinking velocity field for detritus on the CPU. For differentiation we
@@ -25,10 +32,17 @@ using Oceananigans.Units: day
 
 # ## Seasonal light and mixing
 #
-# We adapt the seasonal forcing from the [BATS-like column](@ref 1D_column_example).
-# Surface light rises from 2 W m⁻² in midwinter to 122 W m⁻² in midsummer.
-# Here the attenuation coefficient is 0.05 m⁻¹. Since `z` is negative below
-# the surface, irradiance falls by a factor of `exp(-1)` every 20 m.
+# We use the [original BATS forcing from the MASTS ASM 2026 workshop](https://github.com/nanophyto/masts-asm-2026-modelling/blob/52bb41b3c239f5f916b4b35d01785e3d21475b11/oceanbiome/src/idealised_physics.jl#L11-L21)
+# for surface light, mixed-layer depth and vertical diffusivity. The year
+# begins in midwinter.
+#
+# Surface photosynthetically active radiation (PAR) rises from 2 W m⁻² in
+# midwinter to 122 W m⁻² in midsummer. Below the surface, PAR decreases
+# exponentially with depth. We use a constant attenuation coefficient of
+# 0.05 m⁻¹, so 1% of surface PAR reaches a depth of `log(100) / 0.05` ≈ 92 m.
+# At BATS, [Siegel et al. (1995, Table 1)](https://doi.org/10.1029/95JC00447)
+# measured a mean depth of 94.3 m for this light level, with a standard
+# deviation of 12.3 m.
 
 @inline column_PAR(z, t) = (2 + 60 * (1 - cos(2π * t / (365day)))) * exp(0.05z)
 nothing #hide
@@ -68,6 +82,14 @@ if abspath(PROGRAM_FILE) == @__FILE__ #src
     Colorbar(fig[2, 2], heat; label="log₁₀(κ / m² s⁻¹)")
     fig
 end #src
+
+# ## Estimating seasonal mixing from a physical model
+#
+# The [MASTS physics scripts](https://github.com/nanophyto/masts-asm-2026-modelling/tree/0175c4cda8fbee874bd394c462d1f5db92b053c3/physics)
+# show how to run a NumericalEarth column with JRA-55 atmospheric forcing,
+# diagnose the mixing depth from the simulated diffusivity and fit a seasonal
+# cycle. The examples here use the prescribed curves above and can run
+# without the physical simulation or its output files.
 
 # ## Couple the ecosystem to Oceananigans
 #

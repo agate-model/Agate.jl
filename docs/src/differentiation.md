@@ -110,9 +110,40 @@ the gradient of cumulative particulate export with respect to biological
 parameters. Reverse mode typically requires storing or recomputing
 intermediate states [GebremedhinWalther2020](@cite).
 
-Explore the differentiation modes in these examples:
+## [Sensitivities and elasticities](@id parameter_elasticity)
+
+If we increase a parameter ``θ`` by 1% and hold all other inputs fixed,
+the change in a model output ``J`` is approximately
+``0.01\,θ\,\partial J / \partial θ``. This estimate has the same units as ``J``.
+
+**Elasticity** measures the fractional change in the output per fractional
+change in the parameter. For positive ``J`` and ``θ``, the local elasticity is
+
+```math
+E_θ = \frac{θ}{J}\frac{\partial J}{\partial θ}
+    = \frac{\partial \log J}{\partial \log θ}.
+```
+
+For example, if ``J`` is cumulative particulate export and ``E_θ = -2``,
+a 1% increase in ``θ`` decreases export by approximately 2% near the reference
+simulation.
+
+Both AD modes can compute either measure. The forward-mode example keeps
+the response in concentration units to avoid dividing by zero where biomass
+vanishes. The reverse-mode example divides by cumulative export to compare
+dimensionless elasticities across parameters with different units.
+
+Elasticity analysis is well established in ecological demography
+([de Kroon et al., 1986](https://doi.org/10.2307/1938700) and
+[de Kroon et al., 2000](https://doi.org/10.1890/0012-9658(2000)081%5B0607:EAROMA%5D2.0.CO;2)).
+Normalised local sensitivities are also used for ocean particle export
+([Dinauer et al., 2022](https://doi.org/10.1029/2021GB007131)).
+
+## Examples
+
+The two column examples share the light and mixing profiles described in the
+[BATS-like 1D column](@ref bats_column_setup).
 
   - [Forward-mode AD in a SciML box model](@ref forward_mode_ad_onyx_sensitivity_example)
-  - [Building the Onyx water column](@ref onyx_column_setup)
   - [Forward-mode AD in a 1D column](@ref forward_mode_ad_column_example)
   - [Reverse-mode AD in a 1D column](@ref reverse_mode_ad_column_example)

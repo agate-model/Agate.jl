@@ -92,8 +92,8 @@ end
 nothing #hide
 
 if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
-    # The [column setup](@ref onyx_column_setup) describes the seasonal
-    # light and mixing used by `make_column`.
+    # The [BATS-like 1D column](@ref bats_column_setup) describes the
+    # seasonal light and mixing used by `make_column`.
 
     include(pkgdir(Agate, "examples", "column_helpers.jl"))
     using .ColumnExample: make_column
@@ -157,27 +157,8 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     input_gradient = Array(gradient)
     (; cumulative_export)
 
-    # ## Elasticity of cumulative export
-
-    # Elasticity measures the fractional response of an output to a fractional
-    # change in a parameter. For cumulative particulate export `J` and a positive
-    # active parameter `θ`, the local elasticity is
-    #
-    # ```math
-    # E_θ = \frac{θ}{J}\frac{\partial J}{\partial θ}
-    #     = \frac{\partial \log J}{\partial \log θ}.
-    # ```
-    #
-    # For example, `E_θ = -2` means a 1% increase in `θ` decreases cumulative export
-    # by approximately 2% near the reference simulation. Elasticity analysis is
-    # established in ecological demography
-    # ([de Kroon et al., 1986](https://doi.org/10.2307/1938700);
-    # [de Kroon et al., 2000](https://doi.org/10.1890/0012-9658(2000)081[0607:EAROMA]2.0.CO;2)).
-    # Normalised local sensitivities are also used for ocean particle export
-    # ([Dinauer et al., 2022](https://doi.org/10.1029/2021GB007131)).
-    #
-    # The input gradient is already ordered by `active.labels`. Each elasticity
-    # therefore describes the response to an independent active input.
+    # Compute the [elasticity of cumulative export](@ref parameter_elasticity)
+    # for each active input. The gradient follows the order of `active.labels`.
 
     elasticities = input_values .* input_gradient ./ cumulative_export
     (; inputs=active.labels, elasticities)
