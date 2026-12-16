@@ -8,14 +8,9 @@ using Oceananigans.TimeSteppers: update_state!
 using Oceananigans.Units: day, hour
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
-using .OnyxColumn:
-    INITIAL_TRACERS,
-    make_column,
-    run_column!,
-    save_profiles!,
-    prepare_column,
-    forward_profiles,
-    export_gradient
+using .ColumnExample: make_column
+include(pkgdir(Agate, "examples", "forward_mode_ad_column.jl"))
+include(pkgdir(Agate, "examples", "reverse_mode_ad_column.jl"))
 
 function profiles_at_ratio(ratio, grid, sinking_speed, settings)
     bgc = Onyx.construct(;
@@ -23,9 +18,7 @@ function profiles_at_ratio(ratio, grid, sinking_speed, settings)
         sinking_tracers=(; D=sinking_speed),
         parameters=(; optimum_predator_prey_ratio=(; Z_1=ratio)),
     )
-    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
-    run_column!(make_column(bgc, grid), settings, save_profiles!, profiles)
-    return profiles
+    return phytoplankton_profiles!(make_column(bgc, grid), settings)
 end
 
 function export_at_inputs(input_values, grid, settings)
@@ -46,7 +39,7 @@ function export_at_inputs(input_values, grid, settings)
     )
     # Independently sum one flux per completed step, without the simulation callback.
     model = make_column(bgc, grid)
-    set!(model; INITIAL_TRACERS...)
+    set!(model; settings.initial_tracers...)
     total = 0.0
     for _ in 1:settings.nsteps
         time_step!(model, settings.Δt)
@@ -61,7 +54,8 @@ end
     grid = RectilinearGrid(; grid_options...)
     sinking_speed = 2 / day
     bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
-    settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
+    initial_tracers = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
+    settings = (; Δt=hour, nsteps=round(Int, 365day / hour), initial_tracers)
 
     @testset "Seasonal light and mixing" begin
         model = make_column(bgc, grid)

@@ -23,16 +23,9 @@ BACKEND == "gpu" && !CUDA.functional() && error("CUDA GPU is unavailable")
 Reactant.set_default_backend(BACKEND)
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
-using .OnyxColumn:
-    INITIAL_TRACERS,
-    column_PAR,
-    make_column,
-    prepare_column,
-    forward_profiles,
-    export_gradient,
-    run_column!,
-    save_profiles!,
-    cumulative_export!
+using .ColumnExample: column_PAR, make_column
+include(pkgdir(Agate, "examples", "forward_mode_ad_column.jl"))
+include(pkgdir(Agate, "examples", "reverse_mode_ad_column.jl"))
 
 const SELECTION = if MODE == "forward"
     (; optimum_predator_prey_ratio=(:Z_1,))
@@ -71,9 +64,7 @@ end
 function ordinary_year(bgc, grid, settings)
     model = make_column(bgc, grid)
     MODE == "reverse" && return cumulative_export!(model, settings)
-    profiles = zeros(settings.nsteps + 1, grid.Nz, 2)
-    run_column!(model, settings, save_profiles!, profiles)
-    return profiles
+    return phytoplankton_profiles!(model, settings)
 end
 
 function check_direction(bgc, grid, settings, active, derivative)
@@ -105,7 +96,8 @@ end
 grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
 grid = RectilinearGrid(; grid_options...)
 sinking = (; D=2 / day)
-settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
+initial_tracers = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
+settings = (; Δt=hour, nsteps=round(Int, 365day / hour), initial_tracers)
 if MODE == "reverse"
     settings = (; settings..., sinking_speed=sinking.D, export_index=11)
 end
@@ -153,21 +145,21 @@ report(
 # One local biological RHS, independent of transport and vertical mixing.
 auxiliary = (; PAR=column_PAR(0, 0))
 p = realize_parameters(active, inputs)
-problem = ode_problem(bgc, INITIAL_TRACERS, day; p, active_parameters=active, auxiliary)
+problem = ode_problem(bgc, initial_tracers, day; p, active_parameters=active, auxiliary)
 du = similar(problem.u0)
 rhs = @benchmark $(problem.f)($du, $(problem.u0), $p, 0.0) samples = 100 evals = 100
 @assert all(isfinite, du)
 report("RHS", rhs)
 
 # Time the second step from the same initial conditions in every sample.
-function started_column(bgc, grid)
+function started_column(bgc, grid, initial_tracers)
     model = make_column(bgc, grid)
-    set!(model; INITIAL_TRACERS...)
+    set!(model; initial_tracers...)
     time_step!(model, hour)
     return model
 end
 step_trial = @benchmark time_step!(model, hour) setup = (
-    model = started_column($bgc, $grid)
+    model = started_column($bgc, $grid, $initial_tracers)
 ) samples = 10 evals = 1
 report("Column step", step_trial)
 println("Peak process RSS (bytes) = ", Sys.maxrss())

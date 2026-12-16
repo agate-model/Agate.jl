@@ -113,5 +113,6 @@ intermediate states [GebremedhinWalther2020](@cite).
 Explore the differentiation modes in these examples:
 
   - [Forward-mode AD in a SciML box model](@ref forward_mode_ad_onyx_sensitivity_example)
+  - [Building the Onyx water column](@ref onyx_column_setup)
   - [Forward-mode AD in a 1D column](@ref forward_mode_ad_column_example)
   - [Reverse-mode AD in a 1D column](@ref reverse_mode_ad_column_example)
