@@ -54,7 +54,7 @@ simulation_examples = [
 
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
-    "Forward-mode AD in a SciML box model" => "forward_mode_ad_onyx_sensitivity",
+    "Forward-mode AD in a SciML box model" => "forward_mode_ad_box_model",
     "Forward-mode AD in a 1D column" => "forward_mode_ad_column",
     "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]

@@ -128,10 +128,12 @@ For example, if ``J`` is cumulative particulate export and ``E_θ = -2``,
 a 1% increase in ``θ`` decreases export by approximately 2% near the reference
 simulation.
 
-Both AD modes can compute either measure. The forward-mode example keeps
-the response in concentration units to avoid dividing by zero where biomass
-vanishes. The reverse-mode example divides by cumulative export to compare
-dimensionless elasticities across parameters with different units.
+Both AD modes can compute either measure. The forward-mode examples report
+the change in net primary production in the box model and the change in
+biomass in the column. Using the original units avoids dividing by zero
+where either quantity vanishes. The reverse-mode example divides by
+cumulative export to compare dimensionless elasticities across parameters
+with different units.
 
 Elasticity analysis is well established in ecological demography
 ([de Kroon et al., 1986](https://doi.org/10.2307/1938700) and
@@ -144,6 +146,6 @@ Normalised local sensitivities are also used for ocean particle export
 The two column examples share the light and mixing profiles described in the
 [BATS-like 1D column](@ref bats_column_setup).
 
-  - [Forward-mode AD in a SciML box model](@ref forward_mode_ad_onyx_sensitivity_example)
+  - [Forward-mode AD in a SciML box model](@ref forward_mode_ad_box_model_example)
   - [Forward-mode AD in a 1D column](@ref forward_mode_ad_column_example)
   - [Reverse-mode AD in a 1D column](@ref reverse_mode_ad_column_example)

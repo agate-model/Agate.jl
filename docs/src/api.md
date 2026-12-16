@@ -337,7 +337,7 @@ Custom numerical derivers treat dependency values and retained context
 as read-only. Prepare the selection on the original CPU model; the numerical
 runtime representation is separate from the host parameter input metadata.
 
-See the [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
+See the [forward-mode box model](@ref forward_mode_ad_box_model_example),
 [forward-mode column](@ref forward_mode_ad_column_example) and
 [reverse-mode column](@ref reverse_mode_ad_column_example) for complete workflows.
 

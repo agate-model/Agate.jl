@@ -49,7 +49,7 @@ The documentation includes examples covering:
   - [Predator-prey palatability](https://agate-model.github.io/Agate.jl/dev/generated/predator_prey_palatability/)
   - [Models with mixotrophy](https://agate-model.github.io/Agate.jl/dev/generated/mixotrophy/)
   - [Models with bacterioplankton and detritus consumption](https://agate-model.github.io/Agate.jl/dev/generated/detritus_bacteria/)
-  - [Forward-mode AD in a SciML box model](https://agate-model.github.io/Agate.jl/dev/generated/forward_mode_ad_onyx_sensitivity/)
+  - [Forward-mode AD in a SciML box model](https://agate-model.github.io/Agate.jl/dev/generated/forward_mode_ad_box_model/)
   - [Forward-mode AD in a 1D column](https://agate-model.github.io/Agate.jl/dev/generated/forward_mode_ad_column/)
   - [Reverse-mode AD in a 1D column](https://agate-model.github.io/Agate.jl/dev/generated/reverse_mode_ad_column/)
   - [Saving and replaying model configurations](https://agate-model.github.io/Agate.jl/dev/generated/export_model_recipe/)
