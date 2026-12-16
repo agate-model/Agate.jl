@@ -5,8 +5,8 @@
 # differentiation propagates a single trait perturbation through the ecosystem
 # and returns sensitivities at every saved depth and time.
 #
-# We use the same Onyx ecosystem, seasonal surface irradiance, uniform
-# diffusivity and hourly time steps as the
+# We use the same Onyx ecosystem, seasonal light and mixing, and hourly
+# time steps as the
 # [reverse-mode column](@ref reverse_mode_ad_column_example).
 # Here the output is a pair of phytoplankton concentration fields rather than
 # a scalar cumulative export objective.
@@ -33,7 +33,6 @@ grid = RectilinearGrid(; grid_options...)
 sinking_speed = 2 / day
 Δt = hour
 nsteps = round(Int, 365day / Δt)
-spinup_steps = round(Int, 120day / Δt)
 settings = (; Δt, nsteps)
 
 bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
@@ -47,7 +46,9 @@ nothing #hide
 # follows an annual cosine cycle from 2 W m⁻² in midwinter (day 0) to 122 W m⁻²
 # in midsummer (day 182.5). Here light decreases exponentially with depth
 # at an attenuation coefficient of 0.05 m⁻¹.
-# The model uses constant vertical diffusivity (10⁻⁴ m² s⁻¹) and sinking detritus.
+# The mixed layer deepens to 140 m in winter and shoals to 15 m in summer.
+# Vertical diffusivity varies smoothly from 5.1 × 10⁻³ m² s⁻¹ in the mixed
+# layer to 10⁻⁴ m² s⁻¹ below it.
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
 using .OnyxColumn: prepare_column, forward_profiles
@@ -77,25 +78,16 @@ nothing #hide
 
 # ## Phytoplankton abundance through depth and time
 #
-# First plot both concentration fields over the full simulation, including
-# the initial adjustment.
+# Plot both concentration fields over the full year.
 
-function profile_fields(data, rows)
-    return @views (; P_1=data[rows, :, 1], P_2=data[rows, :, 2])
+function profile_fields(data)
+    return @views (; P_1=data[:, :, 1], P_2=data[:, :, 2])
 end
 
 times = (0:nsteps) .* (Δt / day)
-concentrations = profile_fields(profiles, :)
-plot_tracer_depth_time(times, grid, concentrations)
+plot_tracer_depth_time(times, grid, profile_fields(profiles))
 
-# ## Depth-time sensitivity fields after initial adjustment
-#
-# Focus on days 120–365 to examine the biomass distribution and its
-# sensitivity after the initial adjustment. The derivatives include the full run.
-
-analysis = (spinup_steps + 1):length(times)
-postspinup = profile_fields(profiles, analysis)
-plot_tracer_depth_time(times[analysis], grid, postspinup)
+# ## Depth-time sensitivity fields
 
 # The signed, parameter-normalised sensitivity `r ∂P/∂r` has concentration
 # units and describes the local biomass change per unit fractional change
@@ -104,9 +96,9 @@ plot_tracer_depth_time(times[analysis], grid, postspinup)
 # negative values indicate less. Each concentration panel has its own
 # colour scale; the sensitivity panels share a symmetric scale.
 
-sensitivities = map(field -> ratio .* field, profile_fields(sensitivity, analysis))
+sensitivities = map(field -> ratio .* field, profile_fields(sensitivity))
 plot_tracer_depth_time(
-    times[analysis],
+    times,
     grid,
     sensitivities;
     colormap=:balance,

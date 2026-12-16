@@ -14,6 +14,11 @@ const INITIAL_TRACERS = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01
 
 @inline column_PAR(z, t) = (2 + 60 * (1 - cos(2π * t / (365day)))) * exp(0.05z)
 
+@inline mixed_layer_depth(t) = -(15 + 125 * (1 + cos(2π * t / (365day))) / 2)
+
+@inline seasonal_diffusivity(z, t) =
+    1e-4 + 5e-3 * (1 + tanh((z - mixed_layer_depth(t)) / 10)) / 2
+
 function make_column(bgc, grid)
     clock = Clock(grid)
     # OceanBioME refreshes PAR on each model update, keeping the seasonal calculation
@@ -22,9 +27,8 @@ function make_column(bgc, grid)
     biology = Biogeochemistry(
         bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
     )
-    return HydrostaticFreeSurfaceModel(
-        grid; clock, biogeochemistry=biology, closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4)
-    )
+    closure = ScalarDiffusivity(; ν=seasonal_diffusivity, κ=seasonal_diffusivity)
+    return HydrostaticFreeSurfaceModel(grid; clock, biogeochemistry=biology, closure)
 end
 
 # Keep model metadata on the host. Only the numerical model, inputs and map are traced.
@@ -77,7 +81,8 @@ function accumulate_export!(simulation, parameters)
     model = simulation.model
     (; total, settings) = parameters
     flux = export_flux(model, settings)
-    total .+= ifelse(model.clock.iteration > settings.spinup_steps, settings.Δt * flux, 0.0)
+    # The initial callback at time zero covers no elapsed time.
+    total .+= ifelse(model.clock.iteration > 0, settings.Δt * flux, 0.0)
     return nothing
 end
 

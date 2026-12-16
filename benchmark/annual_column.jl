@@ -107,12 +107,7 @@ grid = RectilinearGrid(; grid_options...)
 sinking = (; D=2 / day)
 settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
 if MODE == "reverse"
-    settings = (;
-        settings...,
-        spinup_steps=round(Int, 120day / hour),
-        sinking_speed=sinking.D,
-        export_index=11,
-    )
+    settings = (; settings..., sinking_speed=sinking.D, export_index=11)
 end
 println(eltype(grid), " ", size(grid), " ", settings)
 flush(stdout)

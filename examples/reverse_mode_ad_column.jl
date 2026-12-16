@@ -2,12 +2,11 @@
 
 # Biological parameters influence particulate nitrogen export. We simulate a
 # size-structured Onyx ecosystem in a 200 m Oceananigans column for one year,
-# differentiate cumulative export at 100 m from day 120 to day 365 with
-# respect to model parameters, and visualise the ecosystem and its sensitivities.
+# differentiate annual export at 100 m with respect to model parameters,
+# and visualise the ecosystem and its sensitivities.
 #
 # The model has two phytoplankton and two zooplankton size classes, seasonal
-# surface irradiance and a uniform vertical diffusivity of 10⁻⁴ m² s⁻¹, with
-# hourly time steps.
+# surface irradiance and mixing, and hourly time steps.
 
 using Agate
 using Agate: Onyx
@@ -29,9 +28,8 @@ grid = RectilinearGrid(; grid_options...)
 sinking_speed = 2 / day
 Δt = hour
 nsteps = round(Int, 365day / Δt)
-spinup_steps = round(Int, 120day / Δt)
 export_index = 11 # Cell immediately above 100 m.
-settings = (; Δt, nsteps, spinup_steps, sinking_speed, export_index)
+settings = (; Δt, nsteps, sinking_speed, export_index)
 nothing #hide
 
 # Select four independent active inputs. The two allometric prefactors
@@ -54,7 +52,10 @@ input_values = active.values
 # follows an annual cosine cycle from 2 W m⁻² in midwinter (day 0) to 122 W m⁻²
 # in midsummer (day 182.5). Here light decreases exponentially with depth
 # at an attenuation coefficient of 0.05 m⁻¹.
-# Vertical diffusion and initial tracer concentrations are uniform in depth.
+# The mixed layer deepens to 140 m in winter and shoals to 15 m in summer.
+# Vertical diffusivity varies smoothly from 5.1 × 10⁻³ m² s⁻¹ in the mixed
+# layer to 10⁻⁴ m² s⁻¹ below it.
+# Initial tracer concentrations are uniform in depth.
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
 using .OnyxColumn:
@@ -72,8 +73,8 @@ nothing #hide
 # `export_gradient` uses `Enzyme.gradient` with `ReverseWithPrimal` to return
 # both cumulative export and its derivatives. Reactant compiles the parameter
 # map and the whole Oceananigans simulation, including the hourly export
-# callback. The first 120 days influence the state at the start of the
-# analysis even though only subsequent fluxes contribute to export.
+# callback. Each completed hour contributes its end-of-step flux to the
+# annual total.
 
 compiled_export = Reactant.@compile raise = true raise_first = true sync = true export_gradient(
     model, inputs, parameter_map, settings
@@ -139,19 +140,17 @@ plot_tracer_depth_time(days, grid, (; P_1=profiles[:, :, 1], P_2=profiles[:, :, 
 # ### Particulate export through 100 m
 
 # The instantaneous downward detritus flux is in mmol N m⁻² day⁻¹. Its time
-# integral is cumulative export, in mmol N m⁻². Both plots show the analysis
-# period, starting at day 120 for the one-year simulation. Cumulative export
-# starts at zero at the beginning of this period.
+# integral is cumulative export, in mmol N m⁻². We start at zero and sum
+# the flux at the end of each hour, as in the differentiated simulation.
 
-analysis = (spinup_steps + 1):length(days)
-cumulative = [0.0; cumsum(fluxes[(spinup_steps + 2):end]) .* (Δt / day)]
+cumulative = [0.0; cumsum(fluxes[2:end]) .* (Δt / day)]
 fig = Figure(; size=(900, 520))
 ax = Axis(
     fig[1, 1]; xlabel="Time (days)", ylabel="mmol N m⁻² day⁻¹", title="Export flux at 100 m"
 )
-lines!(ax, days[analysis], fluxes[analysis])
+lines!(ax, days, fluxes)
 ax = Axis(fig[2, 1]; xlabel="Time (days)", ylabel="mmol N m⁻²", title="Cumulative export")
-lines!(ax, days[analysis], cumulative)
+lines!(ax, days, cumulative)
 fig
 
 # ### Sensitivity of cumulative particulate export

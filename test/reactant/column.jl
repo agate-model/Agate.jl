@@ -9,10 +9,10 @@ using Oceananigans.Units: day, hour
 
 include(pkgdir(Agate, "examples", "column_helpers.jl"))
 using .OnyxColumn:
+    INITIAL_TRACERS,
     make_column,
     run_column!,
     save_profiles!,
-    cumulative_export!,
     prepare_column,
     forward_profiles,
     export_gradient
@@ -44,7 +44,16 @@ function export_at_inputs(input_values, grid, settings)
             optimum_predator_prey_ratio=(; Z_1=ratio),
         ),
     )
-    return cumulative_export!(make_column(bgc, grid), settings)
+    # Independently sum one flux per completed step, without the simulation callback.
+    model = make_column(bgc, grid)
+    set!(model; INITIAL_TRACERS...)
+    total = 0.0
+    for _ in 1:settings.nsteps
+        time_step!(model, settings.Δt)
+        detritus = model.tracers.D[1, 1, settings.export_index]
+        total += settings.Δt * settings.sinking_speed * detritus
+    end
+    return total
 end
 
 @testset "Annual Onyx column" begin
@@ -54,14 +63,19 @@ end
     bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
     settings = (; Δt=hour, nsteps=round(Int, 365day / hour))
 
-    @testset "Seasonal light" begin
+    @testset "Seasonal light and mixing" begin
         model = make_column(bgc, grid)
         PAR = biogeochemical_auxiliary_fields(model.biogeochemistry).PAR
-        # The top cell centre is 5 m below the surface.
-        for (time, surface) in ((0.0, 2), (365day / 2, 122), (365day, 2))
+        κ = model.closure.κ.D
+        seasons = ((0.0, 2, -140), (365day / 2, 122, -15), (365day, 2, -140))
+        for (time, surface, depth) in seasons
             model.clock.time = time
             update_state!(model)
+            # The top cell centre is 5 m below the surface.
             @test PAR[1, 1, grid.Nz] ≈ surface * exp(-0.05 * 5)
+            # Diffusivity is halfway between its limits at the mixed-layer depth.
+            @test κ(depth, time) ≈ 2.6e-3
+            @test κ(depth + 10, time) > κ(depth - 10, time)
         end
     end
 
@@ -90,12 +104,7 @@ end
             detritus_remineralization=true,
             optimum_predator_prey_ratio=(:Z_1,),
         )
-        export_settings = (;
-            settings...,
-            spinup_steps=round(Int, 120day / hour),
-            sinking_speed,
-            export_index=11,
-        )
+        export_settings = (; settings..., sinking_speed, export_index=11)
         model, inputs, parameter_map = prepare_column(bgc, active, grid_options)
         compiled = Reactant.@compile raise = true raise_first = true sync = true export_gradient(
             model, inputs, parameter_map, export_settings
