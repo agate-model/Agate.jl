@@ -19,9 +19,9 @@ struct ParameterMap{T,Realization,InputMap,RuntimeMap}
     nruntime_parameters::Int
 end
 
-# A zero-dimensional slice yields a scalar without indexing a device vector.
+# A zero-dimensional view avoids copying a slice or indexing a device vector directly.
 @inline _update_parameter_value(input_values, baseline, index::Int) =
-    reshape(input_values[index:index], ())[]
+    reshape(view(input_values, index:index), ())[]
 
 # Keep native Enzyme's element-wise update on dense Julia arrays. Traced
 # arrays implement the same indexed assignment as a single array operation.

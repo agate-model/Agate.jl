@@ -17,7 +17,7 @@ packages = (
     "LLVM",
 )
 versions = Dict(pkg.name => pkg.version for pkg in values(Pkg.dependencies()))
-@info "Reactant GPU" julia = VERSION precision = Float32 packages = join(
+@info "Reactant GPU" julia = VERSION growth_precision = Float32 column_precision = Float64 packages = join(
     ("$name $(versions[name])" for name in packages), ", "
 )
 CUDA.versioninfo()

@@ -12,13 +12,14 @@ const QUICK = "--quick" in ARGS
 const EXTENDED = "--extended" in ARGS
 QUICK && EXTENDED && error("Use at most one of --quick and --extended")
 const PFT_COUNTS = QUICK ? (2, 4) : (EXTENDED ? (2, 4, 8, 16) : (2, 4, 8))
-const ARCH = USE_GPU ? GPU() : CPU()
 const FLOAT = Float32
 
 if USE_GPU
-    @eval using CUDA
+    import CUDA
     CUDA.functional() || error("CUDA is not functional on this machine")
 end
+
+const ARCH = USE_GPU ? GPU() : CPU()
 
 @inline benchmark_PAR(x, y, z, t) = FLOAT(100)
 
@@ -70,14 +71,21 @@ function timed_step!(model)
     return nothing
 end
 
+function started_model(n)
+    model = build_model(n)
+    timed_step!(model)
+    return model
+end
+
 function benchmark_case(n)
     start_ns = time_ns()
-    model = build_model(n)
-    # Compile/warm once outside the steady-state measurement.
-    timed_step!(model)
+    started_model(n)
     build_warm_seconds = (time_ns() - start_ns) * 1e-9
 
-    trial = @benchmark timed_step!($model) samples = (QUICK ? 5 : 10) evals = 1
+    # Measure the same second step for each sample, excluding setup and the first step.
+    trial = @benchmark timed_step!(model) setup = (model = started_model($n)) samples = (
+        QUICK ? 5 : 10
+    ) evals = 1
     median_seconds = BenchmarkTools.median(trial).time * 1e-9
     return build_warm_seconds, median_seconds
 end

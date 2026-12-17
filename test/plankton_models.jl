@@ -145,7 +145,7 @@ function npzd_named_pfts()
     )
 end
 
-function npzd_state(::Type{T}=Float64) where {T<:AbstractFloat}
+function npzd_state(::Type{T}=Float64) where {T<:Real}
     return (; N=T(7), D=T(1), P_1=T(0.01), P_2=T(0.01), Z_1=T(0.05), Z_2=T(0.05))
 end
 
@@ -153,7 +153,7 @@ function npzd_u0(::Type{T}=Float64) where {T<:AbstractFloat}
     return collect(values(npzd_state(T)))
 end
 
-function npzd_args(::Type{T}=Float64; PAR=100) where {T<:AbstractFloat}
+function npzd_args(::Type{T}=Float64; PAR=100) where {T<:Real}
     return (0, 0, 0, 0, values(npzd_state(T))..., T(PAR))
 end
 

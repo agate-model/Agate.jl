@@ -114,6 +114,7 @@ value, derivative = annual_ad(bgc, active, grid_options, settings)
 println("Peak RSS through annual AD (bytes) = ", Sys.maxrss())
 flush(stdout)
 
+println("Native CPU reference (including column setup) and CPU benchmarks")
 reference = @time "First ordinary year" ordinary_year(bgc, grid, settings)
 @assert isapprox(value, reference; rtol=1e-8, atol=MODE == "forward" ? 1e-10 : 0.0)
 @time "Warm ordinary year" ordinary_year(bgc, grid, settings)

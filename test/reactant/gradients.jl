@@ -143,14 +143,14 @@ evaluate_parameter_map(parameter_map, inputs) = parameter_map(inputs)
     growth = (; maximum_growth_rate=(; prefactor=true))
     ratio = (; optimum_predator_prey_ratio=(:Z_1,))
     mixed = (; growth..., detritus_remineralization=true)
-    annual = (;
+    with_trait = (;
         growth...,
         maximum_predation_rate=(; prefactor=true),
         detritus_remineralization=true,
         ratio...,
     )
     @testset "$selection" for (selection, n) in
-                              ((growth, 2), (ratio, 4), (mixed, 3), (annual, 9))
+                              ((growth, 2), (ratio, 4), (mixed, 3), (with_trait, 9))
         active = active_parameters(bgc; selection...)
         parameter_map = Reactant.to_rarray(active.parameter_map)
         inputs = Reactant.to_rarray(active.values)

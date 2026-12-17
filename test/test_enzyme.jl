@@ -14,22 +14,23 @@ include("gradient_helpers.jl")
 include(joinpath(@__DIR__, "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
 
+function reverse_gradient(objective, inputs)
+    gradient = zero(inputs)
+    Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+        Enzyme.Const(objective),
+        Enzyme.Active,
+        Enzyme.Duplicated(copy(inputs), gradient),
+    )
+    return gradient
+end
+
 @testset "Enzyme downstream diagnostic gradients" begin
     bgc = metric_model()
     names = Agate.Introspection.tracer_names(bgc)
     state = metric_state()
     u = [state[name] for name in names]
     index = findfirst(==(:P_1_carbon), names)
-    function reverse_gradient(objective, inputs)
-        gradient = zero(inputs)
-        Enzyme.autodiff(
-            Enzyme.set_runtime_activity(Enzyme.Reverse),
-            Enzyme.Const(objective),
-            Enzyme.Active,
-            Enzyme.Duplicated(copy(inputs), gradient),
-        )
-        return gradient
-    end
     size_rates = biogeochemical_diagnostics(bgc, MeanSize)
     size_objective = values -> only(size_rates(bgc, values, ()))
     @test reverse_gradient(size_objective, u)[index] ≈ sqrt(32.0) * 3(log(2) - log(8)) / 16
@@ -64,14 +65,8 @@ end
         return p_1 + 0.5z_1 + 0.25d
     end
 
-    p0 = copy(active.values)
-    grad = zeros(length(p0))
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(diagnostic),
-        Enzyme.Active,
-        Enzyme.Duplicated(p0, grad),
-    )
+    p0 = active.values
+    grad = reverse_gradient(diagnostic, p0)
 
     @test length(grad) == length(active)
     @test all(isfinite, grad)
@@ -90,13 +85,7 @@ end
     diagnostic(p) = Agate.Runtime.parameterized(bgc, p; active_parameters=active)(
         Val(:P_1_nitrogen), args...
     )
-    gradient = zeros(length(active.values))
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(diagnostic),
-        Enzyme.Active,
-        Enzyme.Duplicated(copy(active.values), gradient),
-    )
+    gradient = reverse_gradient(diagnostic, active.values)
     @test length(gradient) == 1 && isfinite(only(gradient)) && !iszero(only(gradient))
 end
 

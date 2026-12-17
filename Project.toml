@@ -25,7 +25,7 @@ julia = "1.11"
 Enzyme = "0.13.223"
 OceanBioME = "0.21, 0.22"
 Oceananigans = "0.118"
-ParallelTestRunner = "2"
+ParallelTestRunner = "2.9"
 
 
 [extras]

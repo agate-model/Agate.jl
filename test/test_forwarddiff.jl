@@ -11,15 +11,7 @@ using Oceananigans.Units: day
             scalar_type=T, parameters=(; maximum_growth_rate=[mu, T(0.7 / day)])
         )
 
-        N = T(7.0)
-        D = T(1.0)
-        Z_1 = T(0.05)
-        Z_2 = T(0.05)
-        P_1 = T(0.01)
-        P_2 = T(0.01)
-        PAR = T(100.0)
-
-        return bgc(Val(:P_1), 0, 0, 0, 0, N, D, P_1, P_2, Z_1, Z_2, PAR)
+        return bgc(Val(:P_1), npzd_args(T)...)
     end
 
     mu0 = 0.7 / day
