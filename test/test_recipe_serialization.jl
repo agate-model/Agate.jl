@@ -7,7 +7,7 @@ using Agate.Construction:
     decode_recipe,
     export_recipe,
     import_recipe
-using Agate.Library.Allometry: AllometricParam, SplitPowerLaw
+using Agate.Library.Allometry: Allometry, AllometricParam, SplitPowerLaw
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
@@ -43,35 +43,36 @@ function rehashed(f::Function, x)
     end
 end
 
-function Agate.Library.Allometry.allometric_relationship_identifier(
-    ::typeof(mortality_share)
-)
-    return :mortality_share
-end
-function Agate.Library.Allometry.allometric_relationship_from_identifier(
-    ::Val{:mortality_share}
-)
-    return mortality_share
+Allometry.allometric_relationship_identifier(::typeof(mortality_share)) = :mortality_share
+Allometry.allometric_relationship_from_identifier(::Val{:mortality_share}) = mortality_share
+
+function test_recipe_replay(family, model, recipe, document=encode_recipe(recipe))
+    decoded = decode_recipe(document)
+    @test decoded == recipe
+    @test encode_recipe(decoded) == document
+    replayed = construct(family, decoded)
+    @test replayed.parameters == model.parameters
+    return replayed
 end
 
 @testset "Indexed mortality fractions survive recipe replay" begin
     family = TestMortalityFamily()
-    state = (PON=0.0, DON=0.0, P_1=2.0, P_2=3.0)
-    law = AllometricParam(mortality_share; half_saturation=3.0)
-    for share in ((P_2=0.75, P_1=0.25), law)
+    function replay(share)
         model, recipe = construct_plus_recipe(family; parameter_overrides=(; share))
-        document = encode_recipe(recipe)
-        decoded = decode_recipe(document)
-        @test encode_recipe(decoded) == document
-        replayed = construct(family, decoded)
-        @test replayed.parameters == model.parameters
-        @test replayed.parameters.share == [0.25, 0.75]
-        for bgc in (model, replayed)
-            test_tendencies(bgc, state, (PON=2.5, DON=1.5, P_1=-1.0, P_2=-3.0))
-            @test diagnostic_at(bgc, state, Agate.Diagnostics.MortalityLoss) ==
-                (MortalityLoss_P_1=1.0, MortalityLoss_P_2=3.0)
-        end
+        bgc = test_recipe_replay(family, model, recipe)
+        test_tendencies(bgc, mortality_state(), (PON=2.5, DON=1.5, P_1=-1.0, P_2=-3.0))
+        return bgc
     end
+    replay((P_2=0.75, P_1=0.25))
+    bgc = replay(mortality_law())
+
+    # Changing the coefficient after replay must still change both fractions.
+    active = Agate.Runtime.active_parameters(bgc; share=(; half_saturation=true))
+    p = Agate.Runtime.realize_parameters(active, [1.0])
+    updated = Agate.Runtime.parameterized(bgc, p; active_parameters=active)
+    test_tendencies(updated, mortality_state(), (PON=3.2, DON=0.8))
+    @test diagnostic_at(updated, mortality_state(), Agate.Diagnostics.MortalityLoss) ==
+        (MortalityLoss_P_1=1.0, MortalityLoss_P_2=3.0)
 end
 
 @testset "Generic model-family recipe serialization and replay" begin
@@ -184,10 +185,7 @@ end
         @test isempty(document["realization"]["plankton_pfts"]["Z"])
         @test length(document["realization"]["plankton_pfts"]["P"]) ==
             length(empty_recipe.plankton_pfts.P)
-        decoded = decode_recipe(document)
-        @test decoded == empty_recipe
-        @test encode_recipe(decoded) == document
-        @test construct(family, decoded).parameters == model.parameters
+        test_recipe_replay(family, model, empty_recipe, document)
     end
 
     # Canonical order and content fingerprint describe configuration, not runtime precision.

@@ -1,23 +1,14 @@
 using Enzyme
 using Agate.Library.Allometry: SplitPowerLaw
 using Agate.Runtime: realize_parameters
+using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
 include("../gradient_helpers.jl")
 
-function mortality_tendencies(model)
-    args = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 3.0)
-    return map(tracer -> model(Val(tracer), args...), (:PON, :DON, :P_1, :P_2))
-end
-
-function active_mortality!(inputs, model, parameter_map)
-    copyto!(model.parameters.p, parameter_map(inputs))
-    return mortality_tendencies(model)
-end
-
-function forward_mortality!(inputs, direction, model, parameter_map)
+function forward_derivative!(objective!, inputs, direction, model, parameter_map)
     return Enzyme.autodiff(
         Enzyme.set_runtime_activity(Enzyme.ForwardWithPrimal),
-        active_mortality!,
+        objective!,
         Enzyme.Duplicated,
         Enzyme.Duplicated(inputs, direction),
         Enzyme.Duplicated(model, Enzyme.make_zero(model)),
@@ -25,13 +16,22 @@ function forward_mortality!(inputs, direction, model, parameter_map)
     )
 end
 
+function mortality_tendencies(model)
+    state = mortality_state()
+    u = map(t -> state[t], required_biogeochemical_tracers(model))
+    args = (0.0, 0.0, 0.0, 0.0, u...)
+    return map(t -> model(Val(t), args...), keys(state))
+end
+
+function active_mortality!(inputs, (model, p), parameter_map)
+    copyto!(p, parameter_map(inputs))
+    return mortality_tendencies(model)
+end
+
 @testset "Mortality routing across size classes" begin
-    function build(k)
-        share = AllometricParam(mortality_share; half_saturation=k)
-        return Agate.Construction.construct(
-            TestMortalityFamily(); parameter_overrides=(; share)
-        )
-    end
+    build(k) = Agate.Construction.construct(
+        TestMortalityFamily(); parameter_overrides=(share=mortality_law(k),)
+    )
     model = build(3.0)
     pon(x) = first(mortality_tendencies(build(only(x))))
     fd = central_difference(pon, [3.0], 1, 1e-5)
@@ -39,17 +39,16 @@ end
 
     for (selection, derivative) in (((:P_2,), 3.0), ((; half_saturation=true), fd))
         active = active_parameters(model; share=selection)
-        inputs = active.values
-        rates = realize_parameters(active, inputs)
-        bgc = parameterized(model, copy(rates); active_parameters=active)
-        args = (inputs, [1.0], Adapt.adapt(Array, bgc), active.parameter_map)
-        native = forward_mortality!(args...)
+        p = copy(realize_parameters(active, active.values))
+        bgc = parameterized(model, p; active_parameters=active)
+        args = (active.values, [1.0], (Adapt.adapt(Array, bgc), p), active.parameter_map)
+        native = forward_derivative!(active_mortality!, args...)
         traced = Reactant.to_rarray(args)
         # A single point has scalar parameter loads. Allow them only while tracing.
-        forward! = Reactant.@allowscalar Reactant.@compile sync = true forward_mortality!(
-            traced...
+        forward! = Reactant.@allowscalar Reactant.@compile sync = true forward_derivative!(
+            active_mortality!, traced...
         )
-        compiled = forward!(traced...)
+        compiled = forward!(active_mortality!, traced...)
         for (tangent, primal) in (native, compiled)
             @test all(isapprox.(Float64.(primal), (2.5, 1.5, -1.0, -3.0); rtol=2e-6))
             expected = (derivative, -derivative, 0.0, 0.0)
@@ -96,14 +95,7 @@ end
 function forward_biomass!(inputs, direction, model, parameter_map)
     reset!(model)
     start_growth!(model)
-    return Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.ForwardWithPrimal),
-        active_biomass!,
-        Enzyme.Duplicated,
-        Enzyme.Duplicated(inputs, direction),
-        Enzyme.Duplicated(model, Enzyme.make_zero(model)),
-        Enzyme.Const(parameter_map),
-    )
+    return forward_derivative!(active_biomass!, inputs, direction, model, parameter_map)
 end
 
 function reverse_biomass!(inputs, model, parameter_map)
