@@ -1,4 +1,5 @@
-using Agate.Components: Plankton, Pool
+using Agate.Components: Pool
+using Agate.Diagnostics: NPP, GrazingLoss, GrazingGain, biogeochemical_diagnostics
 using Agate.Construction: construct
 using Agate.Parameters: Parameter
 using Agate.Processes:
@@ -18,10 +19,9 @@ using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 include("reference/franks_npz.jl")
 
 function franks_npz_definition(p=FRANKS_NPZ_PARAMETERS)
-    nitrogen_plankton(size) = Plankton(;
-        states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[size]
+    components = (
+        N=Pool(:nitrogen), P=nitrogen_plankton([1.0]), Z=nitrogen_plankton([10.0])
     )
-    components = (N=Pool(:nitrogen), P=nitrogen_plankton(1.0), Z=nitrogen_plankton(10.0))
     processes = (
         growth=Growth(;
             plankton=:P,
@@ -78,6 +78,7 @@ end
 @testset "Franks-style NPZ independent tendencies and diagnostics" begin
     reference = FranksNPZ(FRANKS_NPZ_PARAMETERS)
     model = construct(franks_npz_definition())
+    diagnostics = biogeochemical_diagnostics(model, (NPP, GrazingLoss, GrazingGain))
     @test required_biogeochemical_tracers(model) == (:N, :P_1, :Z_1)
 
     for (N, P, Z, PAR) in (
@@ -89,35 +90,28 @@ end
         (0.0, 0.0, 0.0, 0.0),
     )
         args = (0.0, 0.0, 0.0, 0.0, N, P, Z, PAR)
-        actual = model_tendencies(model, args)
+        state = (N=N, P_1=P, Z_1=Z)
+        auxiliary = (; PAR)
         expected = (
             N=reference(Val(:N), args...),
             P_1=reference(Val(:P), args...),
             Z_1=reference(Val(:Z), args...),
         )
-        @test all(
-            isapprox(
-                getproperty(actual, tracer),
-                getproperty(expected, tracer);
-                rtol=1e-12,
-                atol=1e-14,
-            ) for tracer in keys(expected)
-        )
+        actual = test_tendencies(model, state, expected; auxiliary, rtol=1e-12, atol=1e-14)
         @test isapprox(sum(values(actual)), 0.0; atol=1e-14)
+
+        rates = diagnostics(model, state; auxiliary)
+        grazing = franks_grazing(reference, P, Z)
+        @test rates.NPP_P_1 ≈ franks_growth(reference, N, P, PAR)
+        @test rates.GrazingLoss_P_1 ≈ grazing
+        @test rates.GrazingGain_Z_1 ≈ reference.assimilation * grazing
     end
     state = (N=1.0, P_1=0.0, Z_1=0.6)
     specific = diagnostic_at(
-        model,
-        state,
-        Agate.Diagnostics.GrazingLoss;
-        tracer=:P_1,
-        specific=true,
-        auxiliary=(PAR=100.0,),
+        model, state, GrazingLoss; tracer=:P_1, specific=true, auxiliary=(PAR=100.0,)
     )
-    @test only(values(specific)) ≈
-        FRANKS_NPZ_PARAMETERS.maximum_grazing_rate *
-          0.6 *
-          FRANKS_NPZ_PARAMETERS.ivlev_coefficient
+    @test only(specific) ≈
+        reference.maximum_grazing_rate * 0.6 * reference.ivlev_coefficient
 end
 
 @testset "Ivlev grazing saturation, zero-prey limit, and AD" begin

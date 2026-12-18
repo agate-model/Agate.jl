@@ -132,21 +132,30 @@ end
 @testset "Bundled Onyx scientific rates" begin
     bgc = Onyx.construct()
     tracers = (N=7.0, D=0.2, P_1=0.01, P_2=0.1, Z_1=0.01, Z_2=0.02)
-    state = (0, 0, 0, 0, values(tracers)..., 100.0)
-    tendencies = values(model_tendencies(bgc, state))
-    @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
-
-    net = diagnostic_at(bgc, tracers, Agate.Diagnostics.Mortality; auxiliary=(PAR=100.0,))
-    losses = diagnostic_at(
-        bgc, tracers, Agate.Diagnostics.MortalityLoss; auxiliary=(PAR=100.0,)
+    auxiliary = (PAR=100.0,)
+    # Independent v0.20.0 Onyx rates in mmol N m⁻³ d⁻¹, rounded to 12 decimal places.
+    daily = (
+        N=-0.058361278052,
+        D=-0.015050330628,
+        P_1=0.014654847365,
+        P_2=0.060198893374,
+        Z_1=-0.000500850063,
+        Z_2=-0.000941281997,
     )
-    fraction = bgc.parameters.mortality_export_fraction
+    expected = map(rate -> rate / day, daily)
+    t = test_tendencies(bgc, tracers, expected; auxiliary, atol=1e-12 / day)
+    @test isapprox(sum(values(t)), 0; atol=10 * eps(sum(abs, values(t))))
+
+    net = diagnostic_at(bgc, tracers, Agate.Diagnostics.Mortality; auxiliary)
+    losses = diagnostic_at(bgc, tracers, Agate.Diagnostics.MortalityLoss; auxiliary)
+    fraction = 0.2
     @test net.Mortality_N ≈ fraction * sum(values(losses))
     @test net.Mortality_D ≈ (1 - fraction) * sum(values(losses))
 
     # With plankton absent, detritus remineralization is the only active process.
-    detritus_only = (0, 0, 0, 0, 7.0, 0.2, 0.0, 0.0, 0.0, 0.0, 100.0)
-    expected = bgc.parameters.detritus_remineralization * 0.2
-    @test bgc(Val(:N), detritus_only...) ≈ expected
-    @test bgc(Val(:D), detritus_only...) ≈ -expected
+    detritus_only = (N=7.0, D=0.2, P_1=0.0, P_2=0.0, Z_1=0.0, Z_2=0.0)
+    remineralization = 0.1213 / day * detritus_only.D
+    test_tendencies(
+        bgc, detritus_only, (N=remineralization, D=-remineralization); auxiliary
+    )
 end

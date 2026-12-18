@@ -178,16 +178,31 @@ function quota_runtime_args(;
     )
 end
 
-function test_tendencies(model, state::NamedTuple, expected::NamedTuple)
-    names = Agate.Introspection.tracer_names(model)
-    args = (0.0, 0.0, 0.0, 0.0, Tuple(getproperty(state, name) for name in names)...)
-    for (tracer, tendency) in pairs(expected)
-        @test model(Val(tracer), args...) ≈ tendency
-    end
+# Pack named values in the public calling order, independently of the test fixture.
+function model_inputs(bgc, state::NamedTuple; auxiliary=(;))
+    tracers = Tuple(Agate.Introspection.tracer_names(bgc))
+    drivers = Tuple(Agate.Introspection.auxiliary_field_names(bgc))
+    return (
+        values(NamedTuple{tracers}(state))..., values(NamedTuple{drivers}(auxiliary))...
+    )
 end
 
-function model_tendencies(bgc, args; tracers=Tuple(Agate.Introspection.tracer_names(bgc)))
+function model_tendencies(bgc, args::Tuple)
+    tracers = Tuple(Agate.Introspection.tracer_names(bgc))
     return NamedTuple{tracers}(Tuple(bgc(Val(tracer), args...) for tracer in tracers))
+end
+
+function model_tendencies(bgc, state::NamedTuple; auxiliary=(;))
+    inputs = model_inputs(bgc, state; auxiliary)
+    return model_tendencies(bgc, (0.0, 0.0, 0.0, 0.0, inputs...))
+end
+
+function test_tendencies(bgc, state, expected; auxiliary=(;), tolerances...)
+    actual = model_tendencies(bgc, state; auxiliary)
+    @testset "Tendency of $tracer" for (tracer, value) in pairs(expected)
+        @test isapprox(actual[tracer], value; tolerances...)
+    end
+    return actual
 end
 
 # A model-family fixture defined entirely through Agate's public extension interface.

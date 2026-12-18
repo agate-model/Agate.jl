@@ -304,10 +304,11 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
             ModelDefinition(; components, processes, parameter_definitions)
         )
         state = (P1_1=1.0, P2_1=1.0, Z_1_carbon=1.0, Z_1_nitrogen=0.1, DOC=0.0, DON=0.0)
-        names = Agate.Introspection.tracer_names(model)
-        args = (0, 0, 0, 0, (getproperty(state, name) for name in names)...)
-        t = model_tendencies(model, args)
-        @test t.P1_1 < 0 && t.P2_1 < 0
+        # Both prey lose 1/3 C. Their different N:C ratios give a combined loss of 0.2 N.
+        expected = (
+            P1_1=-1 / 3, P2_1=-1 / 3, Z_1_carbon=1 / 3, Z_1_nitrogen=0.1, DOC=1 / 3, DON=0.1
+        )
+        t = test_tendencies(model, state, expected)
         @test isapprox(t.P1_1 + t.P2_1 + t.Z_1_carbon + t.DOC, 0; atol=1e-12)
         @test isapprox(0.2 * t.P1_1 + 0.4 * t.P2_1 + t.Z_1_nitrogen + t.DON, 0; atol=1e-12)
     end
