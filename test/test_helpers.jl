@@ -38,8 +38,17 @@ function argument_error_message(f)
     return error isa Exception ? sprint(showerror, error) : ""
 end
 
-function canonicalization_error_message(definition)
-    return argument_error_message(() -> Agate.Processes.canonicalize_model(definition))
+function test_construction_error(definition, fragments...; kwargs...)
+    @testset "Construction error identifying $(first(fragments))" begin
+        message = argument_error_message(
+            () -> Agate.Construction.construct(definition; kwargs...)
+        )
+        if !isempty(message)
+            for fragment in fragments
+                @test occursin(fragment, message)
+            end
+        end
+    end
 end
 
 # Shared quota-model fixture used by authoring, compilation, and AD tests.

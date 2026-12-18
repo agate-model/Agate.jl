@@ -1,4 +1,5 @@
 using Agate.Construction:
+    ModelRecipe,
     construct,
     construct_plus_recipe,
     construct_plus_manifest,
@@ -29,18 +30,6 @@ function Agate.Parameters.parameter_definitions(::AlternativeTestNPZFamily)
 end
 function Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:alternative})
     return AlternativeTestNPZFamily()
-end
-
-modified(f::Function, x) = (copy=deepcopy(x); f(copy); copy)
-function rehashed(f::Function, x)
-    return modified(x) do document
-        f(document)
-        return document["content_hash"] = Agate.Construction._recipe_hash(
-            Symbol(document["family"]),
-            document["realization"];
-            variant=Symbol(document["formulation"]),
-        )
-    end
 end
 
 Allometry.allometric_relationship_identifier(::typeof(mortality_share)) = :mortality_share
@@ -152,17 +141,15 @@ end
     @test recipe.sinking_tracers == inputs.sinking_tracers
     @test !recipe.open_bottom
 
-    # Existing v0.3 recipes remain readable as the default variant.
-    previous = deepcopy(encoded)
-    previous["schema"] = "agate.model_recipe.v0.3"
-    delete!(previous, "formulation")
-    previous["content_hash"] = Agate.Construction._recipe_hash(
-        recipe.family, previous["realization"]; schema=previous["schema"]
-    )
-    @test decode_recipe(previous) == recipe
-
     reconstructed, manifest = construct_plus_manifest(family, decoded; grid)
     @test reconstructed.parameters == original.parameters
+    state = (
+        N=7.0f0, D=1.0f0, diat_1=0.02f0, diat_2=0.04f0, microzoo_1=0.03f0, microzoo_2=0.05f0
+    )
+    auxiliary = (PAR=100.0f0,)
+    test_tendencies(
+        reconstructed, state, model_tendencies(original, state; auxiliary); auxiliary
+    )
     @test manifest.parameter_values.maximum_growth_rate ==
         original.parameters.maximum_growth_rate
     @test manifest.tracer_order == required_biogeochemical_tracers(original)
@@ -245,32 +232,26 @@ end
     @test manifest64.scalar_type == Float64
 
     # Decode is independent of any global family registry; the chosen provider checks identity.
-    wrong_family = rehashed(encoded) do document
-        document["family"] = "OtherModel"
-    end
-    @test decode_recipe(wrong_family).family == :OtherModel
-    @test_throws r"Recipe family" construct(family, decode_recipe(wrong_family))
+    other_recipe = ModelRecipe(:OtherModel, recipe.plankton_pfts, (;), (;), nothing, true)
+    wrong_family = decode_recipe(encode_recipe(other_recipe))
+    @test wrong_family.family == :OtherModel
+    @test_throws r"Recipe family" construct(family, wrong_family)
     @test_throws ArgumentError decode_recipe("not a recipe document")
-    @test_throws ArgumentError decode_recipe(
-        modified(encoded) do document
-            document["realization"]["open_bottom"] = true
-        end,
+    tampered = deepcopy(encoded)
+    tampered["realization"]["open_bottom"] = true
+    @test_throws r"content_hash" decode_recipe(tampered)
+    @test_throws r"Unsupported Agate recipe schema" decode_recipe(
+        merge(encoded, Dict("schema" => "agate.model_recipe.v0.2"))
     )
-
-    invalid_schema = modified(encoded) do document
-        document["schema"] = "agate.model_recipe.v0.2"
-    end
-    @test_throws r"Unsupported Agate recipe schema" decode_recipe(invalid_schema)
-    invalid_diameter = rehashed(encoded) do document
-        document["realization"]["plankton_pfts"]["P"]["diat"]["diameters"][1] = 0.0
-    end
-    @test_throws ArgumentError decode_recipe(invalid_diameter)
+    invalid_diameter = deepcopy(recipe)
+    invalid_diameter.plankton_pfts.P.diat.diameters[1] = 0.0
+    @test_throws r"diat.*positive" decode_recipe(encode_recipe(invalid_diameter))
 
     # Invalid content fails atomically, leaving the existing recipe file unchanged.
     mktemp() do path, io
         write(io, "original")
         close(io)
-        invalid = Agate.Construction.ModelRecipe(
+        invalid = ModelRecipe(
             recipe.family,
             recipe.plankton_pfts,
             (unsupported=Dict(:key => 1),),
@@ -281,4 +262,28 @@ end
         @test_throws ArgumentError export_recipe(path, invalid)
         @test read(path, String) == "original"
     end
+end
+
+@testset "Legacy v0.3 recipes default to the original variant" begin
+    # Keep both the document and its digest independent of the current encoder.
+    small = Dict("kind" => "list", "diameters" => [2.0])
+    previous = Dict(
+        "schema" => "agate.model_recipe.v0.3",
+        "family" => "TestNPZ",
+        "realization" => Dict(
+            "plankton_pfts" => Dict("P" => Dict("small" => small), "Z" => Dict()),
+            "parameter_overrides" => Dict("maximum_growth_rate" => 0.5),
+            "setting_overrides" => Dict(),
+            "sinking_tracers" => Dict("D" => 2.0),
+            "open_bottom" => false,
+        ),
+        "content_hash" => "sha256:61933bc8fd6c5bf89d028a8f845ec8d2270618151167041a9b1ecf35141cc150",
+    )
+    @test decode_recipe(previous) == capture_model_recipe(
+        TestNPZFamily();
+        plankton_pfts=(P=(small=[2.0],), Z=0),
+        parameter_overrides=(maximum_growth_rate=0.5,),
+        sinking_tracers=(D=2.0,),
+        open_bottom=false,
+    )
 end

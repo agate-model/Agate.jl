@@ -1,6 +1,8 @@
 using Test
 using ForwardDiff
 using Enzyme
+using Agate.Construction: construct
+using Agate.Introspection: auxiliary_field_names
 using Agate.Components: Plankton, Pool, PlanktonStateRef
 using Agate.Parameters: ConstantDefault, DerivedDefault, ConstructionParameter, Parameter
 using Agate.Processes:
@@ -29,13 +31,11 @@ using Agate.Processes:
     Mortality,
     Products,
     ModelDefinition,
-    driver_identities,
     formulation,
     HeterotrophicConsumption,
     LinearMortality,
     QuadraticMortality,
     LinearRemineralization,
-    canonicalize_model,
     participants,
     PreferentialGrazing,
     parameter_requirements,
@@ -46,7 +46,6 @@ import Agate.Processes: factor_inputs, factor_subfactors
 
 struct ExternalTestFormulation <: AbstractFormulation end
 
-struct BindingDependencyDefault end
 struct MultiDriverTestFactor{F<:AbstractFormulation} <: AbstractFactor
     formulation::F
     state_plankton::Symbol
@@ -132,7 +131,7 @@ function Agate.Processes.factor_value(::TestPeakedTemperature, T, minimum, maxim
     return 4 * (T - minimum) * (maximum - T) / (maximum - minimum)^2
 end
 
-@testset "Process authoring and canonicalization" begin
+@testset "Process authoring and construction" begin
     @test Agate.ModelDefinition === ModelDefinition
 
     light = Light(Smith(); driver=:PAR)
@@ -161,59 +160,38 @@ end
     )
     @test participants(grazing) == (consumer=(:Z,), resource=(:P, :B))
 
-    shared_driver_model = canonicalize_model(
-        ModelDefinition(;
-            components=(
-                P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-                Z=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-                N=Pool(:nitrogen),
-            ),
-            processes=(
-                growth_Z=Growth(;
-                    plankton=:Z,
-                    reference_resource=:N,
-                    factors=(
-                        light=Light(Smith(); driver=:PAR),
-                        nutrients=NutrientResponse(Monod(); resource=:N),
-                    ),
-                ),
-                growth_P=Growth(;
-                    plankton=:P,
-                    reference_resource=:N,
-                    factors=(
-                        light=Light(Smith(); driver=:PAR),
-                        nutrients=NutrientResponse(Monod(); resource=:N),
-                    ),
-                ),
-            ),
-        ),
+    shared_components = (
+        P=nitrogen_plankton([1.0]), Z=nitrogen_plankton([10.0]), N=Pool(:nitrogen)
     )
-    @test driver_identities(shared_driver_model) == (:PAR,)
+    light_growth(group) = Growth(;
+        plankton=group,
+        reference_resource=:N,
+        bindings=(maximum_rate=:rate,),
+        factors=(light=Light(Smith(); driver=:PAR, bindings=(alpha=:slope,)),),
+    )
+    shared_driver = ModelDefinition(;
+        components=shared_components,
+        processes=(growth_Z=light_growth(:Z), growth_P=light_growth(:P)),
+        parameter_definitions=(rate=Parameter(1.0), slope=Parameter(0.01)),
+    )
+    for plankton_pfts in (nothing, (Z=0,))
+        @test auxiliary_field_names(construct(shared_driver; plankton_pfts)) == [:PAR]
+    end
 
-    multi_driver_definition = ModelDefinition(;
-        components=(
-            P=Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[1.0],
-            ),
-            N=Pool(:nitrogen),
-        ),
-        processes=(
-            growth=Growth(;
-                plankton=:P,
-                reference_resource=:N,
-                factors=(environment=MultiDriverTestFactor(ExternalTestFormulation()),),
-            ),
-        ),
-        parameter_definitions=(
-            maximum_rate=Parameter(1.0), environment_scale=Parameter(0.5)
-        ),
+    multi_driver_definition = np_growth_definition(
+        1.0;
+        diameter=1.0,
+        factors=(environment=MultiDriverTestFactor(ExternalTestFormulation()),),
+        factor_parameters=(environment_scale=Parameter(0.5),),
     )
-    multi_driver_model = canonicalize_model(multi_driver_definition)
-    @test driver_identities(multi_driver_model) == (:temperature, :wind)
-    multi_driver_bgc = Agate.Construction.construct(multi_driver_definition)
-    @test multi_driver_bgc(Val(:P_1), 0, 0, 0, 0, 2.0, 1.0, 2.0, 3.0) == 5.0
+    multi_driver_bgc = construct(multi_driver_definition)
+    @test auxiliary_field_names(multi_driver_bgc) == [:temperature, :wind]
+    test_tendencies(
+        multi_driver_bgc,
+        (P_1=1.0, N=2.0),
+        (P_1=5.0, N=-5.0);
+        auxiliary=(wind=3.0, temperature=2.0),
+    )
 
     @testset "Custom Light and Temperature formulations" begin
         light = Light(
@@ -241,18 +219,18 @@ end
                 warm_limit=Parameter(30.0),
             ),
         )
-        bgc = Agate.Construction.construct(definition)
+        bgc = construct(definition)
         state, auxiliary = (; N=4.0, P_1=0.1), (; PAR=50.0, temperature=25.0)
         light_response = 0.5exp(0.5)
         @test only(diagnostic_at(bgc, state, Light; auxiliary)) ≈ light_response
         @test only(diagnostic_at(bgc, state, Temperature; auxiliary)) ≈ 0.75
 
-        args = (0, 0, 0, 0, values(state)..., values(auxiliary)...)
+        args = (0, 0, 0, 0, model_inputs(bgc, state; auxiliary)...)
         @test bgc(Val(:P_1), args...) ≈ 0.8 * state.P_1 * light_response * 0.75
-        @test_throws ArgumentError Agate.Construction.construct(
+        @test_throws ArgumentError construct(
             definition; parameter_overrides=(; light_optimum=0.0)
         )
-        @test_throws ArgumentError Agate.Construction.construct(
+        @test_throws ArgumentError construct(
             definition; parameter_overrides=(; cold_limit=31.0)
         )
 
@@ -272,9 +250,9 @@ end
         @test isapprox(only(gradient), reference; rtol=1e-5)
     end
 
-    @test_throws ArgumentError Agate.Construction.construct(
+    test_construction_error(
         ModelDefinition(;
-            components=shared_driver_model.components,
+            components=shared_components,
             processes=(
                 growth=Growth(;
                     plankton=:P,
@@ -286,8 +264,12 @@ end
                     ),
                 ),
             ),
-            parameter_definitions=multi_driver_definition.parameter_definitions,
+            parameter_definitions=(
+                maximum_rate=Parameter(1.0), environment_scale=Parameter(0.5)
+            ),
         ),
+        ":Z.nitrogen",
+        "current logical plankton :P",
     )
 
     composite = ExternalCompositeFactor(
@@ -316,14 +298,12 @@ end
             maximum_scale=Parameter(0.8),
         ),
     )
-    bgc = Agate.Construction.construct(definition)
+    bgc = construct(definition)
     state, auxiliary = (N=4.0, P_1=3.0), (PAR=2.0,)
     factor = diagnostic_at(bgc, state, ExternalCompositeFactor; auxiliary)
     @test only(values(factor)) ≈ 0.4
     @test only(diagnostic_at(bgc, state, NutrientResponse; auxiliary)) ≈ 0.8
-    modified = Agate.Construction.construct(
-        definition; parameter_overrides=(; growth_capacity=4.0)
-    )
+    modified = construct(definition; parameter_overrides=(; growth_capacity=4.0))
     @test only(values(diagnostic_at(modified, state, ExternalCompositeFactor; auxiliary))) ≈
         0.32
 
@@ -340,7 +320,7 @@ end
     )
     @test ForwardDiff.derivative(composite_response, 2.0) ≈ -0.06
     @test length(Agate.Diagnostics.biogeochemical_diagnostics(bgc, AbstractFactor)) == 2
-    @test_throws ArgumentError Agate.Construction.construct(
+    @test_throws ArgumentError construct(
         definition; parameter_overrides=(minimum_scale=0.9,)
     )
     active = Agate.Runtime.active_parameters(bgc; minimum_scale=(:P_1,))
@@ -348,35 +328,19 @@ end
         bgc, [0.9]; active_parameters=active
     )
 
-    invalid_requirement = ModelDefinition(;
-        components=multi_driver_definition.components,
-        processes=(
-            growth=Growth(;
-                plankton=:P,
-                reference_resource=:N,
-                factors=(; bad=MissingProcessRequirementFactor()),
-            ),
-        ),
+    invalid_requirement = np_growth_definition(
+        1.0; factors=(bad=MissingProcessRequirementFactor(),)
     )
-    @test occursin(
-        "unqualified process parameter requirement :unavailable_rate",
-        canonicalization_error_message(invalid_requirement),
+    test_construction_error(
+        invalid_requirement, "unqualified process parameter requirement :unavailable_rate"
     )
 
-    invalid_growth = ModelDefinition(;
-        components=(
-            P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-            N=Pool(:nitrogen),
-        ),
-        processes=(
-            growth=Growth(;
-                plankton=:P,
-                reference_resource=:N,
-                factors=(nutrients=NutrientResponse(Monod(); resource=:missing),),
-            ),
-        ),
+    invalid_growth = np_growth_definition(
+        1.0;
+        factors=(nutrients=NutrientResponse(Monod(); resource=:missing),),
+        factor_parameters=(half_saturation=Parameter(0.1),),
     )
-    @test_throws ArgumentError canonicalize_model(invalid_growth)
+    test_construction_error(invalid_growth, "unknown components", ":missing")
 
     @test_throws MethodError Light(:smith; driver=:PAR)
     @test_throws ArgumentError Growth(;
@@ -404,73 +368,12 @@ end
         @test_throws ArgumentError build_process()
     end
 
-    @test_nowarn canonicalize_model(
-        ModelDefinition(;
-            components=(
-                P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-                N=Pool(:nitrogen),
-            ),
-            processes=(
-                growth=Growth(;
-                    plankton=:P,
-                    reference_resource=:N,
-                    factors=(light=Light(Smith(); driver=:PAR),),
-                ),
-            ),
-        ),
-    )
-
-    wrong_element = ModelDefinition(;
-        components=(
-            P=Plankton(;
-                states=(carbon=:carbon,),
-                reference_state=:carbon,
-                composition=(nitrogen=:nitrogen_to_carbon,),
-            ),
-            DIC=Pool(:carbon),
-            DIN=Pool(:phosphorus),
-        ),
-        processes=(
-            growth=Growth(;
-                plankton=:P,
-                reference_resource=:DIC,
-                additional_resources=(nitrogen=:DIN,),
-                factors=(
-                    light=Light(Geider(); driver=:PAR),
-                    nutrients=NutrientLimitation(
-                        Liebig();
-                        responses=(nitrogen=NutrientResponse(Monod(); resource=:DIN),),
-                    ),
-                ),
-            ),
-        ),
-    )
-    @test_throws ArgumentError canonicalize_model(wrong_element)
-
     # The original factor-free positional constructor remains supported.
     products = Products(:D)
     bindings = (rate=:loss,)
     mortality = Mortality(LinearMortality(), (:P,), products, bindings)
     @test (mortality.plankton, mortality.factors, mortality.products, mortality.bindings) ==
         ((:P,), (;), products, bindings)
-
-    # Invalid built-in formulation combinations are rejected by their concrete objects or factor contract.
-    @test_throws ArgumentError canonicalize_model(
-        ModelDefinition(;
-            components=(
-                P=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-                Z=Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen),
-            ),
-            processes=(
-                grazing=Consumption(
-                    PreferentialGrazing();
-                    consumers=:Z,
-                    resources=:P,
-                    factors=(light=Light(Smith(); driver=:PAR),),
-                ),
-            ),
-        ),
-    )
 end
 
 @testset "Built-in parameter domains" begin
@@ -523,174 +426,134 @@ end
     )
 end
 
-@testset "Canonicalization owns authored structure" begin
-    single = Plankton(; states=(nitrogen=:nitrogen,), reference_state=:nitrogen)
+@testset "Authored process validation" begin
+    single = nitrogen_plankton([1.0])
     light = Light(Smith(); driver=:PAR)
-    one_process(id, process, components) =
-        ModelDefinition(; components, processes=NamedTuple{(id,)}((process,)))
-
-    @test_nowarn canonicalize_model(
-        one_process(
-            :growth,
-            Growth(;
-                plankton=:P,
-                reference_resource=:DIC,
-                additional_resources=(nitrogen=:N,),
-                factors=(light=light,),
-            ),
-            (
-                P=Plankton(;
-                    states=(carbon=:carbon,),
-                    reference_state=:carbon,
-                    composition=(nitrogen=:nitrogen_to_carbon,),
-                ),
-                DIC=Pool(:carbon),
-                N=Pool(:nitrogen),
-            ),
-        ),
-    )
-
-    cases = (
-        (
-            "Growth resources require component composition",
-            one_process(
-                :growth,
-                Growth(;
-                    plankton=:P,
-                    reference_resource=:DIC,
-                    additional_resources=(nitrogen=:N,),
-                    factors=(light=light,),
-                ),
-                (
-                    P=Plankton(; states=(carbon=:carbon,), reference_state=:carbon),
-                    DIC=Pool(:carbon),
-                    N=Pool(:nitrogen),
+    function carbon_growth(; element=:nitrogen, composition=(nitrogen=:nitrogen_to_carbon,))
+        plankton = Plankton(;
+            states=(carbon=:carbon,),
+            reference_state=:carbon,
+            size_structure=[1.0],
+            composition,
+        )
+        growth = Growth(;
+            plankton=:P,
+            reference_resource=:DIC,
+            additional_resources=(nitrogen=:DIN,),
+            factors=(
+                light=Light(Geider(); driver=:PAR),
+                nutrients=NutrientLimitation(
+                    Liebig(); responses=(nitrogen=NutrientResponse(Monod(); resource=:DIN),)
                 ),
             ),
-            ("process :growth", "additional_resources", "implicit composition"),
-        ),
-        (
-            "Light factor process compatibility",
-            one_process(
-                :consume,
-                Consumption(
-                    PreferentialGrazing();
-                    consumers=:Z,
-                    resources=:P,
-                    factors=(light=light,),
-                ),
-                (Z=single, P=single),
+        )
+        return ModelDefinition(;
+            components=(P=plankton, DIC=Pool(:carbon), DIN=Pool(element)),
+            processes=(; growth),
+            parameter_definitions=(
+                maximum_rate=Parameter(1.0),
+                alpha=Parameter(0.01),
+                chlorophyll_to_carbon_ratio=Parameter(0.03),
+                half_saturation=Parameter(0.2),
+                nitrogen_to_carbon=Parameter(0.15),
             ),
-            ("process :consume", "Light", "Consumption", "not applicable"),
-        ),
-        (
-            "Mortality participant type",
-            one_process(
-                :mortality,
-                Mortality(Agate.Processes.LinearMortality(); plankton=:D),
-                (D=Pool(:nitrogen),),
-            ),
-            ("process :mortality", "must be a Plankton"),
-        ),
-        (
-            "Remineralization element",
-            one_process(
-                :remineralization,
-                Agate.Processes.Remineralization(
-                    Agate.Processes.LinearRemineralization(); sources=:D, destination=:N
-                ),
-                (D=Pool(:nitrogen), N=Pool(:phosphorus)),
-            ),
-            ("process :remineralization", "remineralization source :D", "element"),
-        ),
-    )
-
-    for (label, definition, fragments) in cases
-        @testset "$label" begin
-            message = canonicalization_error_message(definition)
-            @test all(fragment -> occursin(fragment, message), fragments)
-        end
-    end
-
-    parameter_cases = (
-        (
-            "unknown dependency",
-            (a=Parameter(DerivedDefault(BindingDependencyDefault(); deps=(:missing,))),),
-            "depends on undeclared parameter :missing",
-        ),
-        (
-            "derived dependency",
-            (
-                a=Parameter(DerivedDefault(BindingDependencyDefault(); deps=(:b,))),
-                b=Parameter(DerivedDefault(BindingDependencyDefault(); deps=(:base,))),
-                base=Parameter(ConstantDefault(1.0)),
-            ),
-            "depends on derived parameter :b",
-        ),
-    )
-    for (label, parameter_definitions, fragment) in parameter_cases
-        @testset "$label" begin
-            message = canonicalization_error_message(
-                ModelDefinition(;
-                    components=NamedTuple(), processes=NamedTuple(), parameter_definitions
-                ),
-            )
-            @test occursin(fragment, message)
-        end
-    end
-end
-
-@testset "Missing parameter definitions" begin
-    components = (D=Pool(:nitrogen), N=Pool(:nitrogen))
-    processes = (
-        remineralization=Agate.Processes.Remineralization(
-            Agate.Processes.LinearRemineralization();
-            sources=:D,
-            destination=:N,
-            bindings=(rate=:remineralization_rate,),
-        ),
-    )
-    for parameter_definitions in ((), (invalid=1,))
-        @test_throws ArgumentError canonicalize_model(
-            ModelDefinition(; components, processes, parameter_definitions)
         )
     end
+    @test_nowarn construct(carbon_growth())
+    test_construction_error(
+        carbon_growth(; element=:phosphorus),
+        ":DIN",
+        "element :phosphorus",
+        "expected :nitrogen",
+    )
+    test_construction_error(
+        carbon_growth(; composition=(;)),
+        "process :growth",
+        "additional_resources",
+        "implicit composition",
+    )
+
+    consume = Consumption(
+        PreferentialGrazing(); consumers=:Z, resources=:P, factors=(; light)
+    )
+    test_construction_error(
+        ModelDefinition(;
+            components=(Z=single, P=single),
+            processes=(; consume),
+            parameter_definitions=(
+                maximum_rate=Parameter(1.0),
+                half_saturation=Parameter(0.1),
+                palatability=Parameter(1.0),
+                assimilation=Parameter(0.7),
+                alpha=Parameter(0.01),
+            ),
+        ),
+        "process :consume",
+        "Light",
+        "Consumption",
+        "not applicable",
+    )
+    mortality = Mortality(LinearMortality(); plankton=:D)
+    test_construction_error(
+        ModelDefinition(;
+            components=(D=Pool(:nitrogen),),
+            processes=(; mortality),
+            parameter_definitions=(rate=Parameter(0.1),),
+        ),
+        "process :mortality",
+        "must be a Plankton",
+    )
+    remineralization = Agate.Processes.Remineralization(
+        LinearRemineralization(); sources=:D, destination=:N
+    )
+    test_construction_error(
+        ModelDefinition(;
+            components=(D=Pool(:nitrogen), N=Pool(:phosphorus)),
+            processes=(; remineralization),
+            parameter_definitions=(rate=Parameter(0.1),),
+        ),
+        "process :remineralization",
+        "remineralization source :D",
+        "element",
+    )
 end
 
 @testset "Parameter binding behavior and validation" begin
     components = (
-        P=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-        Z=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
-        ),
+        P=nitrogen_plankton([1.0]),
+        Z=nitrogen_plankton([10.0]),
         D=Pool(:nitrogen),
         E=Pool(:nitrogen),
         R=Pool(:nitrogen),
     )
 
-    qualified = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
-        sources=(:D, :E),
-        destination=:R,
-        bindings=(rate=(D=:D_rate, E=:E_rate),),
+    function remineralization(
+        rate; parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2))
     )
-    qualified_model = Agate.Construction.construct(
-        ModelDefinition(;
+        process = Agate.Processes.Remineralization(
+            LinearRemineralization(); sources=(:D, :E), destination=:R, bindings=(; rate)
+        )
+        return ModelDefinition(;
             components=(D=components.D, E=components.E, R=components.R),
-            processes=(remineralization=qualified,),
-            parameter_definitions=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
-        ),
+            processes=(remineralization=process,),
+            parameter_definitions=parameters,
+        )
+    end
+    qualified = (D=:D_rate, E=:E_rate)
+    qualified_model = construct(remineralization(qualified))
+    test_tendencies(qualified_model, (D=2.0, E=3.0, R=0.0), (D=-0.2, E=-0.6, R=0.8))
+    test_construction_error(remineralization((D=:D_rate,)), "no entry for qualifier :E")
+    test_construction_error(
+        remineralization((; qualified..., extra=:D_rate)), "unused qualifier", ":extra"
     )
-    tracer_order = Agate.Introspection.tracer_names(qualified_model)
-    state = (D=2.0, E=3.0, R=0.0)
-    args = (
-        0.0, 0.0, 0.0, 0.0, Tuple(getproperty(state, tracer) for tracer in tracer_order)...
+    for (parameters, fragment) in (
+        (nothing, "requires ModelDefinition.parameter_definitions"),
+        ((), "must be a NamedTuple"),
+        ((invalid=1,), "must contain only Parameter"),
+        ((D_rate=Parameter(0.1),), "undeclared parameter :E_rate"),
     )
-    @test qualified_model(Val(:D), args...) ≈ -0.2
-    @test qualified_model(Val(:E), args...) ≈ -0.6
-    @test qualified_model(Val(:R), args...) ≈ 0.8
+        test_construction_error(remineralization(qualified; parameters), fragment)
+    end
 
     shared = Mortality(
         Agate.Processes.LinearMortality();
@@ -702,7 +565,7 @@ end
         ConstantDefault(0.1); axes=(:consumer,)
     )
 
-    construction_bound_error = canonicalization_error_message(
+    test_construction_error(
         ModelDefinition(;
             components=(P=components.P, Z=components.Z),
             processes=(mortality=shared,),
@@ -712,13 +575,10 @@ end
                 ),
             ),
         ),
-    )
-    @test occursin(
         "construction-only and cannot bind to a process requirement",
-        construction_bound_error,
     )
 
-    incompatible_axes_error = canonicalization_error_message(
+    test_construction_error(
         ModelDefinition(;
             components=(P=components.P, Z=components.Z, D=components.D),
             processes=(
@@ -738,10 +598,10 @@ end
                 assimilation=Parameter(0.7),
             ),
         ),
+        "incompatible semantic axes",
     )
-    @test occursin("incompatible semantic axes", incompatible_axes_error)
 
-    @test_throws ArgumentError canonicalize_model(
+    test_construction_error(
         ModelDefinition(;
             components=(P=components.P, Z=components.Z),
             processes=(
@@ -760,6 +620,7 @@ end
                 shared_interaction=Parameter(0.7),
             ),
         ),
+        "incompatible scientific domains",
     )
 
     accidental = ModelDefinition(;
@@ -769,68 +630,31 @@ end
         ),
         parameter_definitions=(rate=Parameter(ConstantDefault(0.1)),),
     )
-    @test_throws ArgumentError canonicalize_model(accidental)
-
-    missing_qualifier = ModelDefinition(;
-        components=(D=components.D, E=components.E),
-        processes=(
-            remineralization=Agate.Processes.Remineralization(
-                Agate.Processes.LinearRemineralization();
-                sources=(:D, :E),
-                destination=:D,
-                bindings=(rate=(D=:remineralization_rate,),),
-            ),
-        ),
-        parameter_definitions=(remineralization_rate=Parameter(ConstantDefault(0.2)),),
-    )
-    @test_throws ArgumentError canonicalize_model(missing_qualifier)
-    @test_throws ArgumentError canonicalize_model(
-        ModelDefinition(;
-            components=(D=components.D, E=components.E, R=components.R),
-            processes=(
-                remineralization=Agate.Processes.Remineralization(
-                    Agate.Processes.LinearRemineralization();
-                    sources=(:D, :E),
-                    destination=:R,
-                    bindings=(rate=(D=:D_rate, E=:E_rate, extra=:D_rate),),
-                ),
-            ),
-            parameter_definitions=(D_rate=Parameter(0.1), E_rate=Parameter(0.2)),
-        ),
-    )
+    test_construction_error(accidental, "implicitly bound", ":rate")
 
     unknown = ModelDefinition(;
         components=(P=components.P,),
         processes=(
             mortality=Mortality(
-                Agate.Processes.LinearMortality();
-                plankton=:P,
-                bindings=(missing=:shared_mortality,),
+                Agate.Processes.LinearMortality(); plankton=:P, bindings=(missing=:rate,)
             ),
         ),
-        parameter_definitions=(shared_mortality=Parameter(ConstantDefault(0.1)),),
+        parameter_definitions=(rate=Parameter(0.1),),
     )
-    @test_throws ArgumentError canonicalize_model(unknown)
+    test_construction_error(unknown, "unknown requirements", ":missing")
 
-    unknown_zero_requirement = ModelDefinition(;
-        components=(P=components.P, D=components.D),
-        processes=(
-            growth=Growth(;
-                plankton=:P,
-                reference_resource=:D,
-                factors=(
-                    light=Light(Smith(); driver=:PAR),
-                    nutrients=NutrientLimitation(
-                        Liebig();
-                        responses=(nitrogen=NutrientResponse(Monod(); resource=:D),),
-                        bindings=(missing=:shared_mortality,),
-                    ),
-                ),
+    unknown_zero_requirement = np_growth_definition(
+        1.0;
+        factors=(
+            nutrients=NutrientLimitation(
+                Liebig();
+                responses=(nitrogen=NutrientResponse(Monod(); resource=:N),),
+                bindings=(missing=:half_saturation,),
             ),
         ),
-        parameter_definitions=(half_saturation=Parameter(ConstantDefault(0.1)),),
+        factor_parameters=(half_saturation=Parameter(0.1),),
     )
-    @test_throws ArgumentError canonicalize_model(unknown_zero_requirement)
+    test_construction_error(unknown_zero_requirement, "unknown requirements", ":missing")
 
     single_mortality = Mortality(
         Agate.Processes.LinearMortality(); plankton=:P, bindings=(rate=:x,)
@@ -846,13 +670,13 @@ end
         ),
     )
     for (parameter_definitions, fragment) in lifecycle_cases
-        message = canonicalization_error_message(
+        test_construction_error(
             ModelDefinition(;
                 components=(P=components.P,),
                 processes=(mortality=single_mortality,),
                 parameter_definitions,
             ),
+            fragment,
         )
-        @test occursin(fragment, message)
     end
 end

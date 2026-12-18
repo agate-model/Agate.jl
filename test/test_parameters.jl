@@ -90,6 +90,8 @@ end
             (maximum_growth_rate=-1.0,),
             (maximum_growth_rate=true,),
             (maximum_growth_rate=[1.0],),
+            (maximum_growth_rate=[1.0, 2.0, Inf],),
+            (palatability_matrix=[0.1 0.2 0.3; 0.4 0.5 NaN],),
             (assimilation_matrix=1.1,),
             (assimilation_efficiency=fill(0.6, 5),),
             (palatability_matrix=fill(0.4, 3, 2),),
@@ -100,27 +102,34 @@ end
 
     @testset "Derived default dependency resolution" begin
         definition = derived_default_definition()
-        resolved_top(overrides=(;)) =
-            Agate.Construction.construct(definition; parameter_overrides=overrides).parameters.top
-
-        @test resolved_top() == 3.0
-        @test resolved_top((base=4.0,)) == 5.0
-        @test resolved_top((top=99.0,)) == 99.0
-        @test resolved_top((base=4.0, top=99.0)) == 99.0
-        @test_throws ArgumentError resolved_top((top=nothing,))
-        @test !hasproperty(Agate.Construction.construct(definition).parameters, :base)
+        function resolved(overrides=(;))
+            params = construct(definition; parameter_overrides=overrides).parameters
+            @test !hasproperty(params, :base) && !hasproperty(params, :shift)
+            return (top=params.top, other=params.other)
+        end
+        @test resolved() == (top=3.0, other=3.0)
+        @test resolved((base=4.0,)) == (top=5.0, other=5.0)
+        @test resolved((top=99.0,)) == (top=99.0, other=3.0)
+        @test resolved((base=4.0, top=99.0)) == (top=99.0, other=5.0)
+        @test_throws ArgumentError resolved((top=nothing,))
         for deps in ((; base=1), (:base, :base), (1,))
             @test_throws ArgumentError DerivedDefault(AddOneDefault(); deps)
         end
-        invalid = Agate.ModelDefinition(;
+        with_parameters(; changes...) = Agate.ModelDefinition(;
             components=definition.components,
             processes=definition.processes,
-            parameter_definitions=merge(
-                definition.parameter_definitions,
-                (; base=ConstructionParameter(2.0; axes=:consumer)),
-            ),
+            parameter_definitions=merge(definition.parameter_definitions, (; changes...)),
         )
-        @test_throws ArgumentError Agate.Construction.construct(invalid)
+        @test_throws ArgumentError construct(
+            with_parameters(; base=ConstructionParameter(2.0; axes=:consumer))
+        )
+        for (dependency, fragment) in (
+            (:missing, "undeclared parameter :missing"),
+            (:other, "derived parameter :other"),
+        )
+            top = Parameter(DerivedDefault(AddOneDefault(); deps=(dependency,)))
+            test_construction_error(with_parameters(; top), "parameter :top", fragment)
+        end
     end
 end
 

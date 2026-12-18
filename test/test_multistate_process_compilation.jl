@@ -236,10 +236,10 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
                 DON=Pool(:nitrogen),
                 DOC=Pool(:carbon),
             )
-            message = canonicalization_error_message(
-                ModelDefinition(; components, processes=(; growth), parameter_definitions)
+            test_construction_error(
+                ModelDefinition(; components, processes=(; growth), parameter_definitions),
+                "growth products product elements",
             )
-            @test occursin("growth products product elements", message)
         end
 
         components = (
@@ -572,7 +572,7 @@ end
         ),
         parameter_definitions=(p2_n2c=Parameter(0.2), mortality_rate=Parameter(0.1)),
     )
-    @test occursin("product elements", canonicalization_error_message(invalid))
+    test_construction_error(invalid, "product elements")
 end
 
 @testset "Implicit consumers require compatible source composition" begin

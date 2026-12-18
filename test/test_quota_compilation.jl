@@ -185,15 +185,13 @@ end
 end
 
 @testset "Realized quota ordering" begin
-    message = argument_error_message(
-        () -> construct(
-            quota_definition();
-            parameter_overrides=(maximum_nitrogen_quota=[0.04, 0.2],),
-        ),
-    )
-    @test all(
-        occursin(fragment, message) for fragment in
-        ("process :growth", "maximum_nitrogen_quota", "minimum_nitrogen_quota", "0.04")
+    test_construction_error(
+        quota_definition(),
+        "process :growth",
+        "maximum_nitrogen_quota",
+        "minimum_nitrogen_quota",
+        "0.04";
+        parameter_overrides=(maximum_nitrogen_quota=[0.04, 0.2],),
     )
 
     plankton(d) = Agate.Components.Plankton(;
@@ -224,8 +222,20 @@ end
     )
     valid = (minimum_quota=[0.1, 0.3], maximum_P1=[0.2], maximum_P2=[0.4])
     bgc = construct(definition; parameter_overrides=valid)
-    @test_throws ArgumentError construct(
-        definition; parameter_overrides=merge(valid, (maximum_P2=[0.2],))
+    for upper in (0.2, 0.3)
+        test_construction_error(
+            definition,
+            "P2_1",
+            "maximum_P2",
+            "minimum_quota";
+            parameter_overrides=(; valid..., maximum_P2=[upper]),
+        )
+    end
+    # The unselected bound still constrains a single active entry.
+    lower_only = Agate.Runtime.active_parameters(bgc; minimum_quota=(:P2_1,))
+    @test_nowarn Agate.Runtime.parameterized(bgc, [0.35]; active_parameters=lower_only)
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        bgc, [0.4]; active_parameters=lower_only
     )
     active = Agate.Runtime.active_parameters(
         bgc; minimum_quota=(:P2_1,), maximum_P2=(:P2_1,)
