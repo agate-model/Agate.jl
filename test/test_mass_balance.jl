@@ -106,15 +106,7 @@ end
             grid = BoxModelGrid(T)
             bgc = npzd_model(; grid, scalar_type=T)
             box_model = build_box_model(bgc, grid)
-            set!(
-                box_model;
-                N=T(7),
-                P_1=T(0.01),
-                P_2=T(0.01),
-                Z_1=T(0.05),
-                Z_2=T(0.05),
-                D=zero(T),
-            )
+            set!(box_model; npzd_state(T)..., D=zero(T))
 
             T === Float64 && @test_throws ArgumentError box_model_mass_balance(
                 box_model, budgets; dt, nsteps=-1
@@ -162,30 +154,28 @@ end
             @testset "$(nameof(typeof(nutrient_formulation)))" begin
                 grid = BoxModelGrid()
                 bgc_instance = multi_nutrient_test_model(grid; nutrient_formulation)
-                if nutrient_formulation isa FrankTNorm
+                state = (DIC=2.0, DIN=7.0, PO4=3.0, P_1=0.01)
+                n, p = state.DIN / (state.DIN + 0.5), state.PO4 / (state.PO4 + 0.5)
+                limitation = if nutrient_formulation isa FrankTNorm
                     @test bgc_instance.parameters.frank_sharpness == 25
-                    state = (DIC=2.0, DIN=7.0, PO4=3.0, P_1=0.01)
-                    tracers = Tuple(
-                        getproperty(state, name) for
-                        name in Agate.Introspection.tracer_names(bgc_instance)
-                    )
-                    args = (0, 0, 0, 0, tracers..., 100.0)
-                    limitations = (
-                        Agate.Processes.factor_value(Monod(), state.DIN, 0.5),
-                        Agate.Processes.factor_value(Monod(), state.PO4, 0.5),
-                    )
-                    light = Agate.Processes.factor_value(
-                        Geider(), 100.0, 2 / day, 0.1 / day, 0.02
-                    )
-                    nutrients = Agate.Processes.factor_value(FrankTNorm(), limitations, 25)
-                    @test bgc_instance(Val(:P_1), args...) ≈
-                        state.P_1 * (2 / day) * light * nutrients
+                    # Evaluate the defining Frank formula in high precision to avoid cancellation.
+                    q = exp(big(-25))
+                    Float64(log1p((q^n - 1) * (q^p - 1) / (q - 1)) / log(q))
+                else
+                    min(n, p)
                 end
+                light = -expm1(-0.1 * 0.02 * 100 / 2)
+                growth = state.P_1 * (2 / day) * light * limitation
+                n2c, p2c = 16 / 106, 1 / 106
+                test_tendencies(
+                    bgc_instance,
+                    state,
+                    (DIC=-growth, DIN=-n2c * growth, PO4=-p2c * growth, P_1=growth);
+                    auxiliary=(PAR=100.0,),
+                )
                 box_model = build_box_model(bgc_instance, grid)
-                set!(box_model; DIC=2.0, DIN=7.0, PO4=3.0, P_1=0.01)
+                set!(box_model; state...)
 
-                n2c = only(bgc_instance.parameters.nitrogen_to_carbon)
-                p2c = only(bgc_instance.parameters.phosphorus_to_carbon)
                 budgets = (
                     carbon=[:DIC => 1, :P_1 => 1],
                     nitrogen=[:DIN => 1, :P_1 => n2c],

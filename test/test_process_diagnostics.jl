@@ -13,6 +13,8 @@ using DiffEqCallbacks: SavedValues, SavingCallback
 import Oceananigans
 import Enzyme
 
+include("gradient_helpers.jl")
+
 @testset "Process diagnostics" begin
     bgc = npzd_model()
     state = npzd_state()
@@ -36,7 +38,7 @@ import Enzyme
 
     # Raw process diagnostics return signed contributions to each affected tracer.
     tendency = diagnostic_at(bgc, state, Tendency; auxiliary)
-    expected = model_tendencies(bgc, npzd_args())
+    expected = model_tendencies(bgc, state; auxiliary)
     @test keys(tendency) == map(name -> Symbol("Tendency_", name), keys(expected))
     @test all(
         isapprox(tendency[Symbol("Tendency_", name)], value; atol=1e-18, rtol=1e-12) for
@@ -163,7 +165,8 @@ import Enzyme
     @test successful_retcode(sol)
     @test saved.t == sol.t == times
     @test only.(saved.saveval) ≈ [
-        growth_factor(only(problem.p), u[1], forcing.PAR(t)) for (u, t) in zip(sol.u, sol.t)
+        growth_factor(only(problem.p), N, forcing.PAR(t)) for
+        (N, t) in zip(sol[:N, :], sol.t)
     ]
 end
 
@@ -182,15 +185,31 @@ end
         replayed, prepared
     )
     @test_throws "this model construction" prepared(replayed, state; auxiliary)
-    derived = active_parameters(replayed; specificity=(:Z_1,))
-    input_values = derived.values .+ 0.1
-    p = Agate.Runtime.realize_parameters(derived, input_values)
-    updated = Agate.Construction.construct(
-        family; plankton_pfts, parameter_overrides=(specificity=(Z_1=only(input_values),),)
+    # Four inputs map to four matrix entries. Length alone cannot distinguish the two.
+    derived = active_parameters(
+        replayed; specificity=(:Z_2, :Z_1), optimum_predator_prey_ratio=(:Z_1, :Z_2)
+    )
+    inputs = [0.6, 0.4, 8.0, 13.0]
+    p = Agate.Runtime.realize_parameters(derived, inputs)
+    @test length(p) == length(inputs) && p != inputs
+    updated = construct(
+        family;
+        plankton_pfts,
+        parameter_overrides=(
+            specificity=(Z_1=0.4, Z_2=0.6), optimum_predator_prey_ratio=(Z_1=8.0, Z_2=13.0)
+        ),
     )
     current = parameterized(replayed, p; active_parameters=derived)
-    @test diagnostic_at(current, state, GrazingGain; auxiliary).GrazingGain_Z_1 ≈
-        diagnostic_at(updated, state, GrazingGain; auxiliary).GrazingGain_Z_1
+    state = (; state..., P_2=0.03, Z_2=0.02)
+    reference = model_tendencies(updated, state; auxiliary)
+    test_tendencies(current, state, reference; auxiliary)
+    problem = ode_problem(replayed, state, day; p, active_parameters=derived, auxiliary)
+    @test all(isapprox.(initial_rhs(problem), values(reference)))
+    selectors = (GrazingGain, GrazingLoss)
+    expected = diagnostic_at(updated, state, selectors; auxiliary)
+    actual = diagnostic_at(current, state, selectors; auxiliary)
+    @test keys(actual) == keys(expected)
+    @test all(actual[name] ≈ value for (name, value) in pairs(expected))
 end
 
 # A provider defines scientific quantities through the public extension hook.
@@ -280,13 +299,7 @@ end
         only(rates(parameterized(bgc, [x]; active_parameters=active), state; auxiliary))
     @test objective(2e-6) ≈ expected - state.P_1 * 2e-6
     @test ForwardDiff.derivative(objective, 1e-6) ≈ -state.P_1
-    gradient = [0.0]
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(p -> objective(only(p))),
-        Enzyme.Active,
-        Enzyme.Duplicated([1e-6], gradient),
-    )
+    gradient = reverse_gradient(p -> objective(only(p)), [1e-6])
     @test only(gradient) ≈ -state.P_1
 
     for quantity in (Photosynthesis, Respiration)
@@ -314,8 +327,8 @@ end
         reltol=1e-10,
     )
     @test successful_retcode(solution)
-    fixation, respiration, npp = solution.u[end][(length(npzd_u0()) + 1):end]
-    @test npp ≈ fixation - respiration
+    @test solution[:NPP_P_1, end] ≈
+        solution[:Photosynthesis_P_1, end] - solution[:Respiration_P_1, end]
 
     light_attenuation = OceanBioME.PrescribedPhotosyntheticallyActiveRadiation(
         Oceananigans.Fields.ConstantField(auxiliary.PAR)
@@ -359,7 +372,7 @@ end
     )
     state = (P_1=2.0, D=0.0)
     routes = only(Agate.Introspection.realized_rate_records(bgc, Grazing)).routes
-    @test Tuple(route.sign for route in routes if route.target === :P_1) == (-1, 1)
+    @test sort([route.sign for route in routes if route.target === :P_1]) == [-1, 1]
     for (selector, expected) in
         ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Grazing, -0.32), (Tendency, -0.32))
         @test only(diagnostic_at(bgc, state, selector; tracer=:P_1)) ≈ expected
@@ -381,9 +394,7 @@ end
     free = ode_problem(bgc, initial_conditions, day; auxiliary)
     fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,))
 
-    du, du_fixed = similar(free.u0), similar(fixed.u0)
-    free.f(du, free.u0, free.p, 0.0)
-    fixed.f(du_fixed, fixed.u0, fixed.p, 0.0)
+    du, du_fixed = initial_rhs(free), initial_rhs(fixed)
     @test !iszero(du[idx.N])
     @test iszero(du_fixed[idx.N])
     @test du_fixed[idx.P_1] ≈ du[idx.P_1]
@@ -397,8 +408,7 @@ end
     with_diagnostics = ode_problem(
         bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,), diagnostics=rates
     )
-    du_diagnostic = similar(with_diagnostics.u0)
-    with_diagnostics.f(du_diagnostic, with_diagnostics.u0, with_diagnostics.p, 0.0)
+    du_diagnostic = initial_rhs(with_diagnostics)
     @test iszero(du_diagnostic[idx.N])
     @test du_diagnostic[end] ≈ only(rates(bgc, initial_conditions; auxiliary))
     @test_throws ArgumentError ode_problem(

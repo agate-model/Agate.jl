@@ -187,6 +187,12 @@ function quota_runtime_args(;
     )
 end
 
+function initial_rhs(problem, p=problem.p)
+    du = similar(problem.u0)
+    problem.f(du, problem.u0, p, first(problem.tspan))
+    return du
+end
+
 # Pack named values in the public calling order, independently of the test fixture.
 function model_inputs(bgc, state::NamedTuple; auxiliary=(;))
     tracers = Tuple(Agate.Introspection.tracer_names(bgc))

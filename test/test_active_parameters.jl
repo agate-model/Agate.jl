@@ -51,17 +51,36 @@ using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
     adapted_bgc = Adapt.adapt(identity, fast_bgc)
     @test adapted_bgc(Val(:P_1), args...) ≈ fast_tendency
     @test Adapt.adapt(Array, base_bgc)(Val(:P_1), args...) ≈ base_tendency
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
+    # The wrapped runtime should have dropped the construction-only input plan.
+    @test_throws "original constructed model" Agate.Runtime.active_parameters(
         fast_bgc.bgc; optimum_predator_prey_ratio=true
     )
 end
 
 @testset "Runtime parameter names matching wrapper fields" begin
+    pool = Agate.Components.Pool(:nitrogen)
+    transfer = Agate.Processes.Remineralization(
+        Agate.Processes.LinearRemineralization();
+        sources=(:A, :B, :C),
+        destination=:N,
+        bindings=(rate=(A=:base, B=:p, C=:map),),
+    )
     baseline = (base=1.0, p=2.0, map=3.0)
-    parameters = Agate.Runtime.ActiveParameters(baseline, [4.0], (base=Val(1),))
-    for ap in (parameters, Adapt.adapt(identity, parameters))
-        @test propertynames(ap) == keys(baseline)
+    definition = Agate.ModelDefinition(;
+        components=(A=pool, B=pool, C=pool, N=pool),
+        processes=(; transfer),
+        parameter_definitions=map(Agate.Parameters.Parameter, baseline),
+    )
+    bgc = Agate.Construction.construct(definition)
+    active = Agate.Runtime.active_parameters(bgc; base=true)
+    runtime = Agate.Runtime.parameterized(bgc, [4.0]; active_parameters=active)
+    for model in (runtime, Adapt.adapt(identity, runtime))
+        ap = model.parameters
+        @test Set(propertynames(ap)) == Set(keys(baseline))
         @test (ap.base, ap.p, ap.map) == (4.0, 2.0, 3.0)
+        test_tendencies(
+            model, (A=1.0, B=1.0, C=1.0, N=0.0), (A=-4.0, B=-2.0, C=-3.0, N=9.0)
+        )
     end
 end
 
@@ -82,113 +101,66 @@ end
     state, auxiliary = npzd_state(), (PAR=100.0,)
     set!(box_model; state...)
     field = only(biogeochemical_fields(box_model, NPP; tracer=:P_1))
-    rates = biogeochemical_diagnostics(base_bgc, NPP; tracer=:P_1)
     for mu in (mu0, 2mu0)
         p[1] = mu
         compute!(field)
-        @test field[1, 1, 1] ≈ only(rates(bgc_p, state; auxiliary))
+        rebuilt = npzd_model(; parameters=(maximum_growth_rate=[mu, mu0],))
+        expected = only(diagnostic_at(rebuilt, state, NPP; tracer=:P_1, auxiliary))
+        @test field[1, 1, 1] ≈ expected
     end
 end
 
 @testset "ODE problem active parameters" begin
-    mu0 = 0.7 / day
-    base_bgc = npzd_growth_fixture(; mu=mu0)
-
-    u0 = npzd_u0()
-    active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
-    p = [mu0]
-
+    mu = 0.7 / day
+    bgc = npzd_growth_fixture(; mu)
+    state = (; npzd_state()..., P_2=0.03, Z_2=0.02)
+    auxiliary = (PAR=100.0,)
+    indices = Agate.Introspection.tracer_indices(bgc)
+    growth = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
+    p = copy(growth.values)
     problem = Agate.Runtime.ode_problem(
-        base_bgc,
-        u0,
-        (0.0, day);
-        p,
-        active_parameters=active_growth,
-        auxiliary=(; PAR=100.0),
+        bgc, state, (0.0, day); p, active_parameters=growth, auxiliary
     )
-
-    tracer_names = Agate.Introspection.tracer_names(base_bgc)
-    p1_index = findfirst(==(:P_1), tracer_names)
-    n_index = findfirst(==(:N), tracer_names)
-
-    du = similar(u0)
-    problem.f(du, u0, p, 0.0)
-
-    bgc_p = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active_growth)
-    expected = [bgc_p(Val(name), 0, 0, 0, 0.0, u0..., 100.0) for name in tracer_names]
-    @test all(du .≈ expected)
-
-    p_fast = [2mu0]
-    du_fast = similar(u0)
-    problem.f(du_fast, u0, p_fast, 0.0)
-
-    @test du_fast[p1_index] != du[p1_index]
+    du = initial_rhs(problem)
+    @test all(isapprox.(du, values(model_tendencies(bgc, state; auxiliary))))
+    fast = npzd_model(; parameters=(maximum_growth_rate=[2mu, mu],))
+    du_fast = initial_rhs(problem, [2mu])
+    @test all(isapprox.(du_fast, values(model_tendencies(fast, state; auxiliary))))
+    @test du_fast[indices.P_1] != du[indices.P_1]
 
     fixed = Agate.Runtime.ode_problem(
-        base_bgc,
-        u0,
-        day;
-        p,
-        active_parameters=active_growth,
-        auxiliary=(PAR=100.0,),
-        fixed_tracers=(:N,),
+        bgc, state, day; p, active_parameters=growth, auxiliary, fixed_tracers=(:N,)
     )
-    du_fixed = similar(u0)
-    fixed.f(du_fixed, u0, p, 0.0)
-    @test iszero(du_fixed[n_index])
-    @test du_fixed[p1_index] == du[p1_index]
+    du_fixed = initial_rhs(fixed)
+    @test iszero(du_fixed[indices.N])
+    @test du_fixed[indices.P_1] == du[indices.P_1]
 
-    p_scalar = [mu0, 2base_bgc.parameters.detritus_remineralization]
-    active_scalar = Agate.Runtime.active_parameters(
-        base_bgc; maximum_growth_rate=(:P_1,), detritus_remineralization=true
+    # Rebuild from scientific overrides so the two paths cannot share a bad active index.
+    matrix = copy(bgc.parameters.palatability_matrix)
+    matrix[1, 1] *= 3
+    rate = 2bgc.parameters.detritus_remineralization
+    for (selector, value, overrides) in (
+        ((detritus_remineralization=true,), rate, (detritus_remineralization=rate,)),
+        (
+            (palatability_matrix=((:Z_1, :P_1),),),
+            matrix[1, 1],
+            (palatability_matrix=matrix,),
+        ),
     )
-    problem_scalar = Agate.Runtime.ode_problem(
-        base_bgc,
-        u0,
-        (0.0, day);
-        p=p_scalar,
-        active_parameters=active_scalar,
-        auxiliary=(; PAR=100.0),
-    )
-
-    du_scalar = similar(u0)
-    problem_scalar.f(du_scalar, u0, p_scalar, 0.0)
-
-    expected_scalar = Agate.Runtime.parameterized(
-        base_bgc, p_scalar; active_parameters=active_scalar
-    )(
-        Val(:N), 0, 0, 0, 0.0, u0..., 100.0
-    )
-
-    @test du_scalar[n_index] ≈ expected_scalar
-
-    active_matrix = Agate.Runtime.active_parameters(
-        base_bgc; maximum_growth_rate=(:P_1,), palatability_matrix=((:Z_1, :P_1),)
-    )
-    p_matrix = [mu0, 3base_bgc.parameters.palatability_matrix[1, 1]]
-    problem_matrix = Agate.Runtime.ode_problem(
-        base_bgc,
-        u0,
-        (0.0, day);
-        p=p_matrix,
-        active_parameters=active_matrix,
-        auxiliary=(; PAR=100.0),
-    )
-
-    du_matrix = similar(u0)
-    problem_matrix.f(du_matrix, u0, p_matrix, 0.0)
-
-    expected_matrix = Agate.Runtime.parameterized(
-        base_bgc, p_matrix; active_parameters=active_matrix
-    )(
-        Val(:P_1), 0, 0, 0, 0.0, u0..., 100.0
-    )
-
-    @test du_matrix[p1_index] ≈ expected_matrix
-    @test du_matrix[p1_index] != du[p1_index]
-
+        active = Agate.Runtime.active_parameters(
+            bgc; maximum_growth_rate=(:P_1,), selector...
+        )
+        updated = Agate.Runtime.ode_problem(
+            bgc, state, day; p=[mu, value], active_parameters=active, auxiliary
+        )
+        rebuilt = npzd_model(; parameters=(; maximum_growth_rate=mu, overrides...))
+        expected = model_tendencies(rebuilt, state; auxiliary)
+        actual = initial_rhs(updated)
+        @test all(isapprox.(actual, values(expected)))
+        @test !isapprox(actual, du)
+    end
     @test_throws ArgumentError Agate.Runtime.ode_problem(
-        base_bgc, u0[1:(end - 1)], (0.0, day); auxiliary=(; PAR=100.0)
+        bgc, problem.u0[1:(end - 1)], day; auxiliary
     )
 end
 
@@ -211,10 +183,7 @@ end
     @test from_names.u0 == from_vector.u0
     @test Agate.Runtime.ode_problem(bgc, named, day; auxiliary).tspan == tspan
     @test Agate.Runtime.ode_problem(bgc, named, (day, 2day); auxiliary).tspan == (day, 2day)
-    du_named, du_vector = similar(from_names.u0), similar(from_vector.u0)
-    from_names.f(du_named, from_names.u0, from_names.p, 0.0)
-    from_vector.f(du_vector, from_vector.u0, from_vector.p, 0.0)
-    @test du_named ≈ du_vector
+    @test initial_rhs(from_names) ≈ initial_rhs(from_vector)
 
     @test eltype(
         Agate.Runtime.ode_problem(bgc, npzd_state(Float32), tspan; auxiliary).u0
@@ -252,40 +221,27 @@ end
         @test runtime(Val(:P_1), npzd_args()...) ≈ base_bgc(Val(:P_1), npzd_args()...)
     end
 
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; palatability_matrix=false
+    for invalid in (
+        (palatability_matrix=false,),
+        (maximum_growth_rate=((:P_1, :P_2, :extra),),),
+        (detritus_remineralization=false,),
+        (not_a_parameter=true,),
+        (maximum_growth_rate=(:P_1, :P_1),),
+        (palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_1)),),
+        (maximum_growth_rate=(P_1=true,),),
     )
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; maximum_growth_rate=((:P_1, :P_2, :extra),)
-    )
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; detritus_remineralization=false
-    )
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; not_a_parameter=true
-    )
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; maximum_growth_rate=(:P_1, :P_1)
-    )
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; palatability_matrix=((:Z_1, :P_1), (:Z_1, :P_1))
-    )
+        @testset "Invalid selection $invalid" begin
+            @test_throws ArgumentError Agate.Runtime.active_parameters(base_bgc; invalid...)
+        end
+    end
 
-    active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
-    @test_throws ArgumentError Agate.Runtime.parameterized(
-        base_bgc, Base.IdentityUnitRange(0:0); active_parameters=active_growth
-    )
     @test_throws ArgumentError Agate.Runtime.parameterized(base_bgc, [1.0])
-    @test_throws ArgumentError Agate.Runtime.parameterized(
-        base_bgc, [1.0, 2.0]; active_parameters=active_growth
-    )
-    @test_throws ArgumentError Agate.Runtime.parameterized(
-        base_bgc, [-1.0]; active_parameters=active_growth
-    )
-
-    @test_throws ArgumentError Agate.Runtime.active_parameters(
-        base_bgc; maximum_growth_rate=(P_1=true,)
-    )
+    active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
+    for invalid in (Base.IdentityUnitRange(0:0), [1.0, 2.0], [-1.0])
+        @test_throws ArgumentError Agate.Runtime.parameterized(
+            base_bgc, invalid; active_parameters=active_growth
+        )
+    end
 end
 
 @testset "active parameter set" begin
@@ -379,30 +335,21 @@ end
     p[3] *= 0.8
     p[4] *= 0.9
 
-    args = npzd_args()
-    named_parameterized = Agate.Runtime.parameterized(
-        named_bgc, p; active_parameters=named_active
-    )
-    flat_parameterized = Agate.Runtime.parameterized(
-        flat_bgc, p; active_parameters=flat_active
-    )
-    @test named_parameterized(Val(:diat_1), args...) ≈
-        flat_parameterized(Val(:P_1), args...)
-
     named_to_flat = (N=:N, D=:D, diat_1=:P_1, dino_1=:P_2, microzoo_1=:Z_1, mesozoo_1=:Z_2)
-    reference_state = npzd_state()
-    function rhs(bgc, active, state_name=identity)
-        tracers = Tuple(Agate.Introspection.tracer_names(bgc))
-        u0 = [getproperty(reference_state, state_name(tracer)) for tracer in tracers]
+    flat_state = (; npzd_state()..., P_2=0.03, Z_2=0.02)
+    named_state = map(name -> flat_state[name], named_to_flat)
+    function rhs(bgc, active, state)
+        auxiliary = (PAR=100.0,)
         problem = Agate.Runtime.ode_problem(
-            bgc, u0, (0.0, day); p, active_parameters=active, auxiliary=(; PAR=100.0)
+            bgc, state, day; p, active_parameters=active, auxiliary
         )
-        du = similar(u0)
-        problem.f(du, u0, p, 0.0)
-        return Dict(zip(tracers, du))
+        tracers = Tuple(Agate.Introspection.tracer_names(bgc))
+        result = NamedTuple{tracers}(initial_rhs(problem))
+        runtime = Agate.Runtime.parameterized(bgc, p; active_parameters=active)
+        test_tendencies(runtime, state, result; auxiliary)
+        return result
     end
-
-    named_rhs = rhs(named_bgc, named_active, name -> getproperty(named_to_flat, name))
-    flat_rhs = rhs(flat_bgc, flat_active)
+    named_rhs = rhs(named_bgc, named_active, named_state)
+    flat_rhs = rhs(flat_bgc, flat_active, flat_state)
     @test all(named_rhs[named] ≈ flat_rhs[flat] for (named, flat) in pairs(named_to_flat))
 end

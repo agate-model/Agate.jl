@@ -56,58 +56,21 @@ using .DiagnosticMetrics
         grazing_components = merge(
             np.components, (P=nitrogen_plankton([2.0, 4.0]), Z=nitrogen_plankton([20.0]))
         )
-        grazing_processes = merge(
-            np.processes,
-            (
-                mortality=Agate.Processes.Mortality(
-                    Agate.Processes.LinearMortality();
-                    plankton=:P,
-                    bindings=(rate=:mortality_rate,),
-                    products=Agate.Processes.Products(:NO₃),
-                ),
-                grazing=Agate.Processes.Consumption(
-                    Agate.Processes.PreferentialGrazing();
-                    consumers=:Z,
-                    resources=:P,
-                    bindings=(
-                        maximum_rate=:maximum_predation_rate,
-                        half_saturation=:holling_half_saturation,
-                        palatability=:palatability_matrix,
-                        assimilation=:assimilation_matrix,
-                    ),
-                    unassimilated_products=:NO₃,
-                ),
-            ),
-        )
-        CP, D = Agate.Parameters.ConstructionParameter, Agate.Parameters.DerivedDefault
-        grazing_parameters = merge(
-            np.parameter_definitions,
-            (
-                mortality_rate=Agate.Parameters.Parameter(1e-6),
-                maximum_predation_rate=Agate.Parameters.Parameter(5e-5),
-                holling_half_saturation=Agate.Parameters.Parameter(0.1),
-                optimum_predator_prey_ratio=CP(10.0; axes=:consumer),
-                specificity=CP(0.3; axes=:consumer),
-                protection=CP(0.0; axes=:resource),
-                assimilation_efficiency=CP(0.7; axes=:consumer),
-                palatability_matrix=Agate.Parameters.Parameter(
-                    D(
-                        Agate.Parameters.AllometricPalatability();
-                        deps=(:optimum_predator_prey_ratio, :specificity, :protection),
-                    ),
-                ),
-                assimilation_matrix=Agate.Parameters.Parameter(
-                    D(
-                        Agate.Parameters.BroadcastConsumerAcrossResources();
-                        deps=(:assimilation_efficiency,),
-                    ),
-                ),
-            ),
+        grazing, grazing_parameters = npz_grazing(:NO₃)
+        mortality = Agate.Processes.Mortality(
+            Agate.Processes.LinearMortality();
+            plankton=:P,
+            bindings=(rate=:mortality_rate,),
+            products=Agate.Processes.Products(:NO₃),
         )
         definition = Agate.ModelDefinition(;
             components=grazing_components,
-            processes=grazing_processes,
-            parameter_definitions=grazing_parameters,
+            processes=(; np.processes..., mortality, grazing),
+            parameter_definitions=(;
+                np.parameter_definitions...,
+                grazing_parameters...,
+                mortality_rate=Agate.Parameters.Parameter(1e-6),
+            ),
         )
         sinking_rate = 2.5f0 / Float32(day)
         direct = Agate.Construction.construct(
@@ -131,7 +94,7 @@ using .DiagnosticMetrics
         light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(PAR)
         bgc = Biogeochemistry(direct; light_attenuation)
         model = NonhydrostaticModel(grid; clock, biogeochemistry=bgc)
-        state = (NO₃=7.0f0, P_1=0.01f0, P_2=0.01f0, Z_1=0.05f0)
+        state = (NO₃=7.0f0, P_1=0.01f0, P_2=0.03f0, Z_1=0.05f0)
         set!(model; state...)
         reference = Agate.Construction.construct(definition; scalar_type=Float32)
         for (selector, specific) in ((NPP, false), (GrazingLoss, true))
@@ -151,6 +114,32 @@ using .DiagnosticMetrics
         @test all(isfinite, Array(interior(model.tracers.P_1)))
         @test all(isfinite, Array(interior(model.tracers.P_2)))
         @test all(Array(interior(model.tracers.Z_1)) .> 0.05f0)
+
+        # Reuse one device field after changing a single prey preference.
+        active = Agate.Runtime.active_parameters(
+            reference; palatability_matrix=((:Z_1, :P_2),)
+        )
+        p = CuArray(active.values)
+        updated = Agate.Runtime.parameterized(direct, p; active_parameters=active)
+        live = NonhydrostaticModel(
+            grid; clock, biogeochemistry=Biogeochemistry(updated; light_attenuation)
+        )
+        set!(live; state...)
+        loss = only(biogeochemical_fields(live, GrazingLoss; tracer=:P_2))
+        for weight in (only(active.values), 0.25f0)
+            copyto!(p, [weight])
+            compute!(loss)
+            matrix = copy(reference.parameters.palatability_matrix)
+            matrix[1, 2] = weight
+            rebuilt = Agate.Construction.construct(
+                definition;
+                scalar_type=Float32,
+                parameter_overrides=(palatability_matrix=matrix,),
+            )
+            rate = biogeochemical_diagnostics(rebuilt, GrazingLoss; tracer=:P_2)
+            expected = only(rate(rebuilt, state; auxiliary=(PAR=100.0f0,)))
+            @test all(isapprox.(Array(interior(loss)), expected; rtol=1.0f-5))
+        end
 
         # A temperature-dependent variant exercises the composed OceanBioME NPD adapter.
         temperature = Agate.Processes.Temperature(

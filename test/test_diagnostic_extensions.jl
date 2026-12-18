@@ -1,6 +1,5 @@
 using Agate, Test, ForwardDiff
 using Agate.Diagnostics: biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms
-using Agate.Introspection: tracer_names
 using Agate.Runtime: active_parameters, parameterized, ode_problem
 using OceanBioME: BoxModel, BoxModelGrid, Biogeochemistry
 using Oceananigans: set!, compute!
@@ -52,19 +51,18 @@ using .DiagnosticMetrics
         )
     end
 
-    u0 = [state[name] for name in tracer_names(bgc)]
     integrated = biogeochemical_diagnostics(bgc, (Uptake, selectors...))
     solution = solve(
-        ode_problem(bgc, u0, (0.0, 1.0); diagnostics=integrated),
+        ode_problem(bgc, state, (0.0, 1.0); diagnostics=integrated),
         Tsit5();
         abstol=1e-12,
         reltol=1e-10,
     )
     @test successful_retcode(solution)
-    nitrate, ammonium, mean_ratio, integrated_size = solution.u[end][(length(u0) + 1):end]
-    @test nitrate ≈ state.NO3 - solution.u[end][findfirst(==(:NO3), tracer_names(bgc))]
-    @test ammonium ≈ state.NH4 - solution.u[end][findfirst(==(:NH4), tracer_names(bgc))]
+    nitrate, ammonium = solution[:Uptake_nitrate, end], solution[:Uptake_ammonium, end]
+    @test nitrate ≈ state.NO3 - solution[:NO3, end]
+    @test ammonium ≈ state.NH4 - solution[:NH4, end]
     ratio_of_integrals = nitrate / (nitrate + ammonium)
-    @test abs(ratio_of_integrals - mean_ratio) > 1e-5
-    @test integrated_size ≈ expected_size
+    @test abs(ratio_of_integrals - solution[:FRatio_community, end]) > 1e-5
+    @test solution[:MeanSize_community, end] ≈ expected_size
 end
