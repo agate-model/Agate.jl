@@ -225,6 +225,65 @@ end
     @test Agate.Runtime.realize_parameters(fixed, [0.4]) == [0.4]
 end
 
+@testset "Mixed scalar and indexed product fractions" begin
+    base = ModelDefinition(TestMortalityFamily())
+    components = (; Z=nitrogen_plankton([4.0]), base.components..., XON=Pool(:nitrogen))
+    destinations = (solid=:PON, dissolved=:DON, other=:XON)
+    fractions = (other=:fixed, solid=:share)
+    for fraction_axes in ((unknown=:plankton,), (dissolved=:plankton,), (solid=:consumer,))
+        @test_throws ArgumentError Products(destinations; fractions, fraction_axes)
+    end
+    products = Products(destinations; fractions, fraction_axes=(solid=:plankton,))
+    growth = Growth(; plankton=:P, reference_resource=:DON, products)
+    @test_throws r"growth.*fraction" construct(
+        ModelDefinition(; components, processes=(; growth))
+    )
+
+    # Z shares the parameter but only P must leave room for the fixed 0.25.
+    mortality = Mortality(LinearMortality(); plankton=:P, products)
+    z_loss = Mortality(
+        LinearMortality();
+        plankton=:Z,
+        bindings=(rate=:z_rate,),
+        products=base.processes.mortality.products,
+    )
+    definition = ModelDefinition(;
+        components,
+        processes=(; mortality, z_loss),
+        parameter_definitions=(
+            rate=base.parameter_definitions.rate,
+            z_rate=Parameter(1.0),
+            fixed=Parameter(0.25),
+            share=Parameter(0.5),
+        ),
+    )
+    build(x) = construct(definition; parameter_overrides=(share=(P_2=x, Z_1=1.0),))
+    model = build(0.75)
+    state = (; mortality_state()..., XON=0.0, Z_1=0.0)
+    test_tendencies(model, state, (P_1=-1.0, P_2=-3.0, PON=2.75, DON=0.25, XON=1.0))
+    test_tendencies(model, (; state..., P_1=0.0), (PON=2.25, DON=0.0, XON=0.75))
+    test_tendencies(model, (; state..., Z_1=2.0), (PON=4.75, DON=0.25, XON=1.0, Z_1=-2.0))
+
+    active = Agate.Runtime.active_parameters(model; share=(:P_2,))
+    update(x) = Agate.Runtime.parameterized(model, [x]; active_parameters=active)
+    problem(x) =
+        Agate.Runtime.ode_problem(model, state, 1.0; p=[x], active_parameters=active)
+    expected = (P_1=-1.0, P_2=-3.0, PON=1.25, DON=1.75, XON=1.0, Z_1=0.0)
+    test_tendencies(update(0.25), state, expected)
+    prob = problem(0.25)
+    du = similar(prob.u0)
+    prob.f(du, prob.u0, prob.p, 0.0)
+    @test du == [expected[t] for t in required_biogeochemical_tracers(model)]
+
+    for apply in (build, update, problem)
+        message = argument_error_message(() -> apply(0.80))
+        @test all(occursin(part, message) for part in ("mortality", "P_2", "1.05"))
+        for value in (-0.1, 1.1, Inf, NaN)
+            @test_throws ArgumentError apply(value)
+        end
+    end
+end
+
 struct ProductFractionDefault end
 function Agate.Parameters.derive_default(
     ::ProductFractionDefault, ::ModelDefinition, ::Any, params::NamedTuple

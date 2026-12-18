@@ -219,8 +219,7 @@ function _validate_state_elements(components, refs, expected, id, label)
     return nothing
 end
 
-function _resolve_authored_bindings(node)
-    requirements = parameter_requirements(_requirement_source(node))
+function _resolve_authored_bindings(node, requirements)
     bindings = if applicable(authored_parameter_bindings, node)
         authored_parameter_bindings(node)
     else

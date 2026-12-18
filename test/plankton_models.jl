@@ -160,3 +160,32 @@ end
 function npzd_growth_fixture(; mu=0.7 / day, kwargs...)
     return npzd_model(; parameters=(maximum_growth_rate=(P_1=mu, P_2=mu),), kwargs...)
 end
+
+Base.@kwdef struct TestMortalityFamily{L,D} <: Agate.ModelFamilies.AbstractModelFamily
+    law::L = Agate.Processes.LinearMortality()
+    destinations::D = (solid=:PON, dissolved=:DON)
+end
+Agate.Construction.family_id(::TestMortalityFamily) = :TestMortality
+
+function Agate.ModelFamilies.component_definitions(::TestMortalityFamily)
+    pool = Agate.Components.Pool(:nitrogen)
+    return (PON=pool, DON=pool, P=nitrogen_plankton([1.0, 9.0]))
+end
+
+function Agate.ModelFamilies.process_definitions(family::TestMortalityFamily)
+    P = Agate.Processes
+    products = P.Products(
+        family.destinations; fractions=(solid=:share,), fraction_axes=(solid=:plankton,)
+    )
+    return (mortality=P.Mortality(family.law; plankton=:P, products),)
+end
+
+function Agate.Parameters.parameter_definitions(::TestMortalityFamily)
+    Params = Agate.Parameters
+    share = Params.DiameterIndexedVectorDefault(1.0; default=1.0)
+    return (rate=Params.Parameter([0.5, 1.0]), share=Params.Parameter(share))
+end
+
+mortality_state(p1=2.0, p2=3.0) = (PON=0.0, DON=0.0, P_1=p1, P_2=p2)
+mortality_share(coeffs, diameter) = diameter / (diameter + coeffs.half_saturation)
+mortality_law(k=3.0) = AllometricParam(mortality_share; half_saturation=k)

@@ -155,6 +155,34 @@ function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
     return (0.0, 0.0, 0.0, 0.0, tracer_values..., auxiliary_values...)
 end
 
+@testset "Mortality product fractions by plankton class" begin
+    laws = ((LinearMortality(), [0.5, 1.0]), (QuadraticMortality(), [0.25, 1 / 3]))
+    for (law, rate) in laws,
+        destinations in ((solid=:PON, dissolved=:DON), (dissolved=:DON, solid=:PON))
+
+        family = TestMortalityFamily(law, destinations)
+        default = construct(family; parameter_overrides=(; rate))
+        test_tendencies(default, mortality_state(), (PON=4.0, DON=0.0))
+        for (share, pon, don) in (
+            ((P_2=0.75, P_1=0.25), (0.25, 2.25), (0.75, 0.75)),
+            ((P_1=0.0, P_2=1.0), (0.0, 3.0), (1.0, 0.0)),
+            ((P_1=1.0, P_2=0.0), (1.0, 0.0), (0.0, 3.0)),
+        )
+            model = construct(family; parameter_overrides=(; rate, share))
+            # Isolate each class before checking their combined nitrogen budget.
+            for (a, b) in ((1, 0), (0, 1), (1, 1))
+                state = mortality_state(2.0a, 3.0b)
+                t = model_tendencies(model, food_web_args(model, state))
+                @test (t.P_1, t.P_2) == (-a, -3b)
+                @test (t.PON, t.DON) == (a * pon[1] + b * pon[2], a * don[1] + b * don[2])
+                @test iszero(sum(values(t)))
+                @test diagnostic_at(model, state, MortalityLoss) ==
+                    (MortalityLoss_P_1=1.0a, MortalityLoss_P_2=3.0b)
+            end
+        end
+    end
+end
+
 @testset "Temperature-dependent mortality and product routing" begin
     components = (
         P=Plankton(;
