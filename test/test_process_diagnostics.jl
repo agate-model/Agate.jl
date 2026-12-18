@@ -448,8 +448,15 @@ end
     @test Array(selected)[1:length(u0), :] ≈ Array(base)
     @test Array(shorthand) ≈ Array(selected)[1:(end - 1), :]
     expected = 2 .* (1 .- exp.(-0.25 .* selected.t))
-    @test Array(selected)[end - 1, :] ≈ expected
-    @test Array(selected)[end, :] ≈ -expected
+    @test base[:P_1, :] ≈ 2 .- expected
+    @test selected[:MortalityLoss_P_1, :] ≈ expected
+    @test selected[:Mortality_P_1, :] ≈ -expected
+    @test shorthand[:MortalityLoss_P_1, :] ≈ expected
+
+    collision = construct(np_growth_definition(1.0; nutrient_tracer=:Tendency_P_1))
+    @test_throws "must be distinct" ode_problem(
+        collision, [1.0, 1.0], day; diagnostics=Tendency
+    )
 end
 
 module DownstreamDiagnostics

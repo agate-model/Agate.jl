@@ -1,4 +1,5 @@
-using SciMLBase: ODEProblem
+using SciMLBase: ODEFunction, ODEProblem
+using SymbolicIndexingInterface: SymbolCache
 
 """
     ode_problem(bgc, initial_conditions, tspan; p=nothing, active_parameters=nothing,
@@ -25,6 +26,9 @@ This supports differentiable integral objectives. The default `diagnostics=()`
 retains the prognostic-only ODE. Use the underlying Agate runtime for NPD coupling.
 For `remake(prob; u0=...)`, provide the full augmented state; construct a new
 problem to reset the integrals.
+
+Index the solution by tracer name, e.g. `sol[:P_1, :]`, or by diagnostic key,
+e.g. `sol[:NPP_P_1, :]` for cumulative production. These names must be distinct.
 
 See [Onyx in a SciML box model](@ref sciml_box_model_example) for a complete example.
 """
@@ -104,10 +108,14 @@ function ode_problem(
         end
     end
 
+    state_names = [tracer_names..., keys(selected_diagnostics)...]
+    allunique(state_names) ||
+        throw(ArgumentError("Tracer and diagnostic names must be distinct."))
+    f = ODEFunction(rhs!; sys=SymbolCache(state_names))
     return if p === nothing
-        ODEProblem(rhs!, initial_state, tspan)
+        ODEProblem(f, initial_state, tspan)
     else
-        ODEProblem(rhs!, initial_state, tspan, p)
+        ODEProblem(f, initial_state, tspan, p)
     end
 end
 
