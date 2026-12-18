@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Forward-mode AD in a SciML box model · Agate.jl</title><meta name="title" content="Forward-mode AD in a SciML box model · Agate.jl"/><meta property="og:title" content="Forward-mode AD in a SciML box model · Agate.jl"/><meta property="twitter:title" content="Forward-mode AD in a SciML box model · Agate.jl"/><meta name="description" content="Documentation for Agate.jl."/><meta property="og:description" content="Documentation for Agate.jl."/><meta property="twitter:description" content="Documentation for Agate.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="Agate.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Agate.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Using models</span><ul><li><a class="tocitem" href="../../quick_start/">Quick start</a></li><li><input class="collapse-toggle" id="menuitem-2-2" type="checkbox"/><label class="tocitem" for="menuitem-2-2"><span class="docs-label">Available models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../onyx/">Onyx</a></li><li><a class="tocitem" href="../../frankenlobster/">FrankenLOBSTER.jl</a></li></ul></li><li><a class="tocitem" href="../column_helpers/">BATS-like 1D column</a></li><li><input class="collapse-toggle" id="menuitem-2-4" type="checkbox"/><label class="tocitem" for="menuitem-2-4"><span class="docs-label">Running simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../sciml_box_model/">Onyx in a SciML box model</a></li><li><a class="tocitem" href="../npd_plankton/">A seasonal bloom in an OceanBioME box model</a></li><li><a class="tocitem" href="../1D_column/">Onyx in a 1D column</a></li></ul></li><li><a class="tocitem" href="../plotting_helpers/">Plotting example results</a></li><li><input class="collapse-toggle" id="menuitem-2-6" type="checkbox"/><label class="tocitem" for="menuitem-2-6"><span class="docs-label">Configuring existing models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../configuring_models/">Overview</a></li><li><a class="tocitem" href="../size_structure/">Size structure</a></li><li><a class="tocitem" href="../predator_prey_palatability/">Predator-prey palatability</a></li><li><a class="tocitem" href="../named_pfts/">Comparing phytoplankton light strategies</a></li><li><a class="tocitem" href="../allometric_relationships/">Allometric parameters</a></li><li><a class="tocitem" href="../export_model_recipe/">Saving and replaying model configurations</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-7" type="checkbox"/><label class="tocitem" for="menuitem-2-7"><span class="docs-label">Diagnostics</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../biogeochemical_diagnostics/">Biogeochemical diagnostics</a></li><li><a class="tocitem" href="../process_diagnostics/">Recording diagnostics</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-8" type="checkbox" checked/><label class="tocitem" for="menuitem-2-8"><span class="docs-label">Sensitivity and differentiation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../differentiation/">Differentiable modelling</a></li><li class="is-active"><a class="tocitem" href>Forward-mode AD in a SciML box model</a><ul class="internal"><li><a class="tocitem" href="#Part-1-—-Daily-primary-production"><span>Part 1 — Daily primary production</span></a></li><li><a class="tocitem" href="#Part-2-—-Compare-nitrate-and-light-conditions"><span>Part 2 — Compare nitrate and light conditions</span></a></li></ul></li><li><a class="tocitem" href="../forward_mode_ad_column/">Forward-mode AD in a 1D column</a></li><li><a class="tocitem" href="../reverse_mode_ad_column/">Reverse-mode AD in a 1D column</a></li></ul></li></ul></li><li><span class="tocitem">Defining models</span><ul><li><a class="tocitem" href="../../defining_models/">Overview</a></li><li><a class="tocitem" href="../../scientific_model_concepts/">Scientific model concepts</a></li><li><a class="tocitem" href="../derived_interaction_parameters/">Derived interaction parameters</a></li><li><a class="tocitem" href="../custom_photoinhibition/">Implementing a custom light response</a></li><li><a class="tocitem" href="../custom_temperature_response/">Implementing a custom temperature response</a></li><li><a class="tocitem" href="../mixotrophy/">Model with mixotrophy</a></li><li><a class="tocitem" href="../detritus_bacteria/">Model with bacterioplankton</a></li></ul></li><li><a class="tocitem" href="../../library/">Scientific formulation library</a></li><li><a class="tocitem" href="../../api/">API reference</a></li><li><span class="tocitem">Developing Agate</span><ul><li><a class="tocitem" href="../../contributing/">Contributing</a></li><li><a class="tocitem" href="../../architecture_overview/">Architecture and compiler internals</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Using models</a></li><li><a class="is-disabled">Sensitivity and differentiation</a></li><li class="is-active"><a href>Forward-mode AD in a SciML box model</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Forward-mode AD in a SciML box model</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl/blob/main/examples/forward_mode_ad_box_model.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="forward_mode_ad_box_model_example"><a class="docs-heading-anchor" href="#forward_mode_ad_box_model_example">Forward-mode AD in a SciML box model</a><a id="forward_mode_ad_box_model_example-1"></a><a class="docs-heading-anchor-permalink" href="#forward_mode_ad_box_model_example" title="Permalink"></a></h1><p>In this example we will use forward-mode automatic differentiation (AD) to estimate how a 1% increase in maximum phytoplankton growth rates affects net primary production (NPP) in <a href="../../onyx/#Onyx">Onyx</a>.</p><p>We first calculate daily NPP in a <a href="../sciml_box_model/#sciml_box_model_example">SciML box model</a>. We then compare mean production across 16 combinations of nitrate and light.</p><pre><code class="language-julia hljs">using Agate: Onyx
+using Agate.Diagnostics: NPP, biogeochemical_diagnostics
+using Agate.Runtime: active_parameters, ode_problem, realize_parameters
+using ForwardDiff
+using OrdinaryDiffEq: Tsit5, solve
+using Oceananigans.Units: day
+using CairoMakie</code></pre><h2 id="Part-1-—-Daily-primary-production"><a class="docs-heading-anchor" href="#Part-1-—-Daily-primary-production">Part 1 — Daily primary production</a><a id="Part-1-—-Daily-primary-production-1"></a><a class="docs-heading-anchor-permalink" href="#Part-1-—-Daily-primary-production" title="Permalink"></a></h2><p>Onyx calculates maximum growth rates from cell volume <code>V</code> using the <a href="../allometric_relationships/#allometric_relationships_example">power law</a> <code>a V^b</code>. We select the shared prefactor <code>a</code> to vary both rates by the same percentage. We denote its default value by <code>a₀</code>.</p><pre><code class="language-julia hljs">bgc = Onyx.construct()
+active = active_parameters(bgc; maximum_growth_rate=(; prefactor=true,))
+a₀ = only(active.values)</code></pre><h3 id="Calculate-daily-NPP"><a class="docs-heading-anchor" href="#Calculate-daily-NPP">Calculate daily NPP</a><a id="Calculate-daily-NPP-1"></a><a class="docs-heading-anchor-permalink" href="#Calculate-daily-NPP" title="Permalink"></a></h3><p>We select <code>:P</code> to obtain a separate <a href="../../biogeochemical_diagnostics/#biogeochemical_diagnostics_guide">NPP diagnostic</a> for each phytoplankton size class.</p><pre><code class="language-julia hljs">rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P)
+keys(rates)
+(:NPP_P_1, :NPP_P_2)</code></pre><p>We hold light (PAR) constant and allow nitrate to vary. We call <code>realize_parameters</code> inside <code>npp_problem</code> so ForwardDiff can follow the effect of <code>a</code> through both growth rates.</p><p>Passing <code>diagnostics=rates</code> to <code>ode_problem</code> gives us cumulative production for each class.</p><pre><code class="language-julia hljs">function npp_problem(a, duration; N=7.0, PAR=100.0, fixed_tracers=())
+    initial = (; N, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
+    p = realize_parameters(active, [a])
+    return ode_problem(
+        bgc,
+        map(typeof(a), initial),
+        duration;
+        p,
+        active_parameters=active,
+        auxiliary=(; PAR),
+        diagnostics=rates,
+        fixed_tracers,
+    )
+end</code></pre><p>We use <code>diff</code> to subtract consecutive values of cumulative production one day apart. Summing across classes gives daily community NPP in mmol N m⁻³ d⁻¹.</p><pre><code class="language-julia hljs">options = (; abstol=1e-12, reltol=1e-12)
+
+function daily_npp(a)
+    sol = solve(npp_problem(a, 365day), Tsit5(); options..., saveat=day)
+    return stack(name -&gt; diff(sol[name, :]), keys(rates); dims=1)
+end
+
+community(npp) = sum(eachslice(npp; dims=1))
+daily = daily_npp(a₀)</code></pre><h3 id="Estimate-the-change-in-production"><a class="docs-heading-anchor" href="#Estimate-the-change-in-production">Estimate the change in production</a><a id="Estimate-the-change-in-production-1"></a><a class="docs-heading-anchor-permalink" href="#Estimate-the-change-in-production" title="Permalink"></a></h3><p>We use ForwardDiff.jl to calculate the sensitivity of daily NPP to <code>a</code>. Multiplying by 1% of <code>a₀</code> gives the <a href="../../differentiation/#parameter_elasticity">estimated change in NPP</a>.</p><pre><code class="language-julia hljs">Δa = 0.01 * a₀
+sensitivity = ForwardDiff.derivative(daily_npp, a₀)
+response = Δa * community(sensitivity)</code></pre><p>We plot daily NPP for each class, followed by the estimated daily and cumulative changes in community production.</p><pre><code class="language-julia hljs">days = 1:365
+fig = Figure(; size=(960, 780))
+time_axis = (; xticks=[0, 60, 120, 180, 240, 300, 365], limits=(0, 365, nothing, nothing))
+rate_units = &quot;mmol N m⁻³ d⁻¹&quot;
+
+ax = Axis(fig[1, 1]; time_axis..., title=&quot;Daily primary production&quot;, ylabel=rate_units)
+lines!(ax, days, daily[1, :]; color=:teal, label=&quot;P₁&quot;)
+lines!(ax, days, daily[2, :]; color=:darkorange, label=&quot;P₂&quot;)
+axislegend(ax)
+
+ax = Axis(
+    fig[2, 1];
+    time_axis...,
+    title=&quot;Estimated daily NPP change for a 1% increase in the growth prefactor&quot;,
+    ylabel=rate_units,
+)
+lines!(ax, days, response; color=:steelblue)
+
+ax = Axis(
+    fig[3, 1];
+    time_axis...,
+    title=&quot;Estimated change in cumulative community production&quot;,
+    xlabel=&quot;Day&quot;,
+    ylabel=&quot;mmol N m⁻³&quot;,
+)
+lines!(ax, days, cumsum(response); color=:steelblue)
+fig</code></pre><p><img src="../forward_mode_ad_box_model-19.png" alt/></p><h2 id="Part-2-—-Compare-nitrate-and-light-conditions"><a class="docs-heading-anchor" href="#Part-2-—-Compare-nitrate-and-light-conditions">Part 2 — Compare nitrate and light conditions</a><a id="Part-2-—-Compare-nitrate-and-light-conditions-1"></a><a class="docs-heading-anchor-permalink" href="#Part-2-—-Compare-nitrate-and-light-conditions" title="Permalink"></a></h2><p>We now hold nitrate and PAR fixed in each box and vary them between boxes.</p><pre><code class="language-julia hljs">using SciMLBase: EnsembleProblem, EnsembleThreads
+
+N0 = [0.01, 0.1, 0.5, 5.0]
+PAR0 = [10.0, 50.0, 100.0, 200.0]
+conditions = collect(Iterators.product(N0, PAR0))</code></pre><p>We run all 16 boxes as a SciML ensemble. We allow one year for each community to adjust, then divide production during the second year by 365 to obtain mean daily NPP.</p><pre><code class="language-julia hljs">function mean_npp(a)
+    problem(N, PAR) = npp_problem(a, 730day; N, PAR, fixed_tracers=(:N,))
+    ensemble = EnsembleProblem(
+        problem(first(conditions)...);
+        prob_func=(_, ctx) -&gt; problem(conditions[ctx.sim_id]...),
+    )
+    solutions = solve(
+        ensemble,
+        Tsit5(),
+        EnsembleThreads();
+        options...,
+        trajectories=length(conditions),
+        saveat=[365day, 730day],
+        save_start=false,
+    )
+    return stack(reshape(solutions.u, size(conditions))) do sol
+        return [(sol[name, end] - sol[name, 1]) / 365 for name in keys(rates)]
+    end
+end</code></pre><p>Since all boxes share the same prefactor, one call to <code>ForwardDiff.derivative</code> gives the sensitivity of both classes in every box.</p><pre><code class="language-julia hljs">mean_production = community(mean_npp(a₀))
+class_response = Δa * ForwardDiff.derivative(mean_npp, a₀)
+total_response = community(class_response)</code></pre><h3 id="Compare-the-two-size-classes"><a class="docs-heading-anchor" href="#Compare-the-two-size-classes">Compare the two size classes</a><a id="Compare-the-two-size-classes-1"></a><a class="docs-heading-anchor-permalink" href="#Compare-the-two-size-classes" title="Permalink"></a></h3><p>We use the same colour scale for all three responses to show where changes in the two classes reinforce or offset each other.</p><pre><code class="language-julia hljs">fig = Figure(; size=(1040, 740))
+axes_options = (;
+    xlabel=&quot;Fixed nitrate (mmol N m⁻³)&quot;,
+    ylabel=&quot;PAR (W m⁻²)&quot;,
+    xticks=(eachindex(N0), string.(N0)),
+    yticks=(eachindex(PAR0), string.(PAR0)),
+)
+limit = maximum(abs, total_response)
+response_scale = (; colormap=:balance, colorrange=(-limit, limit))
+ax = Axis(fig[1, 1]; axes_options..., title=&quot;Mean daily community NPP&quot;)
+hm = heatmap!(ax, mean_production; colormap=:viridis)
+Colorbar(fig[1, 2], hm; label=rate_units)
+
+for (row, col, title, data) in (
+    (1, 3, &quot;Community response&quot;, total_response),
+    (2, 1, &quot;P₁ response&quot;, class_response[1, :, :]),
+    (2, 3, &quot;P₂ response&quot;, class_response[2, :, :]),
+)
+    axis = Axis(fig[row, col]; axes_options..., title)
+    heatmap!(axis, data; response_scale...)
+end
+Colorbar(fig[1:2, 4]; response_scale..., label=&quot;NPP change per 1% increase ($rate_units)&quot;)
+fig</code></pre><p><img src="../forward_mode_ad_box_model-29.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../../differentiation/">« Differentiable modelling</a><a class="docs-footer-nextpage" href="../forward_mode_ad_column/">Forward-mode AD in a 1D column »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Friday 18 December 2026 12:12">Friday 18 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>

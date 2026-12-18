@@ -1,173 +1,130 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Reverse-mode AD in a 1D column · Agate.jl</title><meta name="title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta property="og:title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta property="twitter:title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta name="description" content="Documentation for Agate.jl."/><meta property="og:description" content="Documentation for Agate.jl."/><meta property="twitter:description" content="Documentation for Agate.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="Agate.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Agate.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Using models</span><ul><li><a class="tocitem" href="../../quick_start/">Quick start</a></li><li><input class="collapse-toggle" id="menuitem-2-2" type="checkbox"/><label class="tocitem" for="menuitem-2-2"><span class="docs-label">Available models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../onyx/">Onyx</a></li><li><a class="tocitem" href="../../frankenlobster/">FrankenLOBSTER.jl</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-3" type="checkbox"/><label class="tocitem" for="menuitem-2-3"><span class="docs-label">Running simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../sciml_box_model/">Onyx in a SciML box model</a></li><li><a class="tocitem" href="../npd_plankton/">A seasonal bloom in an OceanBioME box model</a></li><li><a class="tocitem" href="../1D_column/">1D BATS-like water column</a></li></ul></li><li><a class="tocitem" href="../plotting_helpers/">Plotting example results</a></li><li><input class="collapse-toggle" id="menuitem-2-5" type="checkbox"/><label class="tocitem" for="menuitem-2-5"><span class="docs-label">Configuring existing models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../configuring_models/">Overview</a></li><li><a class="tocitem" href="../size_structure/">Size structure</a></li><li><a class="tocitem" href="../predator_prey_palatability/">Predator-prey palatability</a></li><li><a class="tocitem" href="../named_pfts/">Comparing phytoplankton light strategies</a></li><li><a class="tocitem" href="../allometric_relationships/">Allometric parameters</a></li><li><a class="tocitem" href="../export_model_recipe/">Saving and replaying model configurations</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-6" type="checkbox"/><label class="tocitem" for="menuitem-2-6"><span class="docs-label">Diagnostics</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../biogeochemical_diagnostics/">Biogeochemical diagnostics</a></li><li><a class="tocitem" href="../process_diagnostics/">Recording diagnostics</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-7" type="checkbox" checked/><label class="tocitem" for="menuitem-2-7"><span class="docs-label">Sensitivity and differentiation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../differentiation/">Differentiable modelling</a></li><li><a class="tocitem" href="../forward_mode_ad_onyx_sensitivity/">Forward-mode AD in a SciML box model</a></li><li><a class="tocitem" href="../forward_mode_ad_column/">Forward-mode AD in a 1D column</a></li><li class="is-active"><a class="tocitem" href>Reverse-mode AD in a 1D column</a><ul class="internal"><li><a class="tocitem" href="#Select-the-active-inputs"><span>Select the active inputs</span></a></li><li><a class="tocitem" href="#Configure-the-column"><span>Configure the column</span></a></li><li><a class="tocitem" href="#Simulate-the-reference-ecosystem"><span>Simulate the reference ecosystem</span></a></li><li><a class="tocitem" href="#Differentiate-cumulative-export"><span>Differentiate cumulative export</span></a></li><li><a class="tocitem" href="#Elasticity-of-cumulative-export"><span>Elasticity of cumulative export</span></a></li><li><a class="tocitem" href="#Validate-the-parameter-sensitivities"><span>Validate the parameter sensitivities</span></a></li><li><a class="tocitem" href="#Visualise-the-reference-ecosystem-and-its-sensitivities"><span>Visualise the reference ecosystem and its sensitivities</span></a></li></ul></li></ul></li></ul></li><li><span class="tocitem">Defining models</span><ul><li><a class="tocitem" href="../../defining_models/">Overview</a></li><li><a class="tocitem" href="../../scientific_model_concepts/">Scientific model concepts</a></li><li><a class="tocitem" href="../derived_interaction_parameters/">Derived interaction parameters</a></li><li><a class="tocitem" href="../custom_photoinhibition/">Implementing a custom light response</a></li><li><a class="tocitem" href="../custom_temperature_response/">Implementing a custom temperature response</a></li><li><a class="tocitem" href="../mixotrophy/">Model with mixotrophy</a></li><li><a class="tocitem" href="../detritus_bacteria/">Model with bacterioplankton</a></li></ul></li><li><a class="tocitem" href="../../library/">Scientific formulation library</a></li><li><a class="tocitem" href="../../api/">API reference</a></li><li><span class="tocitem">Developing Agate</span><ul><li><a class="tocitem" href="../../contributing/">Contributing</a></li><li><a class="tocitem" href="../../architecture_overview/">Architecture and compiler internals</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Using models</a></li><li><a class="is-disabled">Sensitivity and differentiation</a></li><li class="is-active"><a href>Reverse-mode AD in a 1D column</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Reverse-mode AD in a 1D column</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl/blob/main/examples/reverse_mode_ad_column.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="reverse_mode_ad_column_example"><a class="docs-heading-anchor" href="#reverse_mode_ad_column_example">Reverse-mode AD in a 1D water column</a><a id="reverse_mode_ad_column_example-1"></a><a class="docs-heading-anchor-permalink" href="#reverse_mode_ad_column_example" title="Permalink"></a></h1><p>Biological parameters influence particulate nitrogen export. We simulate a size-structured Onyx ecosystem in a 200 m Oceananigans column for one year, differentiate cumulative export at 100 m from day 120 to day 365 with respect to model parameters, and visualise the ecosystem and its sensitivities.</p><p>The model has two phytoplankton and two zooplankton size classes, constant surface irradiance and a uniform vertical diffusivity of 10⁻⁴ m² s⁻¹, with hourly time steps.</p><pre><code class="language-julia hljs">using Agate
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Reverse-mode AD in a 1D column · Agate.jl</title><meta name="title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta property="og:title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta property="twitter:title" content="Reverse-mode AD in a 1D column · Agate.jl"/><meta name="description" content="Documentation for Agate.jl."/><meta property="og:description" content="Documentation for Agate.jl."/><meta property="twitter:description" content="Documentation for Agate.jl."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><script src="../../assets/documentercitations/citations-data.js"></script><script src="../../assets/documentercitations/citations-hover.js"></script><script src="../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../"><img src="../../assets/logo.png" alt="Agate.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Agate.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><span class="tocitem">Using models</span><ul><li><a class="tocitem" href="../../quick_start/">Quick start</a></li><li><input class="collapse-toggle" id="menuitem-2-2" type="checkbox"/><label class="tocitem" for="menuitem-2-2"><span class="docs-label">Available models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../onyx/">Onyx</a></li><li><a class="tocitem" href="../../frankenlobster/">FrankenLOBSTER.jl</a></li></ul></li><li><a class="tocitem" href="../column_helpers/">BATS-like 1D column</a></li><li><input class="collapse-toggle" id="menuitem-2-4" type="checkbox"/><label class="tocitem" for="menuitem-2-4"><span class="docs-label">Running simulations</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../sciml_box_model/">Onyx in a SciML box model</a></li><li><a class="tocitem" href="../npd_plankton/">A seasonal bloom in an OceanBioME box model</a></li><li><a class="tocitem" href="../1D_column/">Onyx in a 1D column</a></li></ul></li><li><a class="tocitem" href="../plotting_helpers/">Plotting example results</a></li><li><input class="collapse-toggle" id="menuitem-2-6" type="checkbox"/><label class="tocitem" for="menuitem-2-6"><span class="docs-label">Configuring existing models</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../configuring_models/">Overview</a></li><li><a class="tocitem" href="../size_structure/">Size structure</a></li><li><a class="tocitem" href="../predator_prey_palatability/">Predator-prey palatability</a></li><li><a class="tocitem" href="../named_pfts/">Comparing phytoplankton light strategies</a></li><li><a class="tocitem" href="../allometric_relationships/">Allometric parameters</a></li><li><a class="tocitem" href="../export_model_recipe/">Saving and replaying model configurations</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-7" type="checkbox"/><label class="tocitem" for="menuitem-2-7"><span class="docs-label">Diagnostics</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../biogeochemical_diagnostics/">Biogeochemical diagnostics</a></li><li><a class="tocitem" href="../process_diagnostics/">Recording diagnostics</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-2-8" type="checkbox" checked/><label class="tocitem" for="menuitem-2-8"><span class="docs-label">Sensitivity and differentiation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../differentiation/">Differentiable modelling</a></li><li><a class="tocitem" href="../forward_mode_ad_box_model/">Forward-mode AD in a SciML box model</a></li><li><a class="tocitem" href="../forward_mode_ad_column/">Forward-mode AD in a 1D column</a></li><li class="is-active"><a class="tocitem" href>Reverse-mode AD in a 1D column</a><ul class="internal"><li><a class="tocitem" href="#Calculate-annual-nitrogen-export"><span>Calculate annual nitrogen export</span></a></li><li><a class="tocitem" href="#Calculate-the-sensitivity-of-annual-export"><span>Calculate the sensitivity of annual export</span></a></li><li><a class="tocitem" href="#Set-up-the-simulation"><span>Set up the simulation</span></a></li><li><a class="tocitem" href="#Compare-the-effects-of-a-1%-change"><span>Compare the effects of a 1% change</span></a></li><li><a class="tocitem" href="#Plot-the-results"><span>Plot the results</span></a></li></ul></li></ul></li></ul></li><li><span class="tocitem">Defining models</span><ul><li><a class="tocitem" href="../../defining_models/">Overview</a></li><li><a class="tocitem" href="../../scientific_model_concepts/">Scientific model concepts</a></li><li><a class="tocitem" href="../derived_interaction_parameters/">Derived interaction parameters</a></li><li><a class="tocitem" href="../custom_photoinhibition/">Implementing a custom light response</a></li><li><a class="tocitem" href="../custom_temperature_response/">Implementing a custom temperature response</a></li><li><a class="tocitem" href="../mixotrophy/">Model with mixotrophy</a></li><li><a class="tocitem" href="../detritus_bacteria/">Model with bacterioplankton</a></li></ul></li><li><a class="tocitem" href="../../library/">Scientific formulation library</a></li><li><a class="tocitem" href="../../api/">API reference</a></li><li><span class="tocitem">Developing Agate</span><ul><li><a class="tocitem" href="../../contributing/">Contributing</a></li><li><a class="tocitem" href="../../architecture_overview/">Architecture and compiler internals</a></li></ul></li><li><a class="tocitem" href="../../references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Using models</a></li><li><a class="is-disabled">Sensitivity and differentiation</a></li><li class="is-active"><a href>Reverse-mode AD in a 1D column</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Reverse-mode AD in a 1D column</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/agate-model/Agate.jl/blob/main/examples/reverse_mode_ad_column.jl" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="reverse_mode_ad_column_example"><a class="docs-heading-anchor" href="#reverse_mode_ad_column_example">Reverse-mode AD in a 1D water column</a><a id="reverse_mode_ad_column_example-1"></a><a class="docs-heading-anchor-permalink" href="#reverse_mode_ad_column_example" title="Permalink"></a></h1><p>In this example we will calculate annual particulate nitrogen export at 100 m in the <a href="../column_helpers/#bats_column_setup">BATS-like 1D column</a>. We will use reverse-mode automatic differentiation (AD) to compare how five parameters in <a href="../../onyx/#Onyx">Onyx</a> affect this annual total.</p><pre><code class="language-julia hljs">using Agate
 using Agate: Onyx
-using Agate.Runtime: active_parameters, realize_parameters
-using Agate.Library.Allometry: AllometricParam, PowerLaw
-using Enzyme
-using OceanBioME: Biogeochemistry, PrescribedPhotosyntheticallyActiveRadiation
+using Agate.Runtime: active_parameters, parameterized
 using Oceananigans
-using Oceananigans.Fields: FunctionField
+using Oceananigans.Architectures: ReactantState
+using Oceananigans.Fields: interior
 using Oceananigans.Units: day, hour
-</code></pre><h2 id="Select-the-active-inputs"><a class="docs-heading-anchor" href="#Select-the-active-inputs">Select the active inputs</a><a id="Select-the-active-inputs-1"></a><a class="docs-heading-anchor-permalink" href="#Select-the-active-inputs" title="Permalink"></a></h2><p>Onyx&#39;s default growth, nutrient-affinity and predation rates follow a power law in cell volume, <code>p(V) = a V^b</code>. We differentiate the prefactor <code>a</code> while holding the size-scaling exponent <code>b</code> fixed. Each <code>a</code> scales all the rates generated by its power law, so it is more useful to report one sensitivity for the prefactor than one for every plankton size class.</p><pre><code class="language-julia hljs">grid = RectilinearGrid(; size=(1, 1, 20), extent=(20, 20, 200))
-sinking_speed = 2 / day
-Δt = hour
-nsteps = round(Int, 365day / Δt)
-spinup_steps = round(Int, 120day / Δt)
-export_index = 11 # Cell immediately above 100 m.
-settings = (; Δt, nsteps, spinup_steps, sinking_speed, export_index)</code></pre><p>Select four independent active inputs. The two allometric prefactors each govern both corresponding size-class rates. The predator size preference determines the derived grazing interactions, and remineralisation is a scalar rate.</p><pre><code class="language-julia hljs">bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
-active = active_parameters(
-    bgc;
-    maximum_growth_rate=(; prefactor=true),
-    maximum_predation_rate=(; prefactor=true),
-    detritus_remineralization=true,
-    optimum_predator_prey_ratio=(:Z_1,),
-)
-input_values = copy(active.values)
-runtime_values = realize_parameters(active, input_values)
-(; inputs=active.labels, values=input_values)
-(inputs = (&quot;maximum_growth_rate.prefactor&quot;, &quot;maximum_predation_rate.prefactor&quot;, &quot;detritus_remineralization&quot;, &quot;optimum_predator_prey_ratio.Z_1&quot;), values = [2.3148148148148147e-5, 0.00035694444444444445, 1.4039351851851852e-6, 10.0])</code></pre><h2 id="Configure-the-column"><a class="docs-heading-anchor" href="#Configure-the-column">Configure the column</a><a id="Configure-the-column-1"></a><a class="docs-heading-anchor-permalink" href="#Configure-the-column" title="Permalink"></a></h2><p>Surface irradiance is fixed at 70 W m⁻² and decreases exponentially with depth, with an attenuation coefficient of 0.05 m⁻¹. Vertical diffusion and initial tracer concentrations are uniform in depth.</p><pre><code class="language-julia hljs">@inline column_PAR(x, y, z, t) = 70.0 * exp(0.05z)
-
-function make_column(bgc, grid)
-    clock = Clock(; time=zero(grid))
-    PAR = FunctionField{Center,Center,Center}(column_PAR, grid; clock)
-    biology = Biogeochemistry(
-        bgc; light_attenuation=PrescribedPhotosyntheticallyActiveRadiation(PAR)
+import Adapt, CUDA, Enzyme, Reactant</code></pre><h2 id="Calculate-annual-nitrogen-export"><a class="docs-heading-anchor" href="#Calculate-annual-nitrogen-export">Calculate annual nitrogen export</a><a id="Calculate-annual-nitrogen-export-1"></a><a class="docs-heading-anchor-permalink" href="#Calculate-annual-nitrogen-export" title="Permalink"></a></h2><p>To calculate the downward nitrogen flux at 100 m, we multiply the detritus concentration immediately above this depth by the sinking speed.</p><pre><code class="language-julia hljs">@inline export_flux(model, settings) =
+    settings.sinking_speed *
+    sum(view(interior(model.tracers.D), :, :, settings.export_index))</code></pre><p>We multiply the flux by the length of each time step to obtain the amount exported during that hour.</p><pre><code class="language-julia hljs">function accumulate_export!(simulation, parameters)
+    model = simulation.model
+    (; total, settings) = parameters
+    flux = export_flux(model, settings)
+    total .+= ifelse(model.clock.iteration &gt; 0, settings.Δt * flux, 0.0)
+    return nothing
+end</code></pre><p>We use <code>accumulate_export!</code> to sum the hourly amounts over a year, giving annual export in mmol N m⁻².</p><pre><code class="language-julia hljs">function cumulative_export!(model, settings)
+    total = similar(parent(model.tracers.D), 1)
+    fill!(total, 0.0)
+    set!(model; u=0.0, v=0.0, settings.initial_tracers...)
+    simulation = Simulation(
+        model; Δt=settings.Δt, stop_iteration=settings.nsteps, verbose=false
     )
-    model = HydrostaticFreeSurfaceModel(
-        grid;
-        clock,
-        biogeochemistry=biology,
-        closure=ScalarDiffusivity(; ν=1e-4, κ=1e-4),
-        free_surface=Oceananigans.Models.ExplicitFreeSurface(),
+    add_callback!(
+        simulation, accumulate_export!, IterationInterval(1); parameters=(; total, settings)
     )
-    set!(model; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01)
-    return model
-end</code></pre><p>The downward flux at 100 m uses the sinking detritus concentration in the cell immediately above the interface.</p><pre><code class="language-julia hljs">@inline export_flux(model, settings) =
-    settings.sinking_speed * model.tracers.D[1, 1, settings.export_index]</code></pre><h2 id="Simulate-the-reference-ecosystem"><a class="docs-heading-anchor" href="#Simulate-the-reference-ecosystem">Simulate the reference ecosystem</a><a id="Simulate-the-reference-ecosystem-1"></a><a class="docs-heading-anchor-permalink" href="#Simulate-the-reference-ecosystem" title="Permalink"></a></h2><p>Save phytoplankton profiles and export fluxes at each time step. The first 120 days allow the ecosystem to adjust to its initial conditions. Export is accumulated only after this spin-up period.</p><pre><code class="language-julia hljs">function reference_trajectory(model, settings)
-    (; Δt, nsteps, spinup_steps) = settings
-    days = [step * Δt / day for step in 0:nsteps]
-    P1 = Matrix{Float64}(undef, nsteps + 1, model.grid.Nz)
-    P2 = similar(P1)
-    fluxes = zeros(nsteps + 1)
-    cumulative = zeros(nsteps + 1)
-
-    for i in eachindex(days)
-        for k in 1:model.grid.Nz
-            P1[i, k] = model.tracers.P_1[1, 1, k]
-            P2[i, k] = model.tracers.P_2[1, 1, k]
-        end
-        fluxes[i] = export_flux(model, settings) * day
-        if i &lt;= nsteps
-            time_step!(model, Δt)
-            cumulative[i + 1] = cumulative[i]
-            if i &gt; spinup_steps
-                cumulative[i + 1] += Δt * export_flux(model, settings)
-            end
-        end
-    end
-
-    return (; days, P1, P2, fluxes, cumulative)
-end
-
-reference = reference_trajectory(make_column(bgc, grid), settings)</code></pre><h2 id="Differentiate-cumulative-export"><a class="docs-heading-anchor" href="#Differentiate-cumulative-export">Differentiate cumulative export</a><a id="Differentiate-cumulative-export-1"></a><a class="docs-heading-anchor-permalink" href="#Differentiate-cumulative-export" title="Permalink"></a></h2><p>Differentiating through one annual Oceananigans trajectory gives the gradient with respect to every selected active parameter. The objective accumulates the flux after spin-up, while differentiation includes the preceding time steps so that the state at the start of the analysis period retains its dependence on the biological parameters. The reference run uses the same discrete flux integration.</p><pre><code class="language-julia hljs">function cumulative_export!(model, settings)
-    (; Δt, nsteps, spinup_steps) = settings
-    total = 0.0
-    for step in 1:nsteps
-        time_step!(model, Δt)
-        if step &gt; spinup_steps
-            total += Δt * export_flux(model, settings)
-        end
-    end
-    return total
-end
-
-function active_export!(runtime_values, model, settings)
+    run!(simulation)
+    return sum(total)
+end</code></pre><h2 id="Calculate-the-sensitivity-of-annual-export"><a class="docs-heading-anchor" href="#Calculate-the-sensitivity-of-annual-export">Calculate the sensitivity of annual export</a><a id="Calculate-the-sensitivity-of-annual-export-1"></a><a class="docs-heading-anchor-permalink" href="#Calculate-the-sensitivity-of-annual-export" title="Permalink"></a></h2><p>We use Agate&#39;s <code>parameter_map</code> inside <code>active_export!</code> so that a change in a growth or grazing parameter affects all relevant size classes.</p><pre><code class="language-julia hljs">function active_export!(input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
-    copyto!(runtime.parameters.p, runtime_values)
+    copyto!(runtime.parameters.p, parameter_map(input_values))
     return cumulative_export!(model, settings)
-end
-
-mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
-runtime = Agate.Runtime.parameterized(bgc, copy(runtime_values); active_parameters=active)</code></pre><p>Only the biological inputs are differentiated; the simulation settings are fixed for each gradient evaluation and can be edited between runs.</p><pre><code class="language-julia hljs">result = Enzyme.gradient(
-    mode,
-    active_export!,
-    copy(runtime_values),
-    make_column(runtime, grid),
-    Enzyme.Const(settings),
-)
-parameter_gradient = result.derivs[1]
-@assert all(isfinite, parameter_gradient)
-@assert isfinite(result.val) &amp;&amp; result.val &gt; 0
-@assert isapprox(result.val, last(reference.cumulative); rtol=1e-8)
-(; cumulative_export=result.val)
-(cumulative_export = 287.370927302455,)</code></pre><p>The parameter map takes the active inputs <code>input_values</code> (θ) to the realised <code>runtime_values</code> (p). Applying the chain rule gives the input gradient:</p><p class="math-container">\[\nabla_θ J = \left(\frac{\partial p}{\partial θ}\right)^T \nabla_p J.\]</p><p>Differentiate the weighted sum of realised parameters, holding the column gradient fixed. This computes the vector-Jacobian product without forming the full Jacobian or differentiating another column simulation.</p><pre><code class="language-julia hljs">function weighted_parameters(input_values, parameter_map, weights)
-    return sum(parameter_map(input_values) .* weights)
-end
-
-input_gradient = Enzyme.gradient(
-    mode,
-    weighted_parameters,
-    copy(input_values),
-    Enzyme.Const(active.parameter_map),
-    Enzyme.Const(parameter_gradient),
-).derivs[1]
-@assert all(isfinite, input_gradient)</code></pre><h2 id="Elasticity-of-cumulative-export"><a class="docs-heading-anchor" href="#Elasticity-of-cumulative-export">Elasticity of cumulative export</a><a id="Elasticity-of-cumulative-export-1"></a><a class="docs-heading-anchor-permalink" href="#Elasticity-of-cumulative-export" title="Permalink"></a></h2><p>Elasticity measures the fractional response of an output to a fractional change in a parameter. For cumulative particulate export <code>J</code> and a positive active parameter <code>θ</code>, the local elasticity is</p><p class="math-container">\[E_θ = \frac{θ}{J}\frac{\partial J}{\partial θ}
-    = \frac{\partial \log J}{\partial \log θ}.\]</p><p>For example, <code>E_θ = -2</code> means a 1% increase in <code>θ</code> decreases cumulative export by approximately 2% near the reference simulation. Elasticity analysis is established in ecological demography (<a href="https://doi.org/10.2307/1938700">de Kroon et al., 1986</a>; <a href="https://doi.org/10.1890/0012-9658(2000)081[0607:EAROMA]2.0.CO;2">de Kroon et al., 2000</a>). Normalised local sensitivities are also used for ocean particle export (<a href="https://doi.org/10.1029/2021GB007131">Dinauer et al., 2022</a>).</p><p>The input gradient is already ordered by <code>active.labels</code>. Each elasticity therefore describes the response to an independent active input.</p><pre><code class="language-julia hljs">elasticities = input_values .* input_gradient ./ result.val</code></pre><h2 id="Validate-the-parameter-sensitivities"><a class="docs-heading-anchor" href="#Validate-the-parameter-sensitivities">Validate the parameter sensitivities</a><a id="Validate-the-parameter-sensitivities-1"></a><a class="docs-heading-anchor-permalink" href="#Validate-the-parameter-sensitivities" title="Permalink"></a></h2><p>Compare with central finite differences from ordinary Onyx columns. Each perturbation changes one active input and reconstructs the affected rates and grazing interactions, holding the default growth and predation exponents (-0.15 and -0.16) fixed.</p><pre><code class="language-julia hljs">function export_at_inputs(input_values, grid, settings)
-    growth_prefactor, predation_prefactor, remineralization, ratio = input_values
-    bgc = Onyx.construct(;
-        grid,
-        sinking_tracers=(; D=settings.sinking_speed),
-        parameters=(;
-            maximum_growth_rate=AllometricParam(
-                PowerLaw(); prefactor=growth_prefactor, exponent=-0.15
-            ),
-            maximum_predation_rate=AllometricParam(
-                PowerLaw(); prefactor=predation_prefactor, exponent=-0.16
-            ),
-            detritus_remineralization=remineralization,
-            optimum_predator_prey_ratio=(; Z_1=ratio),
-        ),
+end</code></pre><p>We use Enzyme.jl in reverse mode to calculate how sensitive annual export is to each of the five parameters in a single simulation. Together these sensitivities form the gradient.</p><pre><code class="language-julia hljs">function export_gradient(model, inputs, parameter_map, settings)
+    mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
+    result = Enzyme.gradient(
+        mode,
+        active_export!,
+        inputs,
+        model,
+        Enzyme.Const(parameter_map),
+        Enzyme.Const(settings),
     )
-    return cumulative_export!(make_column(bgc, grid), settings)
-end
+    return result.val, result.derivs[1]
+end</code></pre><h2 id="Set-up-the-simulation"><a class="docs-heading-anchor" href="#Set-up-the-simulation">Set up the simulation</a><a id="Set-up-the-simulation-1"></a><a class="docs-heading-anchor-permalink" href="#Set-up-the-simulation" title="Permalink"></a></h2><p>We use the same seasonal light and mixing as in <a href="../1D_column/#1D_column_example">Onyx in a 1D column</a>.</p><pre><code class="language-julia hljs">    include(pkgdir(Agate, &quot;examples&quot;, &quot;column_helpers.jl&quot;))
+    using .ColumnExample: make_column</code></pre><p>The 200 m column has 20 layers of 10 m each.</p><p>Oceananigans counts from the bottom, so layer 11 lies just above 100 m.</p><pre><code class="language-julia hljs">    grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
+    grid = RectilinearGrid(; grid_options...)
+    sinking_speed = 2 / day
+    initial_tracers = (; N=7.0, P_1=0.01, P_2=0.02, Z_1=0.03, Z_2=0.03, D=0.01) # mmol N m⁻³
+    Δt = hour
+    nsteps = round(Int, 365day / Δt)
+    export_index = 11 # Cell immediately above 100 m.
+    settings = (; Δt, nsteps, initial_tracers, sinking_speed, export_index)</code></pre><h3 id="Select-the-five-parameters"><a class="docs-heading-anchor" href="#Select-the-five-parameters">Select the five parameters</a><a id="Select-the-five-parameters-1"></a><a class="docs-heading-anchor-permalink" href="#Select-the-five-parameters" title="Permalink"></a></h3><p>Maximum phytoplankton growth and zooplankton grazing rates each follow a <a href="../allometric_relationships/#allometric_relationships_example">power law</a> <code>a V^b</code> in cell volume <code>V</code>. For each process we select the prefactor <code>a</code>, which sets the overall rate, and the exponent <code>b</code>, which controls how it varies with size.</p><p>We also select the remineralisation rate to include the effect of nitrogen recycling as detritus sinks.</p><pre><code class="language-julia hljs">    bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
+    active = active_parameters(
+        bgc;
+        maximum_growth_rate=(; prefactor=true, exponent=true),
+        maximum_predation_rate=(; prefactor=true, exponent=true),
+        detritus_remineralization=true,
+    )
+    input_values = active.values
+    (; inputs=active.labels, values=input_values)
+(inputs = (&quot;maximum_growth_rate.prefactor&quot;, &quot;maximum_growth_rate.exponent&quot;, &quot;maximum_predation_rate.prefactor&quot;, &quot;maximum_predation_rate.exponent&quot;, &quot;detritus_remineralization&quot;), values = [2.3148148148148147e-5, -0.15, 0.00035694444444444445, -0.16, 1.4039351851851852e-6])</code></pre><h3 id="Run-the-column"><a class="docs-heading-anchor" href="#Run-the-column">Run the column</a><a id="Run-the-column-1"></a><a class="docs-heading-anchor-permalink" href="#Run-the-column" title="Permalink"></a></h3><p>This CPU example requires the CUDA.jl package. No GPU is needed.</p><pre><code class="language-julia hljs">    Reactant.set_default_backend(&quot;cpu&quot;)
+    reactant_grid = RectilinearGrid(ReactantState(), Float64; grid_options...)
+    runtime = parameterized(
+        bgc, copy(active.runtime_parameters.values); active_parameters=active
+    )
+    model = make_column(Reactant.to_rarray(Adapt.adapt(Array, runtime)), reactant_grid)
+    inputs = Reactant.to_rarray(active.values)
+    parameter_map = Reactant.to_rarray(active.parameter_map)</code></pre><p>We use Reactant.jl to calculate annual export and its sensitivity to each parameter at the default Onyx values.</p><pre><code class="language-julia hljs">    compiled_export = Reactant.@compile raise = true raise_first = true sync = true export_gradient(
+        model, inputs, parameter_map, settings
+    )
+    total, gradient = compiled_export(model, inputs, parameter_map, settings)
+    cumulative_export = Float64(total)
+    input_gradient = Array(gradient)
+    (; cumulative_export)
+(cumulative_export = 687.1696935084263,)</code></pre><h2 id="Compare-the-effects-of-a-1%-change"><a class="docs-heading-anchor" href="#Compare-the-effects-of-a-1%-change">Compare the effects of a 1% change</a><a id="Compare-the-effects-of-a-1%-change-1"></a><a class="docs-heading-anchor-permalink" href="#Compare-the-effects-of-a-1%-change" title="Permalink"></a></h2><p>To compare parameters with different units, we calculate the <a href="../../differentiation/#parameter_elasticity">elasticity of export</a>. This estimates the percentage change in annual export for a 1% increase in each parameter&#39;s magnitude.</p><p>Both exponents are negative. Increasing the magnitude of the growth exponent by 1% changes it from −0.15 to −0.1515.</p><pre><code class="language-julia hljs">    elasticities = input_values .* input_gradient ./ cumulative_export
+    (; inputs=active.labels, elasticities)
+(inputs = (&quot;maximum_growth_rate.prefactor&quot;, &quot;maximum_growth_rate.exponent&quot;, &quot;maximum_predation_rate.prefactor&quot;, &quot;maximum_predation_rate.exponent&quot;, &quot;detritus_remineralization&quot;), elasticities = [0.39538860839132756, -0.389573136014315, -0.718170418064885, 1.1556204584329148, -0.7798573292328927])</code></pre><h2 id="Plot-the-results"><a class="docs-heading-anchor" href="#Plot-the-results">Plot the results</a><a id="Plot-the-results-1"></a><a class="docs-heading-anchor-permalink" href="#Plot-the-results" title="Permalink"></a></h2><pre><code class="language-julia hljs">    using CairoMakie
+    include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
+    using .AgateExamplePlots: plot_tracer_depth_time</code></pre><h3 id="Phytoplankton-biomass"><a class="docs-heading-anchor" href="#Phytoplankton-biomass">Phytoplankton biomass</a><a id="Phytoplankton-biomass-1"></a><a class="docs-heading-anchor-permalink" href="#Phytoplankton-biomass" title="Permalink"></a></h3><p>To compare bloom timing with export, we repeat the simulation with the default parameters and record biomass and sinking flux every hour.</p><pre><code class="language-julia hljs">    function record_reference!(simulation, data)
+        model = simulation.model
+        i = model.clock.iteration + 1
+        data.profiles[i, :, 1] = vec(interior(model.tracers.P_1))
+        data.profiles[i, :, 2] = vec(interior(model.tracers.P_2))
+        data.fluxes[i] = export_flux(model, data.settings) * day
+        return nothing
+    end
 
-@assert isapprox(export_at_inputs(input_values, grid, settings), result.val; rtol=1e-8)
-finite_differences = map(eachindex(input_values)) do i
-    h = 1e-6 * input_values[i]
-    plus, minus = copy(input_values), copy(input_values)
-    plus[i] += h
-    minus[i] -= h
-    derivative =
-        (export_at_inputs(plus, grid, settings) - export_at_inputs(minus, grid, settings)) /
-        (2h)
-    return input_values[i] * derivative / result.val
-end
-@assert all(isapprox.(elasticities, finite_differences; rtol=1e-3, atol=1e-6))
-(; inputs=active.labels, automatic_differentiation=elasticities, finite_differences)
-(inputs = (&quot;maximum_growth_rate.prefactor&quot;, &quot;maximum_predation_rate.prefactor&quot;, &quot;detritus_remineralization&quot;, &quot;optimum_predator_prey_ratio.Z_1&quot;), automatic_differentiation = [0.09827828259815222, -0.8618791295380297, -1.0736439902084773, 0.13632123781552577], finite_differences = [0.09827810567230487, -0.8618791312014237, -1.0736439908166922, 0.1363212391310024])</code></pre><h2 id="Visualise-the-reference-ecosystem-and-its-sensitivities"><a class="docs-heading-anchor" href="#Visualise-the-reference-ecosystem-and-its-sensitivities">Visualise the reference ecosystem and its sensitivities</a><a id="Visualise-the-reference-ecosystem-and-its-sensitivities-1"></a><a class="docs-heading-anchor-permalink" href="#Visualise-the-reference-ecosystem-and-its-sensitivities" title="Permalink"></a></h2><pre><code class="language-julia hljs">using CairoMakie
-include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
-using .AgateExamplePlots: plot_tracer_depth_time</code></pre><h3 id="Phytoplankton-abundance-through-depth-and-time"><a class="docs-heading-anchor" href="#Phytoplankton-abundance-through-depth-and-time">Phytoplankton abundance through depth and time</a><a id="Phytoplankton-abundance-through-depth-and-time-1"></a><a class="docs-heading-anchor-permalink" href="#Phytoplankton-abundance-through-depth-and-time" title="Permalink"></a></h3><p>Plot the full concentration trajectories for both phytoplankton size classes.</p><pre><code class="language-julia hljs">plot_tracer_depth_time(reference.days, grid, (; P_1=reference.P1, P_2=reference.P2))</code></pre><p><img src="../reverse_mode_ad_column-34.png" alt/></p><h3 id="Particulate-export-through-100-m"><a class="docs-heading-anchor" href="#Particulate-export-through-100-m">Particulate export through 100 m</a><a id="Particulate-export-through-100-m-1"></a><a class="docs-heading-anchor-permalink" href="#Particulate-export-through-100-m" title="Permalink"></a></h3><p>The instantaneous downward detritus flux is in mmol N m⁻² day⁻¹. Its time integral is cumulative export, in mmol N m⁻². Both plots show the analysis period, starting at day 120 for the one-year simulation. Cumulative export starts at zero at the beginning of this period.</p><pre><code class="language-julia hljs">analysis = (spinup_steps + 1):length(reference.days)
-fig = Figure(; size=(900, 520))
-ax = Axis(
-    fig[1, 1]; xlabel=&quot;Time (days)&quot;, ylabel=&quot;mmol N m⁻² day⁻¹&quot;, title=&quot;Export flux at 100 m&quot;
-)
-lines!(ax, reference.days[analysis], reference.fluxes[analysis])
-ax = Axis(fig[2, 1]; xlabel=&quot;Time (days)&quot;, ylabel=&quot;mmol N m⁻²&quot;, title=&quot;Cumulative export&quot;)
-lines!(ax, reference.days[analysis], reference.cumulative[analysis])
-fig</code></pre><p><img src="../reverse_mode_ad_column-37.png" alt/></p><h3 id="Sensitivity-of-cumulative-particulate-export"><a class="docs-heading-anchor" href="#Sensitivity-of-cumulative-particulate-export">Sensitivity of cumulative particulate export</a><a id="Sensitivity-of-cumulative-particulate-export-1"></a><a class="docs-heading-anchor-permalink" href="#Sensitivity-of-cumulative-particulate-export" title="Permalink"></a></h3><pre><code class="language-julia hljs">order = sortperm(abs.(elasticities))
-values = elasticities[order]
-fig = Figure(; size=(1050, 500))
-ax = Axis(
-    fig[1, 1];
-    xlabel=&quot;Export change for a 1% parameter increase (%)&quot;,
-    title=&quot;Sensitivity of cumulative particulate export at 100 m&quot;,
-    yticks=(1:length(values), collect(active.labels)[order]),
-)
-barplot!(ax, values; direction=:x, color=ifelse.(values .&lt; 0, :steelblue, :darkorange))
-vlines!(ax, [0.0]; color=:gray, linestyle=:dash)
-Label(
-    fig[2, 1],
-    &quot;Negative elasticity: less export; positive elasticity: more export&quot;;
-    fontsize=14,
-)
-fig</code></pre><p><img src="../reverse_mode_ad_column-39.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../forward_mode_ad_column/">« Forward-mode AD in a 1D column</a><a class="docs-footer-nextpage" href="../../defining_models/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Monday 14 December 2026 22:44">Monday 14 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+    days = (0:nsteps) .* (Δt / day)
+    profiles = zeros(nsteps + 1, grid.Nz, 2)
+    fluxes = zeros(nsteps + 1)
+    reference = make_column(bgc, grid)
+    set!(reference; initial_tracers...)
+    simulation = Simulation(reference; Δt, stop_iteration=nsteps, verbose=false)
+    add_callback!(
+        simulation,
+        record_reference!,
+        IterationInterval(1);
+        parameters=(; profiles, fluxes, settings),
+    )
+    run!(simulation)
+    plot_tracer_depth_time(days, grid, (; P_1=profiles[:, :, 1], P_2=profiles[:, :, 2]))</code></pre><p><img src="../reverse_mode_ad_column-33.png" alt/></p><h3 id="Nitrogen-export-at-100-m"><a class="docs-heading-anchor" href="#Nitrogen-export-at-100-m">Nitrogen export at 100 m</a><a id="Nitrogen-export-at-100-m-1"></a><a class="docs-heading-anchor-permalink" href="#Nitrogen-export-at-100-m" title="Permalink"></a></h3><p>We plot the downward flux and the cumulative amount exported since the start of the year.</p><pre><code class="language-julia hljs">    cumulative = [0.0; cumsum(fluxes[2:end]) .* (Δt / day)]
+    fig = Figure(; size=(900, 520))
+    ax = Axis(
+        fig[1, 1];
+        xlabel=&quot;Time (days)&quot;,
+        ylabel=&quot;mmol N m⁻² day⁻¹&quot;,
+        title=&quot;Export flux at 100 m&quot;,
+    )
+    lines!(ax, days, fluxes)
+    ax = Axis(
+        fig[2, 1]; xlabel=&quot;Time (days)&quot;, ylabel=&quot;mmol N m⁻²&quot;, title=&quot;Cumulative export&quot;
+    )
+    lines!(ax, days, cumulative)
+    fig</code></pre><p><img src="../reverse_mode_ad_column-36.png" alt/></p><h3 id="Sensitivity-of-annual-export"><a class="docs-heading-anchor" href="#Sensitivity-of-annual-export">Sensitivity of annual export</a><a id="Sensitivity-of-annual-export-1"></a><a class="docs-heading-anchor-permalink" href="#Sensitivity-of-annual-export" title="Permalink"></a></h3><p>We order the bars by the size of the response. Orange indicates an increase in annual export and blue a decrease.</p><pre><code class="language-julia hljs">    order = sortperm(abs.(elasticities))
+    values = elasticities[order]
+    fig = Figure(; size=(1050, 500))
+    ax = Axis(
+        fig[1, 1];
+        xlabel=&quot;Export change for a 1% increase in parameter magnitude (%)&quot;,
+        title=&quot;Sensitivity of cumulative particulate export at 100 m&quot;,
+        yticks=(1:length(values), collect(active.labels)[order]),
+    )
+    barplot!(ax, values; direction=:x, color=ifelse.(values .&lt; 0, :steelblue, :darkorange))
+    vlines!(ax, [0.0]; color=:gray, linestyle=:dash)
+    Label(
+        fig[2, 1],
+        &quot;For negative exponents, a larger magnitude means a steeper decline with size.&quot;;
+        fontsize=14,
+    )
+    fig</code></pre><p><img src="../reverse_mode_ad_column-38.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../forward_mode_ad_column/">« Forward-mode AD in a 1D column</a><a class="docs-footer-nextpage" href="../../defining_models/">Overview »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Friday 18 December 2026 12:12">Friday 18 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
