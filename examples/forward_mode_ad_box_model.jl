@@ -1,15 +1,11 @@
 # # [Forward-mode AD in a SciML box model](@id forward_mode_ad_box_model_example)
 
-# In this example we explore how faster phytoplankton growth affects net
-# primary production (NPP). We first run Onyx for one year in a
-# [SciML box model](@ref sciml_box_model_example) under constant light.
-# Nitrate changes as the community grows and recycles nutrients. We use
-# ForwardDiff.jl to estimate how a 1% increase in maximum growth rates
-# would change daily production.
+# In this example we will use forward-mode automatic differentiation (AD)
+# to estimate how a 1% increase in maximum phytoplankton growth rates
+# affects net primary production (NPP) in [Onyx](@ref Onyx).
 #
-# We then run the same ecosystem in 16 boxes with different fixed nitrate
-# concentrations and light levels to find where production is most sensitive
-# to growth.
+# We first calculate daily NPP in a [SciML box model](@ref sciml_box_model_example).
+# We then compare mean production across 16 combinations of nitrate and light.
 
 using Agate: Onyx
 using Agate.Diagnostics: NPP, biogeochemical_diagnostics
@@ -19,36 +15,32 @@ using OrdinaryDiffEq: Tsit5, solve
 using Oceananigans.Units: day
 using CairoMakie
 
-# ## Part 1 — How does production change through time?
+# ## Part 1 — Daily primary production
 
-# In the default Onyx ecosystem, the maximum growth rate of each
-# phytoplankton size class follows the power law `a V^b`, where `V` is
-# cell volume. We select the shared prefactor `a` because increasing it
-# by 1% raises both maximum growth rates by 1% while keeping their ratio fixed.
+# Onyx calculates maximum growth rates from cell volume `V` using the
+# [power law](@ref allometric_relationships_example) `a V^b`. We select
+# the shared prefactor `a` to vary both rates by the same percentage.
+# We denote its default value by `a₀`.
 
 bgc = Onyx.construct()
 active = active_parameters(bgc; maximum_growth_rate=(; prefactor=true,))
 a₀ = only(active.values)
 nothing #hide
 
-# ### Integrate primary production
+# ### Calculate daily NPP
 
-# In Onyx, the [NPP diagnostic](@ref biogeochemical_diagnostics_guide) measures
-# light-driven growth in nitrogen units before the products are distributed.
-# Selecting `:P` gives one rate for each phytoplankton size class.
+# We select `:P` to obtain a separate [NPP diagnostic](@ref biogeochemical_diagnostics_guide)
+# for each phytoplankton size class.
 
 rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P)
 keys(rates)
 
-# We start with 7 mmol N m⁻³ of nitrate and hold photosynthetically active
-# radiation (PAR) at 100 W m⁻². Passing `diagnostics=rates` to `ode_problem`
-# tells the solver to accumulate production for each class over time.
+# We hold light (PAR) constant and allow nitrate to vary. We call
+# `realize_parameters` inside `npp_problem` so ForwardDiff can follow
+# the effect of `a` through both growth rates.
 #
-# `realize_parameters` converts `a` into the two maximum growth rates.
-# We keep this calculation inside `npp_problem` so ForwardDiff can follow
-# the effect of `a` through both rates and into production.
-# Giving the initial concentrations the same numeric type as `a` lets the
-# solver carry their derivatives as the community evolves.
+# Passing `diagnostics=rates` to `ode_problem` gives us cumulative production
+# for each class.
 
 function npp_problem(a, duration; N=7.0, PAR=100.0, fixed_tracers=())
     initial = (; N, D=1.0, P_1=0.01, P_2=0.01, Z_1=0.05, Z_2=0.05)
@@ -66,10 +58,9 @@ function npp_problem(a, duration; N=7.0, PAR=100.0, fixed_tracers=())
 end
 nothing #hide
 
-# We save the solution once a day. For example, `sol[:NPP_P_1, :]` gives
-# cumulative production by the smaller class at every saved time. Subtracting
-# consecutive values gives daily mean NPP in mmol N m⁻³ d⁻¹. We stack the
-# two time series as rows and sum them to obtain community NPP.
+# We use `diff` to subtract consecutive values of cumulative production
+# one day apart. Summing across classes gives daily community NPP in
+# mmol N m⁻³ d⁻¹.
 
 options = (; abstol=1e-12, reltol=1e-12)
 
@@ -82,22 +73,18 @@ community(npp) = sum(eachslice(npp; dims=1))
 daily = daily_npp(a₀)
 nothing #hide
 
-# ### Differentiate the daily time series
+# ### Estimate the change in production
 
-# ForwardDiff computes the derivative of each day's production with respect
-# to `a` at its default value `a₀`. We multiply by `Δa = 0.01 * a₀` to estimate
-# the [change in daily NPP](@ref parameter_elasticity) for a 1% increase in `a`.
+# We use ForwardDiff.jl to calculate the sensitivity of daily NPP to `a`.
+# Multiplying by 1% of `a₀` gives the [estimated change in NPP](@ref parameter_elasticity).
 
 Δa = 0.01 * a₀
 sensitivity = ForwardDiff.derivative(daily_npp, a₀)
 response = Δa * community(sensitivity)
 nothing #hide
 
-# We use [CairoMakie](https://docs.makie.org/stable/) to plot daily NPP
-# for each size class (top) and the estimated change in daily community
-# NPP (middle). The bottom panel adds up those daily changes from day one.
-# Its value on day 365 is the estimated change in total community
-# production over the year, in mmol N m⁻³.
+# We plot daily NPP for each class, followed by the estimated daily and
+# cumulative changes in community production.
 
 days = 1:365
 fig = Figure(; size=(960, 780))
@@ -128,12 +115,9 @@ lines!(ax, days, cumsum(response); color=:steelblue)
 save(joinpath(@__DIR__, "forward_mode_ad_box_model_timeseries.png"), fig) #src
 fig
 
-# ## Part 2 — Where is production most sensitive to growth?
+# ## Part 2 — Compare nitrate and light conditions
 
-# To compare nutrient and light conditions, we hold nitrate and PAR fixed
-# in each box. We pair four nitrate concentrations (0.01–5 mmol N m⁻³)
-# with four light levels (10–200 W m⁻²). Each community has one year to
-# adjust to its environment before we measure mean daily NPP in year two.
+# We now hold nitrate and PAR fixed in each box and vary them between boxes.
 
 using SciMLBase: EnsembleProblem, EnsembleThreads
 
@@ -142,11 +126,9 @@ PAR0 = [10.0, 50.0, 100.0, 200.0]
 conditions = collect(Iterators.product(N0, PAR0))
 nothing #hide
 
-# We run the 16 boxes as a SciML ensemble. For each class we subtract
-# cumulative production at day 365 from the total at day 730 and divide
-# by 365 days. Only production in year two counts towards the mean,
-# but growth during spin-up still shapes the community that enters
-# year two. We stack the results by size class, nitrate and PAR.
+# We run all 16 boxes as a SciML ensemble. We allow one year for each
+# community to adjust, then divide production during the second year
+# by 365 to obtain mean daily NPP.
 
 function mean_npp(a)
     problem(N, PAR) = npp_problem(a, 730day; N, PAR, fixed_tracers=(:N,))
@@ -169,22 +151,18 @@ function mean_npp(a)
 end
 nothing #hide
 
-# Every box uses the same prefactor `a`. Since we vary just one input,
-# ForwardDiff can track its effect on both classes in all 16 boxes in
-# one run of the ensemble. We sum the two class responses in each box
-# to find the change in mean daily community NPP.
+# Since all boxes share the same prefactor, one call to
+# `ForwardDiff.derivative` gives the sensitivity of both classes in every box.
 
 mean_production = community(mean_npp(a₀))
 class_response = Δa * ForwardDiff.derivative(mean_npp, a₀)
 total_response = community(class_response)
 nothing #hide
 
-# ### Compare community and size-class responses
+# ### Compare the two size classes
 
-# The first panel shows mean daily community NPP at the default prefactor.
-# The other three panels share a colour scale so we can see where the two
-# classes reinforce or offset each other. Blue indicates a decrease in NPP
-# and red an increase for a 1% rise in the prefactor.
+# We use the same colour scale for all three responses to show where
+# changes in the two classes reinforce or offset each other.
 
 fig = Figure(; size=(1040, 740))
 axes_options = (;

@@ -1,12 +1,9 @@
 # # [Reverse-mode AD in a 1D water column](@id reverse_mode_ad_column_example)
 
-# Biological parameters influence particulate nitrogen export. We simulate a
-# size-structured Onyx ecosystem in a 200 m Oceananigans column for one year,
-# differentiate annual export at 100 m with respect to model parameters,
-# and visualise the ecosystem and its sensitivities.
-#
-# The model has two phytoplankton and two zooplankton size classes, seasonal
-# surface irradiance and mixing, and hourly time steps.
+# In this example we will calculate annual particulate nitrogen export
+# at 100 m in the [BATS-like 1D column](@ref bats_column_setup). We will
+# use reverse-mode automatic differentiation (AD) to compare how five
+# parameters in [Onyx](@ref Onyx) affect this annual total.
 
 using Agate
 using Agate: Onyx
@@ -17,21 +14,18 @@ using Oceananigans.Fields: interior
 using Oceananigans.Units: day, hour
 import Adapt, CUDA, Enzyme, Reactant
 
-# CUDA.jl is used for kernel compilation even on the CPU.
+# ## Calculate annual nitrogen export
 
-# ## Measure export through 100 m
-#
-# Sinking detritus carries nitrogen downwards. Multiply its concentration in
-# the cell immediately above the interface by the positive sinking speed.
-# The horizontal slice contains one value in this single column.
+# To calculate the downward nitrogen flux at 100 m, we multiply the
+# detritus concentration immediately above this depth by the sinking speed.
 
 @inline export_flux(model, settings) =
     settings.sinking_speed *
     sum(view(interior(model.tracers.D), :, :, settings.export_index))
 nothing #hide
 
-# Integrate the flux at the end of each hour. The callback also runs at
-# time zero, when no time has elapsed.
+# We multiply the flux by the length of each time step to obtain the
+# amount exported during that hour.
 
 function accumulate_export!(simulation, parameters)
     model = simulation.model
@@ -42,9 +36,8 @@ function accumulate_export!(simulation, parameters)
 end
 nothing #hide
 
-# Store the running total in a one-element array on the same device as the
-# detritus field. Return a scalar so one reverse pass can differentiate the
-# annual export with respect to every selected input.
+# We use `accumulate_export!` to sum the hourly amounts over a year,
+# giving annual export in mmol N m⁻².
 
 function cumulative_export!(model, settings)
     total = similar(parent(model.tracers.D), 1)
@@ -61,10 +54,10 @@ function cumulative_export!(model, settings)
 end
 nothing #hide
 
-# ## Differentiate cumulative export
+# ## Calculate the sensitivity of annual export
 #
-# Apply the parameter map inside the objective. A change to an allometric
-# coefficient then affects every size class that uses the corresponding rate.
+# We use Agate's `parameter_map` inside `active_export!` so that a change
+# in a growth or grazing parameter affects all relevant size classes.
 
 function active_export!(input_values, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
@@ -73,9 +66,9 @@ function active_export!(input_values, model, parameter_map, settings)
 end
 nothing #hide
 
-# `ReverseWithPrimal` returns export and its derivatives together. The first
-# argument of `active_export!` is the input vector, so `result.derivs[1]`
-# contains the gradient in the same order as the selected parameters.
+# We use Enzyme.jl in reverse mode to calculate how sensitive annual
+# export is to each of the five parameters in a single simulation.
+# Together these sensitivities form the gradient.
 
 function export_gradient(model, inputs, parameter_map, settings)
     mode = Enzyme.set_runtime_activity(Enzyme.set_strong_zero(Enzyme.ReverseWithPrimal))
@@ -92,18 +85,17 @@ end
 nothing #hide
 
 if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
-    # The [BATS-like 1D column](@ref bats_column_setup) describes the
-    # seasonal light and mixing used by `make_column`.
+    # ## Set up the simulation
+    #
+    # We use the same seasonal light and mixing as in
+    # [Onyx in a 1D column](@ref 1D_column_example).
 
     include(pkgdir(Agate, "examples", "column_helpers.jl"))
     using .ColumnExample: make_column
 
-    # ## Select the active inputs
+    # The 200 m column has 20 layers of 10 m each.
 
-    # Maximum phytoplankton growth and zooplankton grazing rates both follow
-    # a power law in cell volume, `a V^b`. The prefactor `a` scales all rates
-    # together. The exponent `b` controls how they vary with size. Holding `a`
-    # fixed anchors the rate at a cell volume of 1 μm³.
+    # Oceananigans counts from the bottom, so layer 11 lies just above 100 m.
 
     grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
     grid = RectilinearGrid(; grid_options...)
@@ -115,9 +107,15 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     settings = (; Δt, nsteps, initial_tracers, sinking_speed, export_index)
     nothing #hide
 
-    # Select both coefficients for each rate and the detritus remineralisation
-    # rate. The parameter map converts these five inputs into the rates used
-    # by the model.
+    # ### Select the five parameters
+    #
+    # Maximum phytoplankton growth and zooplankton grazing rates each follow
+    # a [power law](@ref allometric_relationships_example) `a V^b` in cell volume `V`.
+    # For each process we select the prefactor `a`, which sets the overall
+    # rate, and the exponent `b`, which controls how it varies with size.
+    #
+    # We also select the remineralisation rate to include the effect of
+    # nitrogen recycling as detritus sinks.
 
     bgc = Onyx.construct(; grid, sinking_tracers=(; D=sinking_speed))
     active = active_parameters(
@@ -129,11 +127,9 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     input_values = active.values
     (; inputs=active.labels, values=input_values)
 
-    # ## Prepare the Reactant column
+    # ### Run the column
     #
-    # Build the ecosystem on the CPU and transfer only its numerical runtime,
-    # active values and parameter map. The scientific metadata stays on the host.
-    # Choose `"gpu"` on a CUDA-capable machine.
+    # This CPU example requires the CUDA.jl package. No GPU is needed.
 
     Reactant.set_default_backend("cpu")
     reactant_grid = RectilinearGrid(ReactantState(), Float64; grid_options...)
@@ -145,8 +141,8 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     parameter_map = Reactant.to_rarray(active.parameter_map)
     nothing #hide
 
-    # Reactant compiles the parameter map, the full simulation and its reverse
-    # pass together. Transfer the resulting annual export and gradient to the CPU.
+    # We use Reactant.jl to calculate annual export and its sensitivity
+    # to each parameter at the default Onyx values.
 
     compiled_export = Reactant.@compile raise = true raise_first = true sync = true export_gradient(
         model, inputs, parameter_map, settings
@@ -156,29 +152,30 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     input_gradient = Array(gradient)
     (; cumulative_export)
 
-    # Compute the [elasticity of cumulative export](@ref parameter_elasticity)
-    # for each active input. The gradient follows the order of `active.labels`.
+    # ## Compare the effects of a 1% change
     #
-    # Both exponents are negative. We report the effect of increasing their
-    # magnitude by 1%, which makes the decline with size steeper. For example,
-    # the growth exponent changes from −0.15 to −0.1515. The same expression
-    # `(b / J) ∂J/∂b` gives the elasticity of export `J` with respect to `|b|`.
+    # To compare parameters with different units, we calculate the
+    # [elasticity of export](@ref parameter_elasticity). This estimates the
+    # percentage change in annual export for a 1% increase in each
+    # parameter's magnitude.
+    #
+    # Both exponents are negative. Increasing the magnitude of the growth
+    # exponent by 1% changes it from −0.15 to −0.1515.
 
     elasticities = input_values .* input_gradient ./ cumulative_export
     (; inputs=active.labels, elasticities)
 
-    # ## Visualise the reference ecosystem and its sensitivities
+    # ## Plot the results
 
     using CairoMakie
     include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
     using .AgateExamplePlots: plot_tracer_depth_time
     nothing #hide
 
-    # ### Phytoplankton abundance through depth and time
+    # ### Phytoplankton biomass
 
-    # Run the ordinary CPU column with the same initial conditions to record
-    # both phytoplankton profiles and the instantaneous flux for plotting.
-    # The downward flux uses detritus in the cell immediately above 100 m.
+    # To compare bloom timing with export, we repeat the simulation with
+    # the default parameters and record biomass and sinking flux every hour.
 
     function record_reference!(simulation, data)
         model = simulation.model
@@ -204,11 +201,10 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     run!(simulation)
     plot_tracer_depth_time(days, grid, (; P_1=profiles[:, :, 1], P_2=profiles[:, :, 2]))
 
-    # ### Particulate export through 100 m
+    # ### Nitrogen export at 100 m
 
-    # The instantaneous downward detritus flux is in mmol N m⁻² day⁻¹. Its time
-    # integral is cumulative export, in mmol N m⁻². We start at zero and sum
-    # the flux at the end of each hour, as in the differentiated simulation.
+    # We plot the downward flux and the cumulative amount exported since
+    # the start of the year.
 
     cumulative = [0.0; cumsum(fluxes[2:end]) .* (Δt / day)]
     fig = Figure(; size=(900, 520))
@@ -225,7 +221,10 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     lines!(ax, days, cumulative)
     fig
 
-    # ### Sensitivity of cumulative particulate export
+    # ### Sensitivity of annual export
+    #
+    # We order the bars by the size of the response. Orange indicates an
+    # increase in annual export and blue a decrease.
 
     order = sortperm(abs.(elasticities))
     values = elasticities[order]

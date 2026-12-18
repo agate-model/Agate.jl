@@ -1,15 +1,9 @@
 # # [Forward-mode AD in a 1D water column](@id forward_mode_ad_column_example)
 #
-# A predator's preferred prey size influences the distribution of
-# phytoplankton throughout the water column. Forward-mode automatic
-# differentiation propagates a single trait perturbation through the ecosystem
-# and returns sensitivities at every saved depth and time.
-#
-# We use the same Onyx ecosystem, seasonal light and mixing, and hourly
-# time steps as the
-# [reverse-mode column](@ref reverse_mode_ad_column_example).
-# Here the output is a pair of phytoplankton concentration fields rather than
-# a scalar cumulative export objective.
+# In this example we will use forward-mode automatic differentiation (AD)
+# to estimate how a change in zooplankton prey preference affects
+# phytoplankton biomass in [Onyx](@ref Onyx). We will plot the response
+# of both size classes over a year in the [BATS-like 1D column](@ref bats_column_setup).
 
 using Agate
 using Agate: Onyx
@@ -20,13 +14,11 @@ using Oceananigans.Fields: interior
 using Oceananigans.Units: day, hour
 import Adapt, CUDA, Enzyme, Reactant
 
-# CUDA.jl is used for kernel compilation even on the CPU.
+# ## Prepare the column
 
-# ## Prepare the Reactant column
-#
-# Select active parameters on the CPU. Build the grid on the
-# Reactant backend and transfer the numerical model, active values and
-# parameter map. The scientific metadata stays on the host.
+# We use `prepare_column` to set up the model with Reactant.jl. Agate's
+# `parameter_map` converts the preferred predator-to-prey diameter ratio
+# into [palatability values](@ref predator_prey_palatability_example) for each prey size.
 
 function prepare_column(bgc, active, grid_options)
     grid = RectilinearGrid(ReactantState(), Float64; grid_options...)
@@ -40,11 +32,10 @@ function prepare_column(bgc, active, grid_options)
 end
 nothing #hide
 
-# ## Record the phytoplankton profiles
+# ## Record phytoplankton biomass
 #
-# Oceananigans calls `save_profiles!` at time zero and after each step.
-# The two horizontal directions are flat, so each tracer's interior is a
-# single vertical profile. Store time, depth and size class on separate axes.
+# To compare the two size classes at each depth, we record the biomass
+# of small (`P_1`) and large (`P_2`) phytoplankton.
 
 function save_profiles!(simulation, profiles)
     model = simulation.model
@@ -55,8 +46,8 @@ function save_profiles!(simulation, profiles)
 end
 nothing #hide
 
-# Allocate the output on the same device as the tracers. The initial state
-# is fixed for every evaluation of the predator trait.
+# We ask Oceananigans to call `save_profiles!` at the start of the
+# simulation and after each hourly time step.
 
 function phytoplankton_profiles!(model, settings)
     profiles = similar(parent(model.tracers.P_1), settings.nsteps + 1, model.grid.Nz, 2)
@@ -70,10 +61,10 @@ function phytoplankton_profiles!(model, settings)
 end
 nothing #hide
 
-# ## Differentiate the simulation
+# ## Calculate the sensitivity to prey preference
 #
-# Apply the parameter map inside the differentiated function so that a change
-# in the predator ratio propagates through every affected palatability entry.
+# We update the palatability values inside `active_profiles!` so that
+# the calculation includes the effect of prey preference on grazing.
 
 function active_profiles!(inputs, model, parameter_map, settings)
     runtime = model.biogeochemistry.underlying_biogeochemistry
@@ -82,10 +73,8 @@ function active_profiles!(inputs, model, parameter_map, settings)
 end
 nothing #hide
 
-# `ForwardWithPrimal` returns the tangent and the simulated profiles together.
-# Give the single active input a unit perturbation. The model evolves during
-# the simulation, so it also needs a tangent, initially zero. The map and
-# time-stepping settings stay fixed.
+# We use Enzyme.jl in forward mode to calculate how this one trait
+# affects biomass at every depth and time.
 
 function forward_profiles(model, inputs, parameter_map, settings)
     sensitivity, profiles = Enzyme.autodiff(
@@ -102,17 +91,17 @@ end
 nothing #hide
 
 if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
-    # The [BATS-like 1D column](@ref bats_column_setup) describes the
-    # seasonal light and mixing used by `make_column`.
+    # ## Run the simulation
+    #
+    # We use the same seasonal light and mixing as in
+    # [Onyx in a 1D column](@ref 1D_column_example).
 
     include(pkgdir(Agate, "examples", "column_helpers.jl"))
     using .ColumnExample: make_column
 
-    # ## Select a predator trait
-    #
-    # The optimum predator-to-prey diameter ratio of `Z_1` controls its feeding
-    # preferences. Agate's parameter map realizes the associated palatability matrix
-    # entries from this active input. The other predator's traits remain fixed.
+    # We select the preferred diameter ratio of the smaller grazer, `Z_1`,
+    # and keep the preference of `Z_2` fixed. Increasing the ratio shifts
+    # the preference of `Z_1` towards smaller prey.
 
     grid_options = (; size=20, z=(-200, 0), topology=(Flat, Flat, Bounded))
     grid = RectilinearGrid(; grid_options...)
@@ -127,16 +116,13 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     ratio = only(active.values)
     nothing #hide
 
-    # Choose `"gpu"` on a CUDA-capable machine.
+    # This CPU example requires the CUDA.jl package. No GPU is needed.
 
     Reactant.set_default_backend("cpu")
     model, inputs, parameter_map = prepare_column(bgc, active, grid_options)
     nothing #hide
 
-    # ## Propagate the trait perturbation
-    #
-    # Reactant compiles the map, the simulation and its forward derivative together.
-    # Copy both arrays back to the CPU for plotting.
+    # We run the column for one year to capture the full seasonal cycle.
 
     compiled_profiles = Reactant.@compile raise = true raise_first = true sync = true forward_profiles(
         model, inputs, parameter_map, settings
@@ -146,9 +132,9 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     )
     nothing #hide
 
-    # ## Phytoplankton abundance through depth and time
+    # ## Plot biomass and sensitivity
     #
-    # Plot both concentration fields over the full year.
+    # First we plot biomass for each size class at the default ratio of 10.
 
     using CairoMakie
     include(pkgdir(Agate, "examples", "plotting_helpers.jl"))
@@ -161,17 +147,13 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
     times = (0:nsteps) .* (Δt / day)
     plot_tracer_depth_time(times, grid, profile_fields(profiles))
 
-    # ## Depth-time sensitivity fields
+    # ### Sensitivity to the predator-to-prey ratio
 
-    # The signed, parameter-normalised sensitivity `r ∂P/∂r` has concentration
-    # units. For a 1% increase in the predator ratio `r`, multiply the plotted
-    # value by 0.01 to estimate the local change in biomass. Dividing by the
-    # local concentration `P` would give the [elasticity](@ref parameter_elasticity)
-    # wherever `P` is positive.
+    # We scale the sensitivity by the default ratio. To estimate the
+    # [change in biomass](@ref parameter_elasticity) for a 1% increase
+    # from 10 to 10.1, multiply the plotted values by 0.01.
     #
-    # Positive values indicate more biomass and negative values indicate less.
-    # Each concentration panel has its own colour scale. The sensitivity panels
-    # share a symmetric scale.
+    # Red indicates an increase in biomass and blue a decrease.
 
     sensitivities = map(field -> ratio .* field, profile_fields(sensitivity))
     plot_tracer_depth_time(
@@ -182,4 +164,6 @@ if isinteractive() || abspath(PROGRAM_FILE) == @__FILE__ #src
         symmetric=true,
         title="Sensitivity to predator–prey size ratio",
     )
+    # See the [reverse-mode example](@ref reverse_mode_ad_column_example)
+    # to compare the effects of several parameters on annual nitrogen export.
 end #src
