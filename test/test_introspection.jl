@@ -17,7 +17,7 @@ using Test
 
 @testset "Public introspection helpers" begin
     @testset "Model-constructed instance" begin
-        bgc = runtime_npz_model(; grid=dummy_grid(Float32))
+        bgc = npzd_model(; grid=dummy_grid(Float32))
 
         @test tracer_names(bgc) == [:N, :D, :P_1, :P_2, :Z_1, :Z_2]
         @test tracer_indices(bgc) == (N=1, D=2, P_1=3, P_2=4, Z_1=5, Z_2=6)
@@ -34,7 +34,7 @@ using Test
         @test eltype(plankton_diameters(bgc)) === Float32
         @test nonplankton_tracers(bgc) == groups.nonplankton
         @test !model_summary(bgc).has_sinking_velocities
-        sinking_bgc = runtime_npz_model(; sinking_tracers=(D=1.0,))
+        sinking_bgc = npzd_model(; sinking_tracers=(D=1.0,))
         @test model_summary(sinking_bgc).has_sinking_velocities
 
         pars = runtime_parameter_names(bgc)
@@ -70,15 +70,13 @@ using Test
 
         phyto_diameters = [2.0, sqrt(20.0), 10.0]
         zoo_diameters = [20.0, 100.0]
-        sized_bgc = runtime_npz_model(;
+        sized_bgc = npzd_model(;
             plankton_pfts=(; P=(P=phyto_diameters,), Z=(Z=zoo_diameters,))
         )
         @test plankton_tracers(sized_bgc) == [:P_1, :P_2, :P_3, :Z_1, :Z_2]
         @test plankton_diameters(sized_bgc) ≈ [phyto_diameters; zoo_diameters]
 
-        named_bgc = runtime_npz_model(;
-            plankton_pfts=runtime_npz_named_pfts(), grid=dummy_grid(Float32)
-        )
+        named_bgc = npzd_model(; plankton_pfts=npzd_named_pfts(), grid=dummy_grid(Float32))
 
         @test keys(tracer_indices(named_bgc)) == Tuple(tracer_names(named_bgc))
         named_pfts = pfts(named_bgc)
@@ -134,8 +132,8 @@ using Test
 end
 
 @testset "Realized rate introspection" begin
-    bgc = runtime_npz_model()
-    state, args = runtime_npz_test_state(), runtime_npz_args()[5:end]
+    bgc = npzd_model()
+    state, args = npzd_state(), npzd_args()[5:end]
     rows = realized_rate_records(bgc, Grazing)
     @test length(rows) == 4
     @test rows == realized_rate_records(bgc, :grazing_Z_on_P)

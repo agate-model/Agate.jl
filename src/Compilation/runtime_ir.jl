@@ -94,9 +94,7 @@ end
            _product_power_sum(Base.tail(values), Base.tail(weights), bgc, args, exponent)
 end
 
-Base.@noinline function operand_value(
-    op::ProductPowerSumOp{Exponent}, bgc, args
-) where {Exponent}
+@inline function operand_value(op::ProductPowerSumOp{Exponent}, bgc, args) where {Exponent}
     return _product_power_sum(op.values, op.weights, bgc, args, Val(Exponent))
 end
 

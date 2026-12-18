@@ -132,5 +132,5 @@ axislegend(ax)
 fig
 
 # See the [diagnostics guide](@ref biogeochemical_diagnostics_guide) for available
-# quantities and the [forward-mode AD example](@ref forward_mode_ad_onyx_sensitivity_example)
+# quantities and the [forward-mode AD example](@ref forward_mode_ad_box_model_example)
 # for differentiating SciML simulations with respect to model parameters.

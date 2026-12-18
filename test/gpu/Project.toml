@@ -1,5 +1,4 @@
 # GPU forward and Enzyme AD test environment.
-# The runner develops the checkout before running smoke.jl and ad.jl.
 [deps]
 Agate = "41889b7c-c35c-4f16-abd7-94b299d9fd29"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
@@ -10,8 +9,11 @@ Oceananigans = "9e8cae18-63c1-5223-a75c-80ca9d6e9a09"
 SciMLBase = "0bca4576-84f4-4d90-8ffe-ffa030f20462"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
+[sources]
+Agate = {path = "../.."}
+
 [compat]
 CUDA = "6"
 DiffEqBase = "7.21.6"
 SciMLBase = "3"
-julia = "1.10"
+julia = "1.11"

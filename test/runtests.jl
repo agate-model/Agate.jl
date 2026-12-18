@@ -14,9 +14,33 @@ testsuite = Dict(
     startswith(file, "test_") && endswith(file, ".jl") && file != "test_helpers.jl"
 )
 
-# Keep the existing opt-in for running the GPU smoke test with the full suite.
-if lowercase(get(ENV, "AGATE_TEST_CUDA", "0")) in ("1", "true", "yes")
-    testsuite["gpu_smoke"] = :(include($(joinpath(@__DIR__, "gpu", "smoke.jl"))))
+function gpu_test(file, project)
+    script = joinpath(@__DIR__, "gpu", file)
+    setup = "using Pkg; Pkg.instantiate(; allow_autoprecomp=false); include(only(ARGS))"
+    cmd = `$(Base.julia_cmd()) --startup-file=no --project=$project -e $setup $script`
+    # Replace the temporary Pkg.test load path with the selected project and stdlibs.
+    load_path = Sys.iswindows() ? "@;@stdlib" : "@:@stdlib"
+    return quote
+        withenv("JULIA_LOAD_PATH" => $load_path) do
+            @test success(pipeline($cmd; stdout, stderr))
+        end
+    end
 end
 
-runtests(Agate, ARGS; testsuite, init_code, memory_per_worker=3 * 2^30)
+# Run the GPU suites one at a time so they do not compete for device memory.
+gpu_tests = Dict{String,Expr}()
+if lowercase(get(ENV, "AGATE_TEST_CUDA", "0")) in ("1", "true", "yes")
+    gpu = joinpath(@__DIR__, "gpu")
+    gpu_tests["gpu_smoke"] = gpu_test("smoke.jl", gpu)
+    gpu_tests["gpu_ad"] = gpu_test("ad.jl", gpu)
+    gpu_tests["gpu_reactant_ad"] = gpu_test("reactant_ad.jl", joinpath(gpu, "reactant"))
+end
+
+runtests(
+    Agate,
+    ARGS;
+    testsuite=merge(testsuite, gpu_tests),
+    init_code,
+    serial=collect(keys(gpu_tests)),
+    memory_per_worker=3 * 2^30,
+)

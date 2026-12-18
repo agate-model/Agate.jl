@@ -9,7 +9,7 @@ steps:
     matrix:
       setup:
         julia:
-          - "1.10"
+          - "1.11"
           - "1"
     plugins:
       - JuliaCI/julia#v1:
@@ -23,8 +23,7 @@ steps:
       - julia --version
       - export AGATE_JULIA_CACHE_VERSION="$(julia --startup-file=no -e 'print(VERSION)')"
       - buildkite-agent cache restore --name julia_gpu
-      # Develop the local checkout into the GPU test project.
-      - julia --project=test/gpu --color=yes -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate(); Pkg.update(["OceanBioME", "Oceananigans"]); Pkg.status(["Agate", "CUDA", "Enzyme", "DiffEqBase", "SciMLBase", "OceanBioME", "Oceananigans"])'
+      - julia --project=test/gpu --color=yes -e 'using Pkg; Pkg.instantiate(); Pkg.update(["OceanBioME", "Oceananigans"]); Pkg.status(["Agate", "CUDA", "Enzyme", "DiffEqBase", "SciMLBase", "OceanBioME", "Oceananigans"])'
       - julia --project=test/gpu --color=yes -e 'using CUDA; @assert Base.pkgversion(CUDA).major == 6; CUDA.versioninfo(); @assert CUDA.functional()'
       - julia --project=test/gpu --color=yes test/gpu/smoke.jl
       - julia --project=test/gpu --color=yes test/gpu/ad.jl

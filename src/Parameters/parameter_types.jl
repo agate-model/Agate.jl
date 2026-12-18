@@ -140,3 +140,12 @@ DiameterIndexedVectorDefault(value; default) = DiameterIndexedVectorDefault(valu
 
 """Return the keyed parameter definitions owned by a model family or direct source."""
 parameter_definitions(source) = (;)
+
+# Keep the configured precision for ordinary floats. A real scalar such as a
+# dual number can carry derivatives if it can also represent the baseline.
+@inline function _parameter_scalar_type(::Type{T}, ::Type{S}) where {T,S}
+    if S <: Real && !(S <: AbstractFloat) && isconcretetype(S) && promote_type(T, S) === S
+        return S
+    end
+    return T
+end

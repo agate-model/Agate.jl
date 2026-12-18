@@ -140,5 +140,5 @@ plot_tracer_timeseries(times / day, timeseries; size=(1200, 800), fontsize=24, l
   - [Simulate a seasonal bloom with OceanBioME](@ref npd_plankton_example)
     or explore the larger [FrankenLOBSTER.jl community](@ref FrankenLOBSTER).
   - [Record biological diagnostics](@ref biogeochemical_diagnostics_guide),
-    [differentiate a model](@ref forward_mode_ad_onyx_sensitivity_example), or
+    [differentiate a model](@ref forward_mode_ad_box_model_example), or
     [define your own model](@ref defining_models_guide).

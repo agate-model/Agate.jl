@@ -63,8 +63,7 @@ Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:invalid}) = nothing
     @test !hasproperty(default.parameters, :additional_mortality)
     @test alternative.parameters.additional_mortality == fill(2e-5, 2)
     @test model_settings(alternative).carbon_ratio == 7.0
-    @test alternative(Val(:P_1), runtime_npz_args()...) <
-        default(Val(:P_1), runtime_npz_args()...)
+    @test alternative(Val(:P_1), npzd_args()...) < default(Val(:P_1), npzd_args()...)
     @test construct(family; variant=:alternative, plankton_pfts=pfts).parameters ==
         alternative.parameters
 

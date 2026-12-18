@@ -14,8 +14,8 @@ import Oceananigans
 import Enzyme
 
 @testset "Process diagnostics" begin
-    bgc = runtime_npz_model()
-    state = runtime_npz_test_state()
+    bgc = npzd_model()
+    state = npzd_state()
     auxiliary = (PAR=100.0,)
     params = bgc.parameters
     absent = merge(state, (P_1=0.0,))
@@ -36,7 +36,7 @@ import Enzyme
 
     # Raw process diagnostics return signed contributions to each affected tracer.
     tendency = diagnostic_at(bgc, state, Tendency; auxiliary)
-    expected = model_tendencies(bgc, runtime_npz_args())
+    expected = model_tendencies(bgc, npzd_args())
     @test keys(tendency) == map(name -> Symbol("Tendency_", name), keys(expected))
     @test all(
         isapprox(tendency[Symbol("Tendency_", name)], value; atol=1e-18, rtol=1e-12) for
@@ -115,9 +115,7 @@ import Enzyme
     @test_throws ArgumentError biogeochemical_diagnostics(
         bgc, NPP; specific=true, normalize_by=:P_1
     )
-    ambiguous = runtime_npz_model(;
-        plankton_pfts=(P=(P=[2.0], Q=[10.0]), Z=(Z=[20.0, 100.0],))
-    )
+    ambiguous = npzd_model(; plankton_pfts=(P=(P=[2.0], Q=[10.0]), Z=(Z=[20.0, 100.0],)))
     @test_throws "Ambiguous tracer group :P" biogeochemical_diagnostics(
         ambiguous, NPP; tracer=:P
     )
@@ -146,7 +144,7 @@ import Enzyme
     p = [1.5mu]
     forcing = (PAR=t -> 100.0 + t / day,)
     problem = ode_problem(
-        bgc, runtime_npz_u0(), (0.0, day); p, active_parameters=active, auxiliary=forcing
+        bgc, npzd_u0(), (0.0, day); p, active_parameters=active, auxiliary=forcing
     )
     # Sample during the solve, including the active parameters supplied by remake.
     rates = specific_npp
@@ -174,8 +172,8 @@ end
     plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
     bgc, recipe = Agate.Construction.construct_plus_recipe(family; plankton_pfts)
     replayed = Agate.Construction.construct(family, recipe)
-    # Default runtime NPZ fixture uses two phytoplankton and two zooplankton classes.
-    state = runtime_npz_test_state()
+    # Default NPZD fixture uses two phytoplankton and two zooplankton classes.
+    state = npzd_state()
     auxiliary = (PAR=100.0,)
     @test diagnostic_at(bgc, state, GrazingGain; auxiliary) ==
         diagnostic_at(replayed, state, GrazingGain; auxiliary)
@@ -199,7 +197,7 @@ end
 struct DiagnosticProductionFamily <: Agate.ModelFamilies.AbstractModelFamily end
 Agate.Construction.family_id(::DiagnosticProductionFamily) = :DiagnosticProduction
 function Agate.ModelFamilies.component_definitions(::DiagnosticProductionFamily)
-    return runtime_npz_definition().components
+    return npzd_definition().components
 end
 function Agate.ModelFamilies.process_definitions(::DiagnosticProductionFamily)
     respiration = Mortality(
@@ -208,11 +206,11 @@ function Agate.ModelFamilies.process_definitions(::DiagnosticProductionFamily)
         products=Products(:N),
         bindings=(rate=:respiration_rate,),
     )
-    return merge(runtime_npz_definition().processes, (; respiration))
+    return merge(npzd_definition().processes, (; respiration))
 end
 function Agate.Parameters.parameter_definitions(::DiagnosticProductionFamily)
     return merge(
-        runtime_npz_definition().parameter_definitions, (respiration_rate=Parameter(1e-6),)
+        npzd_definition().parameter_definitions, (respiration_rate=Parameter(1e-6),)
     )
 end
 function Agate.Diagnostics.diagnostic_terms(
@@ -253,14 +251,14 @@ end
     family = DiagnosticProductionFamily()
     plankton_pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
     bgc, recipe = Agate.Construction.construct_plus_recipe(family; plankton_pfts)
-    state = runtime_npz_test_state()
+    state = npzd_state()
     auxiliary = (PAR=100.0,)
     definition = ModelDefinition(family)
     selectors = (Photosynthesis, Respiration, NPP)
     direct = construct(definition; plankton_pfts, diagnostic_provider=family)
     derived = active_parameters(direct; specificity=(:Z_1,))
     p = Agate.Runtime.realize_parameters(derived, derived.values)
-    expected = only(diagnostic_at(runtime_npz_model(), state, NPP; tracer=:P_1, auxiliary))
+    expected = only(diagnostic_at(npzd_model(), state, NPP; tracer=:P_1, auxiliary))
     expected_rates = (expected / state.P_1, 1e-6, expected / state.P_1 - 1e-6)
     current = parameterized(direct, p; active_parameters=derived)
     for model in (bgc, direct, current, construct(family, recipe))
@@ -310,13 +308,13 @@ end
 
     prepared = biogeochemical_diagnostics(bgc, selectors; tracer=:P_1)
     solution = solve(
-        ode_problem(bgc, runtime_npz_u0(), (0.0, day); auxiliary, diagnostics=prepared),
+        ode_problem(bgc, npzd_u0(), (0.0, day); auxiliary, diagnostics=prepared),
         Tsit5();
         abstol=1e-12,
         reltol=1e-10,
     )
     @test successful_retcode(solution)
-    fixation, respiration, npp = solution.u[end][(length(runtime_npz_u0()) + 1):end]
+    fixation, respiration, npp = solution.u[end][(length(npzd_u0()) + 1):end]
     @test npp ≈ fixation - respiration
 
     light_attenuation = OceanBioME.PrescribedPhotosyntheticallyActiveRadiation(
@@ -376,8 +374,8 @@ end
 end
 
 @testset "Fixed nitrate box ODE" begin
-    bgc = runtime_npz_growth_fixture()
-    initial_conditions = runtime_npz_test_state()
+    bgc = npzd_growth_fixture()
+    initial_conditions = npzd_state()
     auxiliary = (PAR=100.0,)
     idx = Agate.Introspection.tracer_indices(bgc)
     free = ode_problem(bgc, initial_conditions, day; auxiliary)
@@ -450,8 +448,15 @@ end
     @test Array(selected)[1:length(u0), :] ≈ Array(base)
     @test Array(shorthand) ≈ Array(selected)[1:(end - 1), :]
     expected = 2 .* (1 .- exp.(-0.25 .* selected.t))
-    @test Array(selected)[end - 1, :] ≈ expected
-    @test Array(selected)[end, :] ≈ -expected
+    @test base[:P_1, :] ≈ 2 .- expected
+    @test selected[:MortalityLoss_P_1, :] ≈ expected
+    @test selected[:Mortality_P_1, :] ≈ -expected
+    @test shorthand[:MortalityLoss_P_1, :] ≈ expected
+
+    collision = construct(np_growth_definition(1.0; nutrient_tracer=:Tendency_P_1))
+    @test_throws "must be distinct" ode_problem(
+        collision, [1.0, 1.0], day; diagnostics=Tendency
+    )
 end
 
 module DownstreamDiagnostics
@@ -480,7 +485,7 @@ end
 end
 
 @testset "Downstream diagnostic extension" begin
-    bgc, state = runtime_npz_model(), runtime_npz_test_state()
+    bgc, state = npzd_model(), npzd_state()
     auxiliary = (PAR=100.0,)
     selector = DownstreamDiagnostics.TotalNPP
     rates = biogeochemical_diagnostics(bgc, selector)
@@ -507,7 +512,7 @@ end
             bgc, DownstreamDiagnostics.InvalidDiagnostic{case}
         )
         invalid = construct(
-            runtime_npz_definition();
+            npzd_definition();
             diagnostic_provider=DownstreamDiagnostics.InvalidDiagnostic{case}(),
         )
         @test_throws ArgumentError biogeochemical_diagnostics(invalid, NPP)

@@ -326,15 +326,18 @@ runtime domains and coupled constraints. The resulting vector follows
 independent inputs, to `parameterized` or `ode_problem` with the same active set.
 Select a derived output directly or select its independent inputs.
 
-For a non-identity parameter map, `active.parameter_map` supports Enzyme
-differentiation with runtime activity enabled. It accepts a one-based vector
-with the same floating-point element type as `active.values`. For reverse mode,
-first compute the runtime objective gradient, then differentiate the weighted sum
-of the realised parameters with the gradient held fixed. Custom numerical derivers treat dependency values and retained context
+Both `realize_parameters` and `active.parameter_map` support ForwardDiff
+when the selected relationships accept dual numbers. Use a one-based input
+vector with the same floating-point precision as `active.values`.
+For Enzyme, differentiate `active.parameter_map` with runtime activity enabled. In reverse mode,
+you can differentiate the parameter map and objective together. If you already
+have the gradient with respect to runtime values, use it as fixed weights when
+differentiating the weighted sum of realised parameters.
+Custom numerical derivers treat dependency values and retained context
 as read-only. Prepare the selection on the original CPU model; the numerical
 runtime representation is separate from the host parameter input metadata.
 
-See the [forward-mode box model](@ref forward_mode_ad_onyx_sensitivity_example),
+See the [forward-mode box model](@ref forward_mode_ad_box_model_example),
 [forward-mode column](@ref forward_mode_ad_column_example) and
 [reverse-mode column](@ref reverse_mode_ad_column_example) for complete workflows.
 

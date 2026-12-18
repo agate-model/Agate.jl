@@ -1,5 +1,6 @@
 using Agate
 using Enzyme
+using ForwardDiff
 using Agate.Introspection: runtime_parameter_names
 using Agate.Construction: construct
 using Agate.Runtime: active_parameters, realize_parameters
@@ -12,6 +13,8 @@ import Agate.Parameters:
     DiameterIndexedVectorDefault,
     derive_default,
     prepare_default
+
+include("gradient_helpers.jl")
 
 struct AddOneDefault end
 
@@ -60,17 +63,16 @@ end
 
 @testset "Parameter definitions and derived defaults" begin
     @testset "Direct model" begin
-        definitions = runtime_npz_definition().parameter_definitions
-        bgc = runtime_npz_model(; grid=dummy_grid(Float32))
+        definitions = npzd_definition().parameter_definitions
+        bgc = npzd_model(; grid=dummy_grid(Float32))
 
         @test all(name -> hasproperty(definitions, name), runtime_parameter_names(bgc))
     end
 
     @testset "Scalar overrides of indexed parameters" begin
         pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
-        realized(overrides) = runtime_npz_model(;
-            plankton_pfts=pfts, parameters=overrides, scalar_type=Float32
-        ).parameters
+        realized(overrides) =
+            npzd_model(; plankton_pfts=pfts, parameters=overrides, scalar_type=Float32).parameters
         params = realized((;
             maximum_growth_rate=3e-5, palatability_matrix=0.4, assimilation_efficiency=0.6
         ))
@@ -119,30 +121,6 @@ end
             ),
         )
         @test_throws ArgumentError Agate.Construction.construct(invalid)
-    end
-end
-
-# Differentiate a weighted runtime vector without compiling an ODE adjoint.
-function weighted_parameters(input_values, parameter_map, weights)
-    return sum(parameter_map(input_values) .* weights)
-end
-
-function parameter_map_gradient(input_values, parameter_map, weights)
-    return Enzyme.gradient(
-        Enzyme.set_runtime_activity(Enzyme.ReverseWithPrimal),
-        weighted_parameters,
-        copy(input_values),
-        Enzyme.Const(parameter_map),
-        Enzyme.Const(weights),
-    ).derivs[1]
-end
-
-function input_finite_difference(f, input_values; h=1e-5)
-    return map(eachindex(input_values)) do i
-        plus, minus = copy(input_values), copy(input_values)
-        plus[i] += h
-        minus[i] -= h
-        return (f(plus) - f(minus)) / (2h)
     end
 end
 
@@ -278,6 +256,14 @@ end
         @test p == T[only(getproperty(expected.parameters, name)) for name in targets]
         @test eltype(p) === T
         @test derived.parameter_map(input_values) == p
+        # The predator-prey ratio is fixed. Width and assimilation still carry derivatives.
+        jac = ForwardDiff.jacobian(x -> realize_parameters(derived, x), input_values)
+        @test eltype(jac) === T
+        @test jac ≈ ForwardDiff.jacobian(derived.parameter_map, input_values)
+        @test jac[1, end] == one(T)
+        if isempty(fixed)
+            @test jac[2, 1] ≈ -log(T(5)) * p[2]
+        end
         @test Agate.Runtime.parameterized(bgc, p; active_parameters=derived).parameters.palatability_matrix[
             1, 1
         ] == expected.parameters.palatability_matrix[1, 1]
@@ -430,7 +416,7 @@ end
 end
 
 @testset "Mixed active inputs and allometric coefficients" begin
-    base = runtime_npz_definition()
+    base = npzd_definition()
     law = AllometricParam(PowerLaw(); prefactor=0.5, exponent=-0.15)
     parameter_definitions = merge(
         base.parameter_definitions,
@@ -472,7 +458,7 @@ end
             ) = input_values
             growth = growth_prefactor .* (T(pi / 6) .* T[2, 10] .^ 3) .^ growth_exponent
             isempty(fixed) || (growth[1] = T(fixed.maximum_growth_rate.P_1))
-            bgc = runtime_npz_model(;
+            bgc = npzd_model(;
                 scalar_type=T,
                 parameters=(;
                     maximum_growth_rate=growth,
@@ -506,6 +492,10 @@ end
             fd = input_finite_difference(
                 t -> sum(reference(t).values .* weights), input_values
             )
+            forward = ForwardDiff.gradient(
+                t -> sum(realize_parameters(derived, t) .* weights), input_values
+            )
+            @test isapprox(forward, fd; rtol=1e-6, atol=1e-8)
             gradient = parameter_map_gradient(input_values, parameter_map, weights)
             @test isapprox(gradient, fd; rtol=1e-6, atol=1e-8)
             tangent = only(
@@ -523,6 +513,34 @@ end
             bgc = Agate.Runtime.parameterized(base_bgc, p; active_parameters=derived)
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end
+    end
+    @testset "Standalone allometric coefficients" begin
+        # A user-defined law uses the same map as a built-in law.
+        linear(c, diameter) = c.slope * diameter + c.intercept
+        custom = AllometricParam(linear; slope=0.1, intercept=0.2)
+        for T in (Float32, Float64)
+            bgc = construct(
+                model; scalar_type=T, parameter_overrides=(; maximum_growth_rate=custom)
+            )
+            active = active_parameters(bgc; maximum_growth_rate=(; slope=true))
+            @test ForwardDiff.jacobian(active.parameter_map, active.values)[:, 1] ==
+                T[2, 10]
+            jac = ForwardDiff.jacobian(x -> realize_parameters(active, x), active.values)
+            @test jac[:, 1] == T[2, 10]
+        end
+
+        partial = construct(model; parameter_overrides=(; maximum_growth_rate=(; P_1=0.1)))
+        active = active_parameters(partial; maximum_growth_rate=(; exponent=true))
+        @test active.runtime_parameters.labels == ("maximum_growth_rate.P_2",)
+        @test active.parameter_map([0.0]) == realize_parameters(active, [0.0]) == [0.5]
+        @test_throws DimensionMismatch active.parameter_map([0.0, 0.0])
+        @test_throws ArgumentError realize_parameters(active, [NaN])
+
+        reversed = active_parameters(
+            construct(model); maximum_growth_rate=(; exponent=true, prefactor=true)
+        )
+        values = [-0.2, 0.7]
+        @test reversed.parameter_map(values) ≈ 0.7 .* (π / 6 .* [2, 10] .^ 3) .^ -0.2
     end
     bgc = construct(model)
     for selector in ((;), (; unknown=true), (; exponent=false))

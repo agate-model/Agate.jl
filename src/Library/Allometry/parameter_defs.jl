@@ -161,14 +161,15 @@ end
     breakpoint = getproperty(coeffs, :breakpoint)
     small_exponent = getproperty(coeffs, :small_exponent)
     large_exponent = getproperty(coeffs, :large_exponent)
-    breakpoint > zero(breakpoint) ||
+    # Reject invalid host inputs and propagate NaN when the comparison is traced.
+    positive = breakpoint > zero(breakpoint)
+    positive === false &&
         throw(ArgumentError("SplitPowerLaw `breakpoint` must be positive"))
 
-    diameter <= breakpoint && return allometric_scaling_power(a, small_exponent, diameter)
-
-    value_at_breakpoint = allometric_scaling_power(a, small_exponent, breakpoint)
-    diameter_ratio = diameter / breakpoint
-    return value_at_breakpoint * diameter_ratio^(3 * large_exponent)
+    small = diameter <= breakpoint
+    base = allometric_scaling_power(a, small_exponent, ifelse(small, diameter, breakpoint))
+    ratio = ifelse(small, one(diameter), diameter / breakpoint)
+    return ifelse(positive, base * ratio^(3 * large_exponent), oftype(base, NaN))
 end
 
 """

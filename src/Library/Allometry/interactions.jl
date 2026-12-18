@@ -13,7 +13,7 @@ Prey traits used by allometric palatability kernels.
   protection and `1` means complete protection in the protected palatability
   kernel.
 """
-struct PalatabilityPreyParameters{T1<:Real,T2<:Real}
+struct PalatabilityPreyParameters{T1<:Number,T2<:Number}
     diameter::T1
     protection::T2
 end
@@ -28,7 +28,7 @@ Predator traits used by allometric palatability kernels.
 - `optimum_predator_prey_ratio`: preferred predator:prey diameter ratio.
 - `specificity`: sharpness of the unimodal prey-size preference.
 """
-struct PalatabilityPredatorParameters{T1<:Real,T2<:Real,T3<:Real}
+struct PalatabilityPredatorParameters{T1<:Number,T2<:Number,T3<:Number}
     diameter::T1
     optimum_predator_prey_ratio::T2
     specificity::T3
@@ -54,7 +54,7 @@ Evaluate a power-law allometric scaling against spherical cell volume.
 - `b`: exponent parameter.
 - `diameter`: cell equivalent spherical diameter.
 """
-@inline function allometric_scaling_power(a::Real, b::Real, diameter::Real)
+@inline function allometric_scaling_power(a::Number, b::Number, diameter::Number)
     T = promote_type(typeof(float(a)), typeof(float(b)), typeof(float(diameter)))
     r = T(diameter) / T(2)
     volume = (T(4) / T(3)) * T(π) * r^T(3)
@@ -166,9 +166,8 @@ function palatability_matrix_allometric_axes(
     _validate_indices(consumer_indices, n, :consumer_indices)
     _validate_indices(prey_indices, n, :prey_indices)
     return _palatability_matrix(
-        T,
-        map(i -> diameters[i], consumer_indices),
-        map(i -> diameters[i], prey_indices),
+        [diameters[i] for i in consumer_indices],
+        [diameters[i] for i in prey_indices],
         T[optimum_predator_prey_ratio[i] for i in consumer_indices],
         T[specificity[i] for i in consumer_indices],
         T[protection[i] for i in prey_indices],
@@ -178,15 +177,14 @@ end
 
 # Both full-SizeClass and role-indexed inputs use the same numerical kernel.
 function _palatability_matrix(
-    ::Type{T}, consumers, prey, ratios, specificity, protection, palatability_fn
-) where {T<:Real}
-    M = zeros(T, length(consumers), length(prey))
-    @inbounds for i in eachindex(consumers)
-        predator = PalatabilityPredatorParameters(consumers[i], ratios[i], specificity[i])
-        for j in eachindex(prey)
-            resource = PalatabilityPreyParameters(prey[j], protection[j])
-            M[i, j] = palatability_fn(resource, predator)
-        end
+    consumers, prey, ratios, specificity, protection, palatability_fn
+)
+    # Broadcast consumer columns against prey rows without indexing individual traits.
+    return broadcast(
+        consumers, ratios, specificity, reshape(prey, 1, :), reshape(protection, 1, :)
+    ) do predator_diameter, ratio, specificity, prey_diameter, protection
+        predator = PalatabilityPredatorParameters(predator_diameter, ratio, specificity)
+        resource = PalatabilityPreyParameters(prey_diameter, protection)
+        return oftype(ratio, palatability_fn(resource, predator))
     end
-    return M
 end

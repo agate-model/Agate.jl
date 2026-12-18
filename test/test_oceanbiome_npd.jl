@@ -275,24 +275,7 @@ end
     settings = (carbon_ratio=6.56, chlorophyll_ratio=1.31)
 
     # Native NH4 remains available but is not consumed by an NO3-only Agate model.
-    definition = Agate.ModelDefinition(;
-        components=(
-            NO₃=Agate.Components.Pool(:nitrogen),
-            P=Agate.Components.Plankton(;
-                states=(nitrogen=:nitrogen,),
-                reference_state=:nitrogen,
-                size_structure=[1.0],
-            ),
-        ),
-        processes=(
-            growth=Agate.Processes.Growth(;
-                plankton=:P,
-                reference_resource=:NO₃,
-                bindings=(maximum_rate=:maximum_growth_rate,),
-            ),
-        ),
-        parameter_definitions=(maximum_growth_rate=Agate.Parameters.Parameter(1.0),),
-    )
+    definition = np_growth_definition(1.0; nutrient_tracer=:NO₃, diameter=1.0)
     single = NPDPlankton(
         Agate.Construction.construct(definition; grid);
         owned_components=(:P,),
@@ -310,7 +293,7 @@ end
     @test npd(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, (;)) ≈ 1.0
 
     # Unused exchange channels are absent in a model with no waste pools.
-    bare = runtime_npz_model(; grid)
+    bare = npzd_model(; grid)
     wrapper = NPDPlankton(
         bare;
         owned_components=(:P, :Z),

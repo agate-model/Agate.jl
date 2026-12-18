@@ -4,11 +4,13 @@ const BUILD_COLUMN_EXAMPLE =
 # Regenerate all example pages from source on every documentation build.
 rm(joinpath(@__DIR__, "src", "generated"); recursive=true, force=true)
 
-# Generate the annual adjoint in a fresh process before loading the other examples.
-# This isolates Enzyme compilation and avoids overlapping their peak memory use.
+# Release each annual Reactant compilation before building the next page.
+const COLUMN_AD_EXAMPLES = ("forward_mode_ad_column", "reverse_mode_ad_column")
 if BUILD_COLUMN_EXAMPLE
     generator = joinpath(@__DIR__, "generate_example.jl")
-    run(`$(Base.julia_cmd()) --project=$(@__DIR__) $generator reverse_mode_ad_column`)
+    for filename in COLUMN_AD_EXAMPLES
+        run(`$(Base.julia_cmd()) --project=$(@__DIR__) $generator $filename`)
+    end
 end
 
 using Documenter, Literate
@@ -47,12 +49,12 @@ configuration_examples = [
 simulation_examples = [
     "Onyx in a SciML box model" => "sciml_box_model",
     "A seasonal bloom in an OceanBioME box model" => "npd_plankton",
-    "1D BATS-like water column" => "1D_column",
+    "Onyx in a 1D column" => "1D_column",
 ]
 
 diagnostic_examples = ["Recording diagnostics" => "process_diagnostics"]
 sensitivity_examples = [
-    "Forward-mode AD in a SciML box model" => "forward_mode_ad_onyx_sensitivity",
+    "Forward-mode AD in a SciML box model" => "forward_mode_ad_box_model",
     "Forward-mode AD in a 1D column" => "forward_mode_ad_column",
     "Reverse-mode AD in a 1D column" => "reverse_mode_ad_column",
 ]
@@ -76,12 +78,11 @@ function generated_pages(entries)
     return [title => "generated/$(filename).md" for (title, filename) in entries]
 end
 
+generate_example("column_helpers")
+
 for (_, filename) in example_catalogue
-    # The executable reverse-mode page was generated above.
-    BUILD_COLUMN_EXAMPLE && filename == "reverse_mode_ad_column" && continue
-    execute =
-        BUILD_COLUMN_EXAMPLE ||
-        !(filename in ("1D_column", "forward_mode_ad_column", "reverse_mode_ad_column"))
+    BUILD_COLUMN_EXAMPLE && filename in COLUMN_AD_EXAMPLES && continue
+    execute = BUILD_COLUMN_EXAMPLE || !(filename in ("1D_column", COLUMN_AD_EXAMPLES...))
     generate_example(filename; execute)
 end
 
@@ -116,6 +117,7 @@ makedocs(;
             "Quick start" => "quick_start.md",
             "Available models" =>
                 ["Onyx" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
+            "BATS-like 1D column" => "generated/column_helpers.md",
             "Running simulations" => generated_pages(simulation_examples),
             "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(
