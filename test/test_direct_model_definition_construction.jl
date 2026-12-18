@@ -249,22 +249,52 @@ end
     model = construct(definition; parameter_overrides=(share=(P_2=0.75,),))
     @test model.parameters.fixed == 0.25
     @test model.parameters.share == [0.5, 0.75]
-    test_tendencies(
-        model,
-        (P_1=2.0, P_2=3.0, PON=0.0, DON=0.0, XON=0.0),
-        (P_1=-1.0, P_2=-3.0, PON=2.75, DON=0.25, XON=1.0),
-    )
+    state = (P_1=2.0, P_2=3.0, PON=0.0, DON=0.0, XON=0.0)
+    test_tendencies(model, state, (P_1=-1.0, P_2=-3.0, PON=2.75, DON=0.25, XON=1.0))
     test_tendencies(
         model, (P_1=0.0, P_2=3.0, PON=0.0, DON=0.0, XON=0.0), (PON=2.25, DON=0.0, XON=0.75)
     )
-    @test_throws r"mortality.*P_2.*1\.05" construct(
-        definition; parameter_overrides=(share=(P_2=0.80,),)
-    )
-    for value in (-0.1, 1.1, Inf, NaN)
-        @test_throws "unit_interval" construct(
-            definition; parameter_overrides=(share=(P_2=value,),)
-        )
+    active = Agate.Runtime.active_parameters(model; share=(:P_2,))
+    update(p) = Agate.Runtime.parameterized(model, p; active_parameters=active)
+    problem(p) = Agate.Runtime.ode_problem(model, state, 1.0; p, active_parameters=active)
+    expected = (P_1=-1.0, P_2=-3.0, PON=1.25, DON=1.75, XON=1.0)
+    test_tendencies(update([0.25]), state, expected)
+    prob = problem([0.25])
+    du = similar(prob.u0)
+    prob.f(du, prob.u0, prob.p, 0.0)
+    @test du == [expected[t] for t in required_biogeochemical_tracers(model)]
+
+    # Only P_2 is active. Its share must still leave room for the fixed 0.25.
+    build(p) = construct(definition; parameter_overrides=(share=(P_2=only(p),),))
+    for apply in (build, update, problem)
+        @test_throws r"mortality.*P_2.*1\.05" apply([0.80])
+        for value in (-0.1, 1.1, Inf, NaN)
+            @test_throws "unit_interval" apply([value])
+        end
     end
+
+    # Z shares the parameter but has no fixed fraction in its own split.
+    z_products = Products(
+        (solid=:PON, dissolved=:DON);
+        fractions=(solid=:share,),
+        fraction_axes=(solid=:plankton,),
+    )
+    z_loss = Mortality(
+        LinearMortality(); plankton=:Z, bindings=(rate=:z_rate,), products=z_products
+    )
+    shared = ModelDefinition(;
+        components=(; Z=nitrogen_plankton([4.0]), components...),
+        processes=(; mortality, z_loss),
+        parameter_definitions=(;
+            definition.parameter_definitions..., z_rate=Parameter(1.0)
+        ),
+    )
+    overrides = (share=(P_2=0.75, Z_1=1.0, P_1=0.5),)
+    test_tendencies(
+        construct(shared; parameter_overrides=overrides),
+        (; state..., Z_1=2.0),
+        (PON=4.75, DON=0.25, XON=1.0, Z_1=-2.0),
+    )
 
     growth = Growth(; plankton=:P, reference_resource=:DON, products)
     @test_throws "scalar product fractions" Agate.Processes.canonicalize_model(

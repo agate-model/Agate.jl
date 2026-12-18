@@ -43,6 +43,37 @@ function rehashed(f::Function, x)
     end
 end
 
+function Agate.Library.Allometry.allometric_relationship_identifier(
+    ::typeof(mortality_share)
+)
+    return :mortality_share
+end
+function Agate.Library.Allometry.allometric_relationship_from_identifier(
+    ::Val{:mortality_share}
+)
+    return mortality_share
+end
+
+@testset "Indexed mortality fractions survive recipe replay" begin
+    family = TestMortalityFamily()
+    state = (PON=0.0, DON=0.0, P_1=2.0, P_2=3.0)
+    law = AllometricParam(mortality_share; half_saturation=3.0)
+    for share in ((P_2=0.75, P_1=0.25), law)
+        model, recipe = construct_plus_recipe(family; parameter_overrides=(; share))
+        document = encode_recipe(recipe)
+        decoded = decode_recipe(document)
+        @test encode_recipe(decoded) == document
+        replayed = construct(family, decoded)
+        @test replayed.parameters == model.parameters
+        @test replayed.parameters.share == [0.25, 0.75]
+        for bgc in (model, replayed)
+            test_tendencies(bgc, state, (PON=2.5, DON=1.5, P_1=-1.0, P_2=-3.0))
+            @test diagnostic_at(bgc, state, Agate.Diagnostics.MortalityLoss) ==
+                (MortalityLoss_P_1=1.0, MortalityLoss_P_2=3.0)
+        end
+    end
+end
+
 @testset "Generic model-family recipe serialization and replay" begin
     family = TestNPZFamily()
     pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))

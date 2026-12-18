@@ -131,9 +131,18 @@ end
 
 @testset "Bundled Onyx scientific rates" begin
     bgc = Onyx.construct()
-    state = (0, 0, 0, 0, 7.0, 0.2, 0.01, 0.1, 0.01, 0.02, 100.0)
+    tracers = (N=7.0, D=0.2, P_1=0.01, P_2=0.1, Z_1=0.01, Z_2=0.02)
+    state = (0, 0, 0, 0, values(tracers)..., 100.0)
     tendencies = values(model_tendencies(bgc, state))
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
+
+    net = diagnostic_at(bgc, tracers, Agate.Diagnostics.Mortality; auxiliary=(PAR=100.0,))
+    losses = diagnostic_at(
+        bgc, tracers, Agate.Diagnostics.MortalityLoss; auxiliary=(PAR=100.0,)
+    )
+    fraction = bgc.parameters.mortality_export_fraction
+    @test net.Mortality_N ≈ fraction * sum(values(losses))
+    @test net.Mortality_D ≈ (1 - fraction) * sum(values(losses))
 
     # With plankton absent, detritus remineralization is the only active process.
     detritus_only = (0, 0, 0, 0, 7.0, 0.2, 0.0, 0.0, 0.0, 0.0, 100.0)
