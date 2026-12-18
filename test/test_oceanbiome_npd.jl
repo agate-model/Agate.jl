@@ -9,6 +9,7 @@ using Oceananigans.Biogeochemistry:
 using OceanBioME.Models.NutrientsPlanktonDetritusModels:
     DissolvedParticulate,
     LOBSTER,
+    NPZD,
     NutrientsPlanktonDetritus,
     nutrient_uptake,
     solid_waste,
@@ -291,18 +292,22 @@ end
     @test uptake(:NO₃) ≈ 1.0
     @test uptake(:NH₄) == 0
     @test npd(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, (;)) ≈ 1.0
+    @test all(iszero, waste_fluxes(grid, npd, fields, (;)))
 
     # Unused exchange channels are absent in a model with no waste pools.
-    bare = npzd_model(; grid)
     wrapper = NPDPlankton(
-        bare;
+        npzd_model(; grid);
         owned_components=(:P, :Z),
         phytoplankton_components=(:P,),
-        nutrient_tracers=(:N, :D),
+        nutrient_tracers=(:N,),
+        consumed_detritus=(:D,),
         settings,
     )
-    @test all(iszero, waste_fluxes(grid, npd, fields, (;)))
     @test Set(required_biogeochemical_tracers(wrapper)) == Set((:P_1, :P_2, :Z_1, :Z_2))
+    bare = NPZD(grid; plankton=wrapper).underlying_biogeochemistry
+    bare_fields = map(npd_test_cell, npzd_state())
+    @test Set(required_biogeochemical_tracers(bare)) == Set(keys(bare_fields))
+    @test all(iszero, waste_fluxes(grid, bare, bare_fields, (PAR=npd_test_cell(100.0),)))
 
     # The composed OceanBioME boundary conserves nitrogen across all hooks.
     runtime = Agate.Construction.construct(npd_test_definition(); grid)

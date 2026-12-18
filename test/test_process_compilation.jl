@@ -83,12 +83,16 @@ end
         destination=:sink,
         bindings=(rate=(source=:transfer_rate,),),
     )
-    for processes in ((duplicate_transfer=transfer,), (first=decay, second=decay))
+    for (processes, kind) in (
+        ((duplicate_transfer=transfer,), ExtensionTransfer),
+        ((first=decay, second=decay), Agate.Processes.Remineralization),
+    )
         duplicate = Agate.Construction.construct(
             ModelDefinition(; components, processes, parameter_definitions)
         )
         records = Agate.Introspection.realized_rate_records(duplicate)
         @test length(records) == 2
+        @test length(Agate.Introspection.realized_rate_records(duplicate, kind)) == 2
         @test Set(record.process for record in records) == Set(keys(processes))
         test_tendencies(duplicate, state, (source=-2.0, sink=2.0); rtol=0)
         @test diagnostic_at(duplicate, state, Tendency) ==
