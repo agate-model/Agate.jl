@@ -225,6 +225,53 @@ end
     @test Agate.Runtime.realize_parameters(fixed, [0.4]) == [0.4]
 end
 
+@testset "Mixed scalar and indexed product fractions" begin
+    components = (
+        P=nitrogen_plankton([1.0, 2.0]),
+        DON=Pool(:nitrogen),
+        PON=Pool(:nitrogen),
+        XON=Pool(:nitrogen),
+    )
+    destinations = (solid=:PON, dissolved=:DON, other=:XON)
+    fractions = (other=:fixed, solid=:share)
+    for fraction_axes in ((unknown=:plankton,), (dissolved=:plankton,), (solid=:consumer,))
+        @test_throws ArgumentError Products(destinations; fractions, fraction_axes)
+    end
+    products = Products(destinations; fractions, fraction_axes=(solid=:plankton,))
+    mortality = Mortality(LinearMortality(); plankton=:P, products)
+    definition = ModelDefinition(;
+        components,
+        processes=(; mortality),
+        parameter_definitions=(
+            rate=Parameter([0.5, 1.0]), fixed=Parameter(0.25), share=Parameter(0.5)
+        ),
+    )
+    model = construct(definition; parameter_overrides=(share=(P_2=0.75,),))
+    @test model.parameters.fixed == 0.25
+    @test model.parameters.share == [0.5, 0.75]
+    test_tendencies(
+        model,
+        (P_1=2.0, P_2=3.0, PON=0.0, DON=0.0, XON=0.0),
+        (P_1=-1.0, P_2=-3.0, PON=2.75, DON=0.25, XON=1.0),
+    )
+    test_tendencies(
+        model, (P_1=0.0, P_2=3.0, PON=0.0, DON=0.0, XON=0.0), (PON=2.25, DON=0.0, XON=0.75)
+    )
+    @test_throws r"mortality.*P_2.*1\.05" construct(
+        definition; parameter_overrides=(share=(P_2=0.80,),)
+    )
+    for value in (-0.1, 1.1, Inf, NaN)
+        @test_throws "unit_interval" construct(
+            definition; parameter_overrides=(share=(P_2=value,),)
+        )
+    end
+
+    growth = Growth(; plankton=:P, reference_resource=:DON, products)
+    @test_throws "scalar product fractions" Agate.Processes.canonicalize_model(
+        ModelDefinition(; components, processes=(; growth))
+    )
+end
+
 struct ProductFractionDefault end
 function Agate.Parameters.derive_default(
     ::ProductFractionDefault, ::ModelDefinition, ::Any, params::NamedTuple

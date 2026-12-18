@@ -168,12 +168,17 @@ end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)
 end
+function _product_fraction_requirement(products::Products, product::Symbol)
+    axis = get(products.fraction_axes, product, nothing)
+    axes = isnothing(axis) ? () : (axis,)
+    return ParameterRequirement(:fraction, axes; qualify=:product, domain=:unit_interval)
+end
+
 function parameter_requirements(products::Products)
-    return if length(products.destinations) == 1
-        ()
-    else
-        (ParameterRequirement(:fraction; qualify=:product, domain=:unit_interval),)
+    requirements = map(keys(products.fractions)) do product
+        return _product_fraction_requirement(products, product)
     end
+    return Tuple(unique(requirements))
 end
 
 """Resolved setup-time mapping from one local parameter requirement to model storage.

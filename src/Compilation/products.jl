@@ -5,16 +5,19 @@ function _product_fraction_ref(named::CanonicalProcess, product::Symbol)
 end
 
 function _product_fraction_operand(
-    context::CompileContext, named::CanonicalProcess, product::Symbol
+    context::CompileContext,
+    named::CanonicalProcess,
+    product::Symbol,
+    axis_positions::NamedTuple,
 )
     ref = _product_fraction_ref(named, product)
-    isnothing(ref) || return parameter_operand(ref, context)
+    isnothing(ref) || return parameter_operand(ref, context, axis_positions)
 
     fraction_refs = named.binding_refs.products.fractions
     isempty(fraction_refs) && return nothing
     operands = Tuple(
-        parameter_operand(getproperty(fraction_refs, name).fraction, context) for
-        name in keys(fraction_refs)
+        parameter_operand(refs.fraction, context, axis_positions) for
+        refs in values(fraction_refs)
     )
     return ComplementOp(operands)
 end
@@ -42,11 +45,12 @@ function _product_routes_for_element(
     product_targets::NamedTuple,
     context::CompileContext,
     element::Symbol;
+    axis_positions::NamedTuple=NamedTuple(),
     suffix::Tuple=(),
 )
     routes = Pair[]
     for (product, targets) in pairs(product_targets)
-        fraction = _product_fraction_operand(context, named, product)
+        fraction = _product_fraction_operand(context, named, product, axis_positions)
         target = _scalar_component_target(context.layout, getproperty(targets, element))
         push!(routes, target => _product_weight(fraction; suffix))
     end

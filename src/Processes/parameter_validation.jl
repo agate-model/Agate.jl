@@ -48,6 +48,7 @@ end
 struct ProductFractionConstraint{Terms}
     terms::Terms
     process::Symbol
+    entity::Union{Nothing,Symbol}
 end
 
 """One prey-consumer elemental-ratio equality on realized plankton entities."""
@@ -85,9 +86,10 @@ function _validate_parameter_constraint(parameters, constraint::ProductFractionC
     fractions = map(reference -> _parameter_value(parameters, reference), constraint.terms)
     total = sum(fractions)
     zero(total) <= total <= one(total) && return nothing
+    entity = isnothing(constraint.entity) ? "" : " entity :$(constraint.entity)"
     return throw(
         ArgumentError(
-            "product fractions for process :$(constraint.process) sum to $total; expected a value " *
+            "product fractions for process :$(constraint.process)$entity sum to $total; expected a value " *
             "in [0, 1] so the omitted product receives a conservative remainder",
         ),
     )
@@ -184,17 +186,28 @@ function _append_factor_constraints!(
     return nothing
 end
 
-function _append_product_constraints!(constraints, definition, named)
+function _append_product_constraints!(constraints, definition, layout, plan, named)
     products = process_products(named.process)
-    (isnothing(products) || length(products.destinations) == 1) && return nothing
-    terms = Tuple(
-        begin
-            refs = getproperty(named.binding_refs.products.fractions, product)
-            binding = _bindings_from_refs(definition, refs).fraction
-            ParameterValueRef(binding.parameter, ())
-        end for product in keys(products.fractions)
-    )
-    push!(constraints, ProductFractionConstraint(terms, process_id(named)))
+    (isnothing(products) || isempty(products.fractions)) && return nothing
+    bindings = map(values(named.binding_refs.products.fractions)) do refs
+        return _bindings_from_refs(definition, refs).fraction
+    end
+    entities = if isempty(products.fraction_axes)
+        (nothing,)
+    else
+        _layout_axis_entities(layout, participants(named).plankton)
+    end
+    for entity in entities
+        terms = map(bindings) do binding
+            indices = if isempty(binding.axes)
+                ()
+            else
+                (parameter_storage_index(plan, binding.parameter, 1, entity),)
+            end
+            return ParameterValueRef(binding.parameter, indices)
+        end
+        push!(constraints, ProductFractionConstraint(terms, process_id(named), entity))
+    end
     return nothing
 end
 
@@ -285,7 +298,7 @@ function parameter_constraints(
                 formulation(named),
             )
         end
-        _append_product_constraints!(constraints, definition, named)
+        _append_product_constraints!(constraints, definition, layout, plan, named)
         _append_matching_composition_constraints!(
             constraints, definition, layout, plan, named
         )

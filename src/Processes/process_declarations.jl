@@ -3,11 +3,25 @@
 """Conservative allocation of one process flux among named destinations.
 
 An element-to-pool mapping routes each represented Element from a plankton component.
-For `N` products, declare `N - 1` fractions; the last receives the balance.
+For `N` products, bind exactly `N - 1` fractions. The product omitted from
+`fractions` receives the balance, regardless of destination order.
+
+Fractions are scalar by default. For `Mortality`, set `fraction_axes` for each
+fraction that varies by dying plankton class. Scalar and indexed fractions
+can be combined and must sum to at most one for each class.
+
+```julia
+Products(
+    (solid=:PON, dissolved=:DON);
+    fractions=(solid=:mortality_particulate_fraction,),
+    fraction_axes=(solid=:plankton,),
+)
+```
 """
-struct Products{Destinations,Fractions}
+struct Products{Destinations,Fractions,FractionAxes}
     destinations::Destinations
     fractions::Fractions
+    fraction_axes::FractionAxes
 end
 
 function _canonical_product_destination(destination)
@@ -28,7 +42,11 @@ function _canonical_product_destination(destination)
     return NamedTuple{Tuple(names)}(Tuple(getproperty(destination, name) for name in names))
 end
 
-function Products(destinations::NamedTuple; fractions::NamedTuple=NamedTuple())
+function Products(
+    destinations::NamedTuple;
+    fractions::NamedTuple=NamedTuple(),
+    fraction_axes::NamedTuple=NamedTuple(),
+)
     isempty(destinations) && throw(ArgumentError("product destinations cannot be empty"))
 
     destination_names = sort!(collect(keys(destinations)); by=String)
@@ -80,9 +98,23 @@ function Products(destinations::NamedTuple; fractions::NamedTuple=NamedTuple())
         )
     end
 
-    return Products(canonical_destinations, canonical_fractions)
+    for (product, axis) in pairs(fraction_axes)
+        hasproperty(canonical_fractions, product) || throw(
+            ArgumentError(
+                "product :$product in `fraction_axes` must have an explicit fraction"
+            ),
+        )
+        axis === :plankton ||
+            throw(ArgumentError("fraction axis for product :$product must be :plankton"))
+    end
+    return Products(
+        canonical_destinations, canonical_fractions, _canonical_namedtuple(fraction_axes)
+    )
 end
 
+function Products(destinations::NamedTuple, fractions::NamedTuple)
+    return Products(destinations; fractions)
+end
 Products(destination::Symbol) = Products((product=destination,))
 
 function authored_parameter_bindings(products::Products)

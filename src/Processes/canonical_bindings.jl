@@ -76,10 +76,10 @@ function _append_parameter_uses!(
     path::Tuple,
     node;
     context::NamedTuple=NamedTuple(),
+    requirements=parameter_requirements(_requirement_source(node)),
 )
-    requirements = parameter_requirements(_requirement_source(node))
     names = Tuple(requirement.name for requirement in requirements)
-    bindings = _resolve_authored_bindings(node)
+    bindings = _resolve_authored_bindings(node, requirements)
     refs = Vector{Int}(undef, length(requirements))
     for i in eachindex(requirements)
         requirement = requirements[i]
@@ -131,11 +131,24 @@ function _collect_product_binding_refs!(
     path::Tuple,
     products::Products,
 )
+    if !isempty(products.fraction_axes) && !(named.process isa Mortality)
+        throw(
+            ArgumentError(
+                "process :$(process_id(named)) only supports scalar product fractions"
+            ),
+        )
+    end
     fraction_names = keys(products.fractions)
     fractions = NamedTuple{fraction_names}(
         Tuple(
             _append_parameter_uses!(
-                uses, seen, named, path, products; context=(product=product,)
+                uses,
+                seen,
+                named,
+                path,
+                products;
+                context=(product=product,),
+                requirements=(_product_fraction_requirement(products, product),),
             ) for product in fraction_names
         ),
     )
