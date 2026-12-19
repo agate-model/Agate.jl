@@ -220,8 +220,7 @@ function _append_matching_composition_constraints!(
     constraints, definition, layout, plan, named
 )
     process = named.process
-    process isa Consumption && uses_living_interactions(process.formulation) ||
-        return nothing
+    process isa Consumption && process.formulation isa GrazingFormulation || return nothing
 
     for consumer in process.consumers
         consumer_composition = composition(getproperty(definition.components, consumer))

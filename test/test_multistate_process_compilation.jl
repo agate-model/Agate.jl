@@ -1,4 +1,5 @@
-using Agate.Diagnostics: GrowthRelease, Biosynthesis
+using Agate.Diagnostics:
+    GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -7,6 +8,7 @@ using Agate.Processes:
     Consumption,
     Growth,
     HeterotrophicConsumption,
+    IvlevGrazing,
     LinearGrazing,
     LinearMortality,
     Monod,
@@ -651,6 +653,11 @@ end
             (maximum_rate=Parameter(1.0), half_saturation=Parameter(1.0)),
             2 / 3,
         ),
+        (
+            IvlevGrazing(),
+            (maximum_rate=Parameter(1.0), ivlev_coefficient=Parameter(0.5)),
+            1 - exp(-1.0),
+        ),
         (LinearGrazing(), (rate=Parameter(1.0),), 2.0),
     )
         definition = ModelDefinition(;
@@ -674,6 +681,18 @@ end
                 DON=0.1 * ingestion,
                 DOP=0.005 * ingestion,
             ),
+        )
+
+        records = Agate.Introspection.realized_rate_records(model, :grazing)
+        links = [(r.participants.consumer, r.participants.resource) for r in records]
+        @test sort(links) == [(:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)]
+
+        diagnostics = diagnostic_at(model, state, (GrazingLoss, GrazingGain))
+        @test keys(diagnostics) ==
+            (:GrazingLoss_P_1, :GrazingLoss_P_2, :GrazingGain_Z_1, :GrazingGain_Z_2)
+        @test all(isapprox.(values(diagnostics), (ingestion, 0, ingestion / 2, 0)))
+        @test_throws ArgumentError Agate.Diagnostics.biogeochemical_diagnostics(
+            model, HeterotrophicProduction
         )
 
         if formulation isa PreferentialGrazing

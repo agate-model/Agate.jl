@@ -224,7 +224,7 @@ function process_facts(process::Consumption, id::Symbol, components::NamedTuple)
         ),
     )
 
-    if uses_living_interactions(process.formulation)
+    if process.formulation isa GrazingFormulation
         resources = Tuple(
             _resolve_reference_state(components, resource, id, "living resource") for
             resource in process.resources

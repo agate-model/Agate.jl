@@ -373,6 +373,10 @@ end
     state = (P_1=2.0, D=0.0)
     routes = only(Agate.Introspection.realized_rate_records(bgc, Grazing)).routes
     @test sort([route.sign for route in routes if route.target === :P_1]) == [-1, 1]
+    terms = process_terms(bgc, Grazing)
+    @test keys(terms) == (:P_1, :D)
+    inputs = model_inputs(bgc, state)
+    @test all(isapprox.(map(term -> term(bgc, inputs), terms.P_1), (-0.8, 0.48)))
     for (selector, expected) in
         ((GrazingLoss, 0.8), (GrazingGain, 0.48), (Grazing, -0.32), (Tendency, -0.32))
         @test only(diagnostic_at(bgc, state, selector; tracer=:P_1)) ≈ expected
@@ -459,6 +463,7 @@ end
     @test Array(shorthand) ≈ Array(selected)[1:(end - 1), :]
     expected = 2 .* (1 .- exp.(-0.25 .* selected.t))
     @test base[:P_1, :] ≈ 2 .- expected
+    @test all(iszero, base[:inert, :])
     @test selected[:MortalityLoss_P_1, :] ≈ expected
     @test selected[:Mortality_P_1, :] ≈ -expected
     @test shorthand[:MortalityLoss_P_1, :] ≈ expected

@@ -28,6 +28,7 @@ using ..Processes:
     HeterotrophicConsumption,
     CanonicalProcess,
     process_id,
+    GrazingFormulation,
     PreferentialGrazing,
     IvlevGrazing,
     LinearGrazing,

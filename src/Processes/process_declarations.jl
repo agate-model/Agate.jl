@@ -205,6 +205,9 @@ end
 
 authored_parameter_bindings(process::NutrientUptake) = process.bindings
 
+const GrazingFormulation = Union{PreferentialGrazing,IvlevGrazing,LinearGrazing}
+const ConsumptionFormulation = Union{GrazingFormulation,HeterotrophicConsumption}
+
 """Consumer-resource process with optional factors and unassimilated products.
 
 For `PreferentialGrazing` and `IvlevGrazing`, `maximum_rate` is one consumer-level ingestion
@@ -215,11 +218,7 @@ consumption process routes multi-element unassimilated products from multiple re
 its destinations cover the union of their represented Elements.
 """
 struct Consumption{
-    Formulation<:Union{
-        PreferentialGrazing,IvlevGrazing,LinearGrazing,HeterotrophicConsumption
-    },
-    Factors<:NamedTuple,
-    ProductRouting,
+    Formulation<:ConsumptionFormulation,Factors<:NamedTuple,ProductRouting
 } <: AbstractProcess
     formulation::Formulation
     consumers::Tuple
@@ -230,9 +229,7 @@ struct Consumption{
 end
 
 function Consumption(
-    formulation::Union{
-        PreferentialGrazing,IvlevGrazing,LinearGrazing,HeterotrophicConsumption
-    };
+    formulation::ConsumptionFormulation;
     consumers,
     resources,
     factors::NamedTuple=NamedTuple(),
@@ -255,8 +252,8 @@ end
 
 authored_parameter_bindings(process::Consumption) = process.bindings
 
-"""Type alias for living-prey consumption (linear or preferential grazing)."""
-const Grazing = Consumption{<:Union{LinearGrazing,PreferentialGrazing,IvlevGrazing}}
+"""Type alias for living-prey consumption."""
+const Grazing = Consumption{<:GrazingFormulation}
 
 """Plankton mortality process with optional multiplicative factors and products.
 
@@ -340,12 +337,6 @@ process_products(::AbstractProcess) = nothing
 process_products(process::Union{Growth,Consumption,Mortality}) = process.products
 product_path(::Union{Growth,Mortality}) = (:products,)
 product_path(::Consumption) = (:unassimilated_products,)
-
-"""Whether a consumer-resource formulation uses living consumer-prey interaction matrices."""
-uses_living_interactions(::AbstractFormulation) = false
-uses_living_interactions(::PreferentialGrazing) = true
-uses_living_interactions(::IvlevGrazing) = true
-uses_living_interactions(::LinearGrazing) = true
 
 """Return canonical participant roles for an authored scientific process."""
 function participants(process::Growth)

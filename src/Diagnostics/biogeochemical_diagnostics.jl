@@ -61,7 +61,7 @@ function process_terms(
     process isa Symbol &&
         !any(entry -> _process_matches(entry, process), entries) &&
         throw(ArgumentError("Unknown process :$process."))
-    fluxes = Pair[]
+    groups = flux_groups()
     for entry in entries
         _process_matches(entry, process) &&
         filter(entry.process_type, entry.factor_definitions) || continue
@@ -111,11 +111,11 @@ function process_terms(
                         _specific_rate(rate, rate_participants, denominator, entry.name)
                     end
                 end
-                push!(fluxes, target => FluxTerm(rate, weight))
+                add_flux!(groups, target, rate, weight)
             end
         end
     end
-    return group_fluxes(Tuple(fluxes))
+    return grouped_terms(groups)
 end
 
 # Built-ins use the same term selection and extension hook as model providers.
@@ -233,11 +233,6 @@ end
 
 # Factor diagnostics evaluate the same compiled FactorOps, including individual
 # nutrient responses within a combined nutrient limitation. They are dimensionless.
-struct DiagnosticFactor{F}
-    factor::F
-end
-@inline (f::DiagnosticFactor)(bgc, args) = factor_op_value(f.factor, bgc, args)
-
 function _factor_terms!(
     labels, terms, process, tracer, selector, definitions, operations, path=()
 )
@@ -245,7 +240,7 @@ function _factor_terms!(
         factor_path = (path..., name)
         if definition isa selector
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
-            push!(terms, (DiagnosticFactor(op),))
+            push!(terms, (op,))
         end
         subfactors = factor_subfactors(definition)
         isempty(subfactors) || _factor_terms!(

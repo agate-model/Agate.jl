@@ -275,9 +275,7 @@ function _shared_consumption_operands(
     return (total_substrate_availability,)
 end
 
-_consumption_rate_appender(::PreferentialGrazing) = _living_consumption_rates!
-_consumption_rate_appender(::IvlevGrazing) = _living_consumption_rates!
-_consumption_rate_appender(::LinearGrazing) = _living_consumption_rates!
+_consumption_rate_appender(::GrazingFormulation) = _living_consumption_rates!
 _consumption_rate_appender(::HeterotrophicConsumption) = _heterotrophic_consumption_rates!
 
 function process_rate_specs(
