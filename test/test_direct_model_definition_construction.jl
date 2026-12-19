@@ -62,6 +62,7 @@ end
             size(bgc.parameters.assimilation_matrix) ==
             (0, Int(active_P))
         @test isempty(process_terms(bgc, Agate.Diagnostics.Grazing))
+        @test isempty(Agate.Runtime.active_parameters(bgc; palatability_matrix=true))
 
         state = NamedTuple{tracers}(ntuple(_ -> 1.0, length(tracers)))
         auxiliary = active_P ? (PAR=100.0,) : (;)
@@ -173,18 +174,32 @@ end
         ),
         assimilation_efficiency=ConstructionParameter(0.5; axes=:consumer),
     )
+    # Z2 also feeds on P1. Its repeated P2 link must keep its first position.
+    overlap = Consumption(
+        PreferentialGrazing();
+        consumers=:Z2,
+        resources=(:P1, :P2),
+        bindings=(; common..., assimilation=:assimilation_other),
+    )
     bgc = construct(
-        ModelDefinition(; components, processes, parameter_definitions);
-        parameter_overrides=(assimilation_efficiency=[0.7],),
+        ModelDefinition(;
+            components, processes=(; processes..., overlap), parameter_definitions
+        );
+        parameter_overrides=(
+            assimilation_efficiency=[0.7], palatability_shared=[0.1 0.2; 0.0 0.4]
+        ),
     )
 
     @test bgc.parameters.assimilation_local == fill(0.7, 1, 1)
     shared = Agate.Introspection.interaction_matrix(bgc, :palatability_shared)
-    @test Set(shared.edges) == Set(((:Z1_1, :P1_1), (:Z2_1, :P2_1)))
+    @test shared.edges == [(:Z1_1, :P1_1), (:Z2_1, :P2_1), (:Z2_1, :P1_1)]
     active = Agate.Runtime.active_parameters(bgc; palatability_shared=true)
-    @test active.labels ==
-        ("palatability_shared[Z1_1, P1_1]", "palatability_shared[Z2_1, P2_1]")
-    @test active.values == [0.5, 0.5]
+    @test active.labels == (
+        "palatability_shared[Z1_1, P1_1]",
+        "palatability_shared[Z2_1, P2_1]",
+        "palatability_shared[Z2_1, P1_1]",
+    )
+    @test active.values == [0.1, 0.4, 0.0]
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         bgc; palatability_shared=((:Z1_1, :P2_1),)
     )

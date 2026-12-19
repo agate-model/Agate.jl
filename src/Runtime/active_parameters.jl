@@ -364,21 +364,24 @@ function _parameter_indices(name, metadata, selector; applicable=nothing)
     if isnothing(applicable)
         applicable = naxes == 1 ? only(metadata.labels) : metadata.applicability
     end
-    selection = selector === true ? applicable : selector
-    selection isa Tuple && allunique(selection) || throw(
-        ArgumentError("select distinct entries of :$name with true or a tuple of labels"),
-    )
-    return map(selection) do entry
-        valid = if naxes == 1
-            entry isa Symbol
-        else
-            entry isa Tuple && length(entry) == naxes && all(x -> x isa Symbol, entry)
-        end
-        valid && entry in applicable || throw(
+    if selector === true
+        selector = applicable
+    else
+        selector isa Tuple && allunique(selector) || throw(
             ArgumentError(
-                "entry $entry is not applicable to :$name; expected one of $applicable"
+                "select distinct entries of :$name with true or a tuple of labels"
             ),
         )
+        label_type = naxes == 1 ? Symbol : NTuple{naxes,Symbol}
+        for entry in selector
+            entry isa label_type && entry in applicable || throw(
+                ArgumentError(
+                    "entry $entry is not applicable to :$name; expected one of $applicable",
+                ),
+            )
+        end
+    end
+    return map(selector) do entry
         labels = naxes == 1 ? (entry,) : entry
         return map(metadata.labels, labels) do axis, label
             return findfirst(==(label), axis)

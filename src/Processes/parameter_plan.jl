@@ -129,9 +129,10 @@ end
 function _parameter_applicability(naxes::Int, axis_entities::Tuple)
     naxes == 2 || return ()
     edges = Tuple{Symbol,Symbol}[]
-    for entities in axis_entities, row in entities[1], column in entities[2]
+    seen = Set{eltype(edges)}()
+    for (rows, columns) in axis_entities, row in rows, column in columns
         edge = (row, column)
-        edge in edges || push!(edges, edge)
+        in!(edge, seen) || push!(edges, edge)
     end
     return Tuple(edges)
 end
