@@ -107,7 +107,7 @@ end
         absorbed_light; current_ratio, target_ratio, maximum_ratio, acclimation_rate)
 
 Compute the signed chlorophyll tendency from synthesis and relaxation
-using the [Geider formulation in Darwin3](https://github.com/barbara42/dar_one_config/blob/4629088e1c0ea752ca820ae655a04588c25d0d50/code/darwin_plankton.F#L643-L758).
+using the Geider formulation in Darwin3.
 
 ```math
 \\dot B = \\frac{\\theta_{\\max} P_C}{A \\theta_*} G
