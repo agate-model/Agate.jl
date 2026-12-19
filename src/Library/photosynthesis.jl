@@ -2,6 +2,7 @@
 module Photosynthesis
 
 export smith_light_limitation, geider_light_response, exponential_light_limitation
+export geider_target_chlorophyll_ratio, geider_chlorophyll_synthesis
 
 """
     smith_light_limitation(PAR, alpha, maximum_rate)
@@ -72,6 +73,73 @@ The light response follows the phytoplankton growth and acclimation model of
     maximum_rate == zero(maximum_rate) && return zero(maximum_rate)
     return one(maximum_rate) -
            exp((-alpha * chlorophyll_to_carbon_ratio * PAR) / maximum_rate)
+end
+
+"""
+    geider_target_chlorophyll_ratio(absorbed_light, capacity, minimum_ratio, maximum_ratio)
+
+Compute the target chlorophyll-to-carbon ratio for photoacclimation.
+
+```math
+\\theta_* = \\operatorname{clamp}\\left(
+    \\frac{\\theta_{\\max}}{1 + \\theta_{\\max} A / (2 M)},
+    \\theta_{\\min}, \\theta_{\\max}\\right)
+```
+
+`absorbed_light` is the chlorophyll-specific rate
+``A = \\sum_\\lambda \\alpha_\\lambda I_\\lambda``.
+`capacity` is the carbon-specific rate ``M`` before light limitation.
+A nonpositive capacity gives the minimum ratio. At positive capacity,
+darkness gives the maximum ratio.
+"""
+@inline function geider_target_chlorophyll_ratio(
+    absorbed_light, capacity, minimum_ratio, maximum_ratio
+)
+    capacity > zero(capacity) || return minimum_ratio
+    target =
+        maximum_ratio /
+        (one(maximum_ratio) + maximum_ratio * absorbed_light / (2 * capacity))
+    return clamp(target, minimum_ratio, maximum_ratio)
+end
+
+"""
+    geider_chlorophyll_synthesis(carbon, carbon_growth, specific_photosynthesis,
+        absorbed_light; current_ratio, target_ratio, maximum_ratio, acclimation_rate)
+
+Compute the signed chlorophyll tendency from synthesis and relaxation
+using the [Geider formulation in Darwin3](https://github.com/barbara42/dar_one_config/blob/4629088e1c0ea752ca820ae655a04588c25d0d50/code/darwin_plankton.F#L643-L758).
+
+```math
+\\dot B = \\frac{\\theta_{\\max} P_C}{A \\theta_*} G
+       + k (\\theta_* - \\theta) X
+```
+
+`carbon` is biomass ``X``, `carbon_growth` is its volumetric growth rate ``G``,
+and `specific_photosynthesis` is the carbon-specific rate ``P_C`` evaluated
+at the current chlorophyll-to-carbon ratio ``\\theta``. The synthesis coefficient
+uses the target ratio ``\\theta_*`` from
+[`geider_target_chlorophyll_ratio`](@ref Agate.Library.Photosynthesis.geider_target_chlorophyll_ratio).
+When absorbed light ``A`` or the target ratio is nonpositive, only relaxation at
+rate ``k`` remains.
+"""
+@inline function geider_chlorophyll_synthesis(
+    carbon,
+    carbon_growth,
+    specific_photosynthesis,
+    absorbed_light;
+    current_ratio,
+    target_ratio,
+    maximum_ratio,
+    acclimation_rate,
+)
+    synthesis_ratio =
+        if absorbed_light > zero(absorbed_light) && target_ratio > zero(target_ratio)
+            maximum_ratio * specific_photosynthesis / (absorbed_light * target_ratio)
+        else
+            zero(maximum_ratio)
+        end
+    return synthesis_ratio * carbon_growth +
+           acclimation_rate * (target_ratio - current_ratio) * carbon
 end
 
 end # module

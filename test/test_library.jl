@@ -18,7 +18,11 @@ using Agate.Library.Nutrients:
     parker1993_limitation,
     quota_uptake_regulation
 using Agate.Library.Photosynthesis:
-    exponential_light_limitation, geider_light_response, smith_light_limitation
+    exponential_light_limitation,
+    geider_chlorophyll_synthesis,
+    geider_light_response,
+    geider_target_chlorophyll_ratio,
+    smith_light_limitation
 using Agate.Library.Predation: holling_type_ii
 
 @testset "Library" begin
@@ -74,6 +78,45 @@ end
     @test Agate.Library.Temperature.q10_temperature_factor(T(30), T(2), T(20)) == T(2)
     geider_response = geider_light_response(T(100), T(2e-6), T(2e-5), T(0.02))
     @test geider_response isa T
+end
+
+@testset "Geider photoacclimation" begin
+    target(light, capacity) = geider_target_chlorophyll_ratio(light, capacity, 0.1, 0.5)
+    @test target(4.0, 1.0) == 0.25
+    @test target(0.0, 1.0) == 0.5
+    @test target(40.0, 1.0) == target(0.0, 0.0) == 0.1
+
+    function synthesis(light, capacity, ratio; carbon=2.0)
+        specific = capacity * geider_light_response(light, 1.0, capacity, ratio)
+        return geider_chlorophyll_synthesis(
+            carbon,
+            carbon * specific,
+            specific,
+            light;
+            current_ratio=ratio,
+            target_ratio=target(light, capacity),
+            maximum_ratio=0.5,
+            acclimation_rate=0.2,
+        )
+    end
+    @test synthesis(4.0, 1.0, 0.125) ≈ (1 - exp(-0.5))^2 + 0.05
+    @test synthesis(4.0, 1.0, 0.5; carbon=0.0) == 0.0
+    @test synthesis(0.0, 1.0, 0.25) ≈ 0.1
+    @test synthesis(4.0, 0.0, 0.25) ≈ -0.06
+
+    # A zero target suppresses synthesis while existing pigment can still relax.
+    target_ratio = geider_target_chlorophyll_ratio(1.0f0, 0.0f0, 0.0f0, 0.5f0)
+    @test target_ratio === 0.0f0
+    @test geider_chlorophyll_synthesis(
+        1.0f0,
+        0.0f0,
+        0.0f0,
+        1.0f0;
+        current_ratio=0.25f0,
+        target_ratio,
+        maximum_ratio=0.5f0,
+        acclimation_rate=0.5f0,
+    ) === -0.125f0
 end
 
 @testset "Frank t-norm" begin
