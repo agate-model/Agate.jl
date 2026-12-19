@@ -97,7 +97,8 @@ using .DiagnosticMetrics
         state = (NO₃=7.0f0, P_1=0.01f0, P_2=0.03f0, Z_1=0.05f0)
         set!(model; state...)
         reference = Agate.Construction.construct(definition; scalar_type=Float32)
-        for (selector, specific) in ((NPP, false), (GrazingLoss, true))
+        for (selector, specific) in
+            ((NPP, false), (GrazingLoss, true), (Agate.Diagnostics.Light, false))
             rates = biogeochemical_diagnostics(reference, selector; tracer=:P_1, specific)
             field = only(biogeochemical_fields(model, selector; tracer=:P_1, specific))
             compute!(field)

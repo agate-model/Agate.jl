@@ -115,16 +115,16 @@ struct FactorOp{Formulation,Operands}
     operands::Operands
 end
 
-@inline function factor_op_value(factor::FactorOp, bgc, args)
+@inline function (factor::FactorOp)(bgc, args)
     values = operand_values(factor.operands, bgc, args)
     return factor_value(factor.formulation, values...)
 end
 
-@inline operand_value(factor::FactorOp, bgc, args) = factor_op_value(factor, bgc, args)
+@inline operand_value(factor::FactorOp, bgc, args) = factor(bgc, args)
 
 @inline apply_rate_factors(::Tuple{}, bgc, args, rate) = rate
 @inline function apply_rate_factors(factors::Tuple, bgc, args, rate)
-    value = factor_op_value(first(factors), bgc, args)
+    value = first(factors)(bgc, args)
     return apply_rate_factors(Base.tail(factors), bgc, args, rate * value)
 end
 

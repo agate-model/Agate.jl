@@ -300,9 +300,14 @@ end
     )
     bgc = construct(definition)
     state, auxiliary = (N=4.0, P_1=3.0), (PAR=2.0,)
-    factor = diagnostic_at(bgc, state, ExternalCompositeFactor; auxiliary)
-    @test only(values(factor)) ≈ 0.4
+    factors = diagnostic_at(bgc, state, AbstractFactor; auxiliary)
+    @test keys(factors) == (
+        :AbstractFactor_growth_P_1_environment,
+        :AbstractFactor_growth_P_1_environment_nutrient,
+    )
+    @test all(isapprox.(values(factors), (0.4, 0.8)))
     @test only(diagnostic_at(bgc, state, NutrientResponse; auxiliary)) ≈ 0.8
+    test_tendencies(bgc, state, (N=-2.4, P_1=2.4); auxiliary)
     modified = construct(definition; parameter_overrides=(; growth_capacity=4.0))
     @test only(values(diagnostic_at(modified, state, ExternalCompositeFactor; auxiliary))) ≈
         0.32
@@ -319,7 +324,6 @@ end
         ),
     )
     @test ForwardDiff.derivative(composite_response, 2.0) ≈ -0.06
-    @test length(Agate.Diagnostics.biogeochemical_diagnostics(bgc, AbstractFactor)) == 2
     @test_throws ArgumentError construct(
         definition; parameter_overrides=(minimum_scale=0.9,)
     )

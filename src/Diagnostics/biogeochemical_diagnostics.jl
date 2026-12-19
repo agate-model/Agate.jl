@@ -233,11 +233,6 @@ end
 
 # Factor diagnostics evaluate the same compiled FactorOps, including individual
 # nutrient responses within a combined nutrient limitation. They are dimensionless.
-struct DiagnosticFactor{F}
-    factor::F
-end
-@inline (f::DiagnosticFactor)(bgc, args) = factor_op_value(f.factor, bgc, args)
-
 function _factor_terms!(
     labels, terms, process, tracer, selector, definitions, operations, path=()
 )
@@ -245,7 +240,7 @@ function _factor_terms!(
         factor_path = (path..., name)
         if definition isa selector
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
-            push!(terms, (DiagnosticFactor(op),))
+            push!(terms, (op,))
         end
         subfactors = factor_subfactors(definition)
         isempty(subfactors) || _factor_terms!(

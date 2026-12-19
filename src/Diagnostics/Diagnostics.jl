@@ -13,7 +13,6 @@ using ..Compilation:
     operand_values,
     apply_rate_factors,
     _sum_fluxes,
-    factor_op_value,
     compiled_subfactors
 using ..Processes:
     specific_rate_roles, process_specific_rate, AbstractFactor, factor_subfactors
