@@ -11,6 +11,8 @@ using these formulations in a scientific model.
 Agate.Library.Photosynthesis.smith_light_limitation
 Agate.Library.Photosynthesis.exponential_light_limitation
 Agate.Library.Photosynthesis.geider_light_response
+Agate.Library.Photosynthesis.geider_target_chlorophyll_ratio
+Agate.Library.Photosynthesis.geider_chlorophyll_synthesis
 ```
 
 The [custom light-response tutorial](@ref custom_photoinhibition_example)
