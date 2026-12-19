@@ -135,41 +135,24 @@ function _scalar_component_target(layout::ModelLayout, component::Symbol)
     return only(tracers)
 end
 
-function _target_order(fluxes::Tuple)
-    targets = Symbol[]
-    for flux in fluxes
-        target = first(flux)
-        target in targets || push!(targets, target)
+# Diagnostics follow first encounter order. Equations use the declared tracer order.
+flux_groups() = (; targets=Symbol[], terms=Dict{Symbol,Vector{FluxTerm}}())
+
+function add_flux!(groups, target, rate, weight)
+    terms = get!(groups.terms, target) do
+        push!(groups.targets, target)
+        return FluxTerm[]
     end
-    return Tuple(targets)
+    push!(terms, FluxTerm(rate, weight))
+    return nothing
 end
 
-"""Group targeted runtime flux terms (`target => FluxTerm`) by concrete tracer."""
-function group_fluxes(fluxes::Tuple; target_order=nothing)
-    targets = isnothing(target_order) ? _target_order(fluxes) : Tuple(target_order)
-    if !isnothing(target_order)
-        unknown = Tuple(target for target in _target_order(fluxes) if !(target in targets))
-        isempty(unknown) || throw(
-            ArgumentError(
-                "process lowering produced fluxes for unrealized targets $unknown; " *
-                "targets must be concrete tracers in the realized layout",
-            ),
-        )
+function grouped_terms(groups, targets=Tuple(groups.targets))
+    terms = map(targets) do target
+        return Tuple(get(groups.terms, target, ()))
     end
-    grouped = ntuple(length(targets)) do i
-        target = targets[i]
-        return Tuple(last(flux) for flux in fluxes if first(flux) === target)
-    end
-    return NamedTuple{targets}(grouped)
+    return NamedTuple{targets}(terms)
 end
-
-"""Wrap one tracer's compiled terms in a concrete runtime equation."""
-function compile_tendency(terms::Tuple)
-    return isempty(terms) ? StaticZeroEquation() : StaticFluxEquation(terms)
-end
-
-"""Compile each grouped target flux tuple into a concrete tracer equation."""
-compile_tendencies(grouped::NamedTuple) = map(compile_tendency, grouped)
 
 """Group rate specifications by process, retaining its name, type and factors on the host."""
 function model_rate_specs_by_process(context::CompileContext)
@@ -183,15 +166,20 @@ function model_rate_specs_by_process(context::CompileContext)
     ]
 end
 
-function model_fluxes(processes::AbstractVector)
-    fluxes = Pair[]
-    for process in processes, spec in process.rate_specs, (target, weight) in spec.routes
-        push!(fluxes, target => FluxTerm(spec.rate, weight))
-    end
-    return Tuple(fluxes)
-end
-
 """Compile realized process rates into one static equation per requested concrete tracer."""
 function compile_model_tendencies(processes::AbstractVector; target_order::Tuple)
-    return compile_tendencies(group_fluxes(model_fluxes(processes); target_order))
+    groups = flux_groups()
+    for process in processes, spec in process.rate_specs, (target, weight) in spec.routes
+        add_flux!(groups, target, spec.rate, weight)
+    end
+    unknown = Tuple(setdiff(groups.targets, target_order))
+    isempty(unknown) || throw(
+        ArgumentError(
+            "process lowering produced fluxes for unrealized targets $unknown; " *
+            "targets must be concrete tracers in the realized layout",
+        ),
+    )
+    return map(grouped_terms(groups, target_order)) do terms
+        return isempty(terms) ? StaticZeroEquation() : StaticFluxEquation(terms)
+    end
 end

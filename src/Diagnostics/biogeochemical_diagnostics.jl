@@ -61,7 +61,7 @@ function process_terms(
     process isa Symbol &&
         !any(entry -> _process_matches(entry, process), entries) &&
         throw(ArgumentError("Unknown process :$process."))
-    fluxes = Pair[]
+    groups = flux_groups()
     for entry in entries
         _process_matches(entry, process) &&
         filter(entry.process_type, entry.factor_definitions) || continue
@@ -111,11 +111,11 @@ function process_terms(
                         _specific_rate(rate, rate_participants, denominator, entry.name)
                     end
                 end
-                push!(fluxes, target => FluxTerm(rate, weight))
+                add_flux!(groups, target, rate, weight)
             end
         end
     end
-    return group_fluxes(Tuple(fluxes))
+    return grouped_terms(groups)
 end
 
 # Built-ins use the same term selection and extension hook as model providers.
