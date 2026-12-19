@@ -683,11 +683,17 @@ end
             ),
         )
 
+        records = Agate.Introspection.realized_rate_records(model, :grazing)
+        links = [(r.participants.consumer, r.participants.resource) for r in records]
+        @test sort(links) == [(:Z_1, :P_1), (:Z_1, :P_2), (:Z_2, :P_1), (:Z_2, :P_2)]
+
         diagnostics = diagnostic_at(model, state, (GrazingLoss, GrazingGain))
         @test keys(diagnostics) ==
             (:GrazingLoss_P_1, :GrazingLoss_P_2, :GrazingGain_Z_1, :GrazingGain_Z_2)
         @test all(isapprox.(values(diagnostics), (ingestion, 0, ingestion / 2, 0)))
-        @test isempty(Agate.Diagnostics.diagnostic_terms(model, HeterotrophicProduction))
+        @test_throws ArgumentError Agate.Diagnostics.biogeochemical_diagnostics(
+            model, HeterotrophicProduction
+        )
 
         if formulation isa PreferentialGrazing
             one = Agate.Runtime.active_parameters(model; zoo_n2c=(:Z_2,))
