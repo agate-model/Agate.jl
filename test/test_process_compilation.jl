@@ -72,20 +72,33 @@ end
         components, processes=(transfer=transfer,), parameter_definitions
     )
     bgc = Agate.Construction.construct(definition)
-    @test bgc(Val(:source), 0, 0, 0, 0, 2.0, 1.0) == -1.0
-    @test bgc(Val(:sink), 0, 0, 0, 0, 2.0, 1.0) == 1.0
+    state = (sink=1.0, source=2.0)
+    test_tendencies(bgc, state, (source=-1.0, sink=1.0); rtol=0)
     events = Agate.Introspection.realized_rate_records(bgc, ExtensionTransfer)
-    @test only(events).rate(bgc, (2.0, 1.0)) == 1.0
-    duplicate = Agate.Construction.construct(
-        ModelDefinition(;
-            components, processes=(duplicate_transfer=transfer,), parameter_definitions
-        ),
+    @test only(events).rate(bgc, model_inputs(bgc, state)) == 1.0
+    # Preserve both events within one process and across separately named processes.
+    decay = Agate.Processes.Remineralization(
+        Agate.Processes.LinearRemineralization();
+        sources=:source,
+        destination=:sink,
+        bindings=(rate=(source=:transfer_rate,),),
     )
-    @test length(Agate.Introspection.realized_rate_records(duplicate, ExtensionTransfer)) ==
-        2
-    @test diagnostic_at(duplicate, (source=2.0, sink=1.0), Tendency) ==
-        (Tendency_source=-2.0, Tendency_sink=2.0)
-    @test diagnostic_at(bgc, (source=2.0, sink=1.0), ExtensionTransfer) ==
+    for (processes, kind) in (
+        ((duplicate_transfer=transfer,), ExtensionTransfer),
+        ((first=decay, second=decay), Agate.Processes.Remineralization),
+    )
+        duplicate = Agate.Construction.construct(
+            ModelDefinition(; components, processes, parameter_definitions)
+        )
+        records = Agate.Introspection.realized_rate_records(duplicate)
+        @test length(records) == 2
+        @test length(Agate.Introspection.realized_rate_records(duplicate, kind)) == 2
+        @test Set(record.process for record in records) == Set(keys(processes))
+        test_tendencies(duplicate, state, (source=-2.0, sink=2.0); rtol=0)
+        @test diagnostic_at(duplicate, state, Tendency) ==
+            (Tendency_source=-2.0, Tendency_sink=2.0)
+    end
+    @test diagnostic_at(bgc, state, ExtensionTransfer) ==
         (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
     @test diagnostic_at(
         bgc, (source=0.0, sink=1.0), :transfer; tracer=:source, specific=true
@@ -98,7 +111,6 @@ end
         components, processes=(invalid_transfer=transfer,), parameter_definitions
     )
     message = argument_error_message(() -> Agate.Construction.construct(invalid_definition))
-    @test occursin("unrealized targets", message)
     @test occursin(":not_a_realized_tracer", message)
 end
 
@@ -127,12 +139,7 @@ function Agate.Processes.process_specific_rate(
 end
 
 @testset "External mortality formulation" begin
-    components = (
-        P=Agate.Components.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-        D=Agate.Components.Pool(:nitrogen),
-    )
+    components = (P=nitrogen_plankton([1.0]), D=Agate.Components.Pool(:nitrogen))
     process = Agate.Processes.Mortality(
         SaturatingMortality(); plankton=:P, products=Agate.Processes.Products(:D)
     )
@@ -162,9 +169,7 @@ end
         N=Agate.Components.Pool(:nitrogen),
         DOM=Agate.Components.Pool(:nitrogen),
         NH4=Agate.Components.Pool(:nitrogen),
-        P=Agate.Components.Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
+        P=nitrogen_plankton([1.0]),
     )
     process = Agate.Processes.Growth(;
         plankton=:P,

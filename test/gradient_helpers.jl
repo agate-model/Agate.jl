@@ -1,3 +1,14 @@
+function reverse_gradient(objective, inputs)
+    gradient = zero(inputs)
+    Enzyme.autodiff(
+        Enzyme.set_runtime_activity(Enzyme.Reverse),
+        Enzyme.Const(objective),
+        Enzyme.Active,
+        Enzyme.Duplicated(copy(inputs), gradient),
+    )
+    return gradient
+end
+
 # Differentiate a weighted runtime vector without compiling an ODE adjoint.
 function weighted_parameters(input_values, parameter_map, weights)
     return sum(parameter_map(input_values) .* weights)

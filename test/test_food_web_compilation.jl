@@ -31,18 +31,10 @@ function food_web_definition(; grazing=PreferentialGrazing())
         N=Pool(:nitrogen),
         D=Pool(:nitrogen),
         POM=Pool(:nitrogen),
-        P=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-        B=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[0.8]
-        ),
-        M=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[2.0]
-        ),
-        Z=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
-        ),
+        P=nitrogen_plankton([1.0]),
+        B=nitrogen_plankton([0.8]),
+        M=nitrogen_plankton([2.0]),
+        Z=nitrogen_plankton([10.0]),
     )
     plankton_temperature = Temperature(
         Q10(:plankton);
@@ -142,17 +134,8 @@ function food_web_state(bgc, state::NamedTuple)
 end
 
 function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
-    tracer_values = values(food_web_state(bgc, state))
-    auxiliary_values = Tuple(
-        if auxiliary === :PAR
-            PAR
-        elseif auxiliary === :temperature
-            temperature
-        else
-            error("unknown test auxiliary field :$auxiliary")
-        end for auxiliary in required_biogeochemical_auxiliary_fields(bgc)
-    )
-    return (0.0, 0.0, 0.0, 0.0, tracer_values..., auxiliary_values...)
+    inputs = model_inputs(bgc, food_web_state(bgc, state); auxiliary=(; PAR, temperature))
+    return (0.0, 0.0, 0.0, 0.0, inputs...)
 end
 
 @testset "Mortality product fractions by plankton class" begin
@@ -172,7 +155,7 @@ end
             # Isolate each class before checking their combined nitrogen budget.
             for (a, b) in ((1, 0), (0, 1), (1, 1))
                 state = mortality_state(2.0a, 3.0b)
-                t = model_tendencies(model, food_web_args(model, state))
+                t = model_tendencies(model, state)
                 @test (t.P_1, t.P_2) == (-a, -3b)
                 @test (t.PON, t.DON) == (a * pon[1] + b * pon[2], a * don[1] + b * don[2])
                 @test iszero(sum(values(t)))
@@ -220,7 +203,6 @@ end
         )
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
-            tendencies = model_tendencies(model, food_web_args(model, state; temperature))
             expected = (
                 P_1_nitrogen=-loss1,
                 P_2_nitrogen=-loss2,
@@ -230,7 +212,7 @@ end
                 PON=3 * (loss1 + loss2) / 4,
             )
             # Check the full loss and product budget, including non-elemental states.
-            @test all(tendencies[name] ≈ value for (name, value) in pairs(expected))
+            test_tendencies(model, state, expected; auxiliary=(; temperature))
             @test values(
                 diagnostic_at(
                     model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)
@@ -290,12 +272,11 @@ end
         )
     end
 
-    bgc = construct(definition; parameter_overrides=food_web_parameter_overrides())
+    bgc = construct(definition; parameter_overrides=valid)
 
     @test participants(definition.processes.consume_POM) ==
         (consumer=(:B,), resource=(:POM,))
     @test participants(definition.processes.grazing_living).resource == (:P, :B)
-    @test :POM ∉ participants(definition.processes.grazing_living).resource
     @test :M ∈ participants(definition.processes.growth_autotrophs).plankton
     @test :M ∈ participants(definition.processes.grazing_living).consumer
     @test required_biogeochemical_auxiliary_fields(bgc) == (:PAR, :temperature)
@@ -308,8 +289,7 @@ end
     )
     @test :Consumption_POM in keys(diagnostic_at(bgc, state, Consumption; auxiliary))
     @test :Grazing_POM ∉ keys(diagnostic_at(bgc, state, Grazing; auxiliary))
-    args = food_web_args(bgc, state; PAR=100.0, temperature=25.0)
-    tendencies = values(model_tendencies(bgc, args))
+    tendencies = values(model_tendencies(bgc, state; auxiliary))
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
 
     consumption_state = (POM=0.5, B_1=0.03)
@@ -320,10 +300,10 @@ end
         Val(:POM), food_web_args(bgc, consumption_state; temperature=30.0)...
     )
     @test process_compiler_isapprox(consumption30, 2 * consumption20)
-    direct_consumption20 = -1.5e-5 * 0.03 * Agate.Processes.factor_value(Monod(), 0.5, 0.15)
+    direct_consumption20 = -1.5e-5 * 0.03 * 0.5 / (0.15 + 0.5)
     @test process_compiler_isapprox(consumption20, direct_consumption20)
     auxiliary = (PAR=0.0, temperature=20.0)
-    assimilation = only(bgc.parameters.bacterial_assimilation)
+    assimilation = only(valid.bacterial_assimilation)
     input = food_web_state(bgc, consumption_state)
     @test only(diagnostic_at(bgc, input, HeterotrophicProduction; tracer=:B, auxiliary)) ≈
         -direct_consumption20 * assimilation
@@ -345,20 +325,16 @@ end
         Val(:P_1), food_web_args(bgc, growth_state; PAR=100.0, temperature=30.0)...
     )
     @test process_compiler_isapprox(growth30, 2 * growth20)
-    direct_growth20 =
-        0.05 *
-        2e-5 *
-        Agate.Processes.factor_value(Q10(:plankton), 20.0, 2.0, 20.0) *
-        Agate.Processes.factor_value(Monod(), 5.0, 0.2) *
-        Agate.Processes.factor_value(Smith(), 100.0, 2e-5, 2e-6)
+    # Independent Smith light and Monod nutrient responses at the reference temperature.
+    light = 2e-6 * 100.0
+    direct_growth20 = 0.05 * 2e-5 * light / hypot(2e-5, light) * 5.0 / (0.2 + 5.0)
     @test process_compiler_isapprox(growth20, direct_growth20)
 
     derivative = ForwardDiff.derivative(0.5) do pom
         dynamic_state = (POM=pom, B_1=0.03)
         bgc(Val(:POM), food_web_args(bgc, dynamic_state; temperature=25.0)...)
     end
-    @test isfinite(derivative)
-    @test derivative < 0
+    @test derivative ≈ -1.5e-5 * 0.03 * sqrt(2.0) * 0.15 / (0.15 + 0.5)^2
 end
 
 @testset "Multi-resource heterotrophs share capacity across substrates" begin
@@ -367,9 +343,7 @@ end
         POM_1=Pool(:nitrogen),
         POM_2=Pool(:nitrogen),
         POM_3=Pool(:nitrogen),
-        B=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[0.8]
-        ),
+        B=nitrogen_plankton([0.8]),
     )
     processes = (
         consume_POM=Consumption(
@@ -400,17 +374,11 @@ end
     )
     bgc = construct(definition; parameter_overrides=base_overrides)
 
-    names = Agate.Introspection.tracer_names(bgc)
     state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, B_1=1.0)
-    args = (0.0, 0.0, 0.0, 0.0, Tuple(getproperty(state, name) for name in names)...)
     expected = (POM_1=-21 / 26, POM_2=-7 / 26, POM_3=-3 / 26, B_1=47 / 130, N=54 / 65)
-
-    for (name, value) in pairs(expected)
-        @test bgc(Val(name), args...) ≈ value
-    end
-    total_uptake = -sum(bgc(Val(name), args...) for name in (:POM_1, :POM_2, :POM_3))
-    @test total_uptake < 2.0
-    @test isapprox(sum(bgc(Val(name), args...) for name in names), 0.0; atol=1e-14)
+    t = test_tendencies(bgc, state, expected)
+    @test -(t.POM_1 + t.POM_2 + t.POM_3) < 2.0
+    @test isapprox(sum(values(t)), 0.0; atol=1e-14)
 
     preferred = construct(
         definition;
@@ -418,18 +386,10 @@ end
             base_overrides, (substrate_preference_matrix=reshape([1.0, 3.0, 7.0], 1, 3),)
         ),
     )
-    preferred_losses = Tuple(
-        -preferred(Val(name), args...) for name in (:POM_1, :POM_2, :POM_3)
-    )
-    @test all(isapprox.(preferred_losses, (0.5, 0.5, 0.5)))
+    test_tendencies(preferred, state, (POM_1=-0.5, POM_2=-0.5, POM_3=-0.5))
 
     zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, B_1=1.0)
-    zero_args = (
-        0.0, 0.0, 0.0, 0.0, Tuple(getproperty(zero_state, name) for name in names)...
-    )
-    @test all(
-        iszero(bgc(Val(name), zero_args...)) for name in (:POM_1, :POM_2, :POM_3, :B_1, :N)
-    )
+    @test all(iszero, values(model_tendencies(bgc, zero_state)))
 end
 
 @testset "Preferential grazing shares consumer capacity across prey" begin
@@ -499,15 +459,9 @@ end
 
 @testset "Linear grazing is exact mass action" begin
     components = (
-        P=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-        ),
-        B=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[0.8]
-        ),
-        Z=Plankton(;
-            states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[10.0]
-        ),
+        P=nitrogen_plankton([1.0]),
+        B=nitrogen_plankton([0.8]),
+        Z=nitrogen_plankton([10.0]),
         D=Pool(:nitrogen),
     )
     processes = (
@@ -529,16 +483,15 @@ end
     model = construct(
         Agate.Processes.ModelDefinition(; components, processes, parameter_definitions)
     )
-    args = food_web_args(model, (P_1=2.0, B_1=4.0, Z_1=3.0, D=0.0))
+    state = (P_1=2.0, B_1=4.0, Z_1=3.0, D=0.0)
     p_loss, b_loss = 0.25 * 0.8 * 2.0 * 3.0, 0.25 * 0.5 * 4.0 * 3.0
-    actual = (
-        model(Val(:P_1), args...),
-        model(Val(:B_1), args...),
-        model(Val(:Z_1), args...),
-        model(Val(:D), args...),
+    expected = (
+        P_1=-p_loss,
+        B_1=-b_loss,
+        Z_1=0.7 * p_loss + 0.6 * b_loss,
+        D=0.3 * p_loss + 0.4 * b_loss,
     )
-    expected = (-p_loss, -b_loss, 0.7 * p_loss + 0.6 * b_loss, 0.3 * p_loss + 0.4 * b_loss)
-    @test all(isapprox.(actual, expected))
+    test_tendencies(model, state, expected)
     for p in (2.0, 0.0)
         input = food_web_state(model, (P_1=p, B_1=4.0, Z_1=3.0))
         @test only(diagnostic_at(model, input, GrazingLoss; tracer=:P_1, specific=true)) ≈

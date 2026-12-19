@@ -14,17 +14,6 @@ include("gradient_helpers.jl")
 include(joinpath(@__DIR__, "diagnostic_extension_helpers.jl"))
 using .DiagnosticMetrics
 
-function reverse_gradient(objective, inputs)
-    gradient = zero(inputs)
-    Enzyme.autodiff(
-        Enzyme.set_runtime_activity(Enzyme.Reverse),
-        Enzyme.Const(objective),
-        Enzyme.Active,
-        Enzyme.Duplicated(copy(inputs), gradient),
-    )
-    return gradient
-end
-
 @testset "Enzyme downstream diagnostic gradients" begin
     bgc = metric_model()
     names = Agate.Introspection.tracer_names(bgc)
@@ -68,14 +57,11 @@ end
     p0 = active.values
     grad = reverse_gradient(diagnostic, p0)
 
+    steps = max.(abs.(p0), 1.0) .* 1e-6
+    fd = input_finite_difference(diagnostic, p0; steps)
     @test length(grad) == length(active)
     @test all(isfinite, grad)
-
-    for i in eachindex(p0)
-        δ = max(abs(p0[i]), 1.0) * 1e-6
-        fd = central_difference(diagnostic, p0, i, δ)
-        @test isapprox(grad[i], fd; rtol=1e-4, atol=1e-10)
-    end
+    @test all(isapprox.(grad, fd; rtol=1e-4, atol=1e-10))
 end
 
 @testset "Enzyme quota uptake tendency gradient" begin
@@ -86,7 +72,8 @@ end
         Val(:P_1_nitrogen), args...
     )
     gradient = reverse_gradient(diagnostic, active.values)
-    @test length(gradient) == 1 && isfinite(only(gradient)) && !iszero(only(gradient))
+    # Unit biomass, DIN = 1 and relative quota (0.1 - 0.05) / (0.2 - 0.05) = 1/3.
+    @test only(gradient) ≈ (1 / 1.2) * (1 - (1 / 3)^2)
 end
 
 @testset "EnzymeVJP through a SciML ODE solve" begin

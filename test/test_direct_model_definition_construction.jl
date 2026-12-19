@@ -45,8 +45,8 @@ using Agate.Processes:
     @test size(bgc.parameters.palatability_matrix) ==
         size(bgc.parameters.assimilation_matrix) ==
         (1, 1)
-    args = (0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.05, 100.0)
-    tendencies = values(model_tendencies(bgc, args))
+    state = (N=1.0, P_1=0.1, Z_1=0.05)
+    tendencies = values(model_tendencies(bgc, state; auxiliary=(PAR=100.0,)))
     @test all(isfinite, tendencies)
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
 end
@@ -79,8 +79,7 @@ end
         else
             @test isempty(process_terms(bgc, Growth))
         end
-        args = (0, 0, 0, 0, values(state)..., values(auxiliary)...)
-        tendencies = model_tendencies(bgc, args; tracers)
+        tendencies = model_tendencies(bgc, state; auxiliary)
         @test all(isfinite, values(tendencies))
         @test tendencies.D < 0
         @test isapprox(sum(values(tendencies)), 0; atol=1e-12)
@@ -88,9 +87,7 @@ end
 end
 
 @testset "Pruned drivers preserve surviving input positions" begin
-    plankton = Plankton(;
-        states=(nitrogen=:nitrogen,), reference_state=:nitrogen, size_structure=[1.0]
-    )
+    plankton = nitrogen_plankton([1.0])
     components = (N=Pool(:nitrogen), P=plankton, Z=plankton)
     processes = (
         growth_P=Growth(;
@@ -118,7 +115,7 @@ end
         plankton_pfts=(P=0,),
     )
     @test required_biogeochemical_auxiliary_fields(bgc) == (:T,)
-    @test bgc(Val(:Z_1), 0, 0, 0, 0, 4.0, 1.0, 30.0) ≈ 2.0
+    test_tendencies(bgc, (Z_1=1.0, N=4.0), (N=-2.0, Z_1=2.0); auxiliary=(T=30.0,))
 end
 
 @testset "Partial PFT overrides inherit unspecified groups" begin
@@ -333,31 +330,20 @@ end
         grid=dummy_grid(Float64),
     )
 
-    tracers = required_biogeochemical_tracers(bgc)
-    state = Dict(tracer => (tracer === :P_1 ? 1.0 : 0.0) for tracer in tracers)
-    args = (0.0, 0.0, 0.0, 0.0, (state[tracer] for tracer in tracers)...)
-    tendency = model_tendencies(bgc, args; tracers)
-    actual = (
-        tendency.DOC,
-        tendency.POC,
-        tendency.XOC,
-        tendency.DON,
-        tendency.PON,
-        tendency.XON,
-        tendency.P_1,
+    state = (P_1=1.0, DOC=0.0, POC=0.0, XOC=0.0, DON=0.0, PON=0.0, XON=0.0)
+    expected = (
+        P_1=-1e-6,
+        DOC=0.5e-6,
+        POC=0.25e-6,
+        XOC=0.25e-6,
+        DON=0.1e-6,
+        PON=0.05e-6,
+        XON=0.05e-6,
     )
-    expected = (0.5e-6, 0.25e-6, 0.25e-6, 0.1e-6, 0.05e-6, 0.05e-6, -1e-6)
-    @test all(process_compiler_isapprox.(actual, expected))
+    t = test_tendencies(bgc, state, expected; rtol=PROCESS_COMPILER_RTOL)
     # Nitrogen held implicitly by carbon biomass closes at the declared N:C ratio.
-    @test isapprox(
-        sum((tendency.P_1, tendency.DOC, tendency.POC, tendency.XOC)), 0; atol=1e-18
-    )
-    @test isapprox(
-        only(bgc.parameters.nitrogen_to_carbon) * tendency.P_1 +
-        sum((tendency.DON, tendency.PON, tendency.XON)),
-        0;
-        atol=1e-18,
-    )
+    @test isapprox(t.P_1 + t.DOC + t.POC + t.XOC, 0; atol=1e-18)
+    @test isapprox(0.2 * t.P_1 + t.DON + t.PON + t.XON, 0; atol=1e-18)
     @test_throws ArgumentError construct(
         ModelDefinition(; components, processes, parameter_definitions);
         parameter_overrides=(POM_fraction=0.8, XOM_fraction=0.8),

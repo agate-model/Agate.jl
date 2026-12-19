@@ -47,23 +47,30 @@ function direct_npz_definition()
         ),
     )
     components = (; np.components..., Z=nitrogen_plankton([10.0]))
-    processes = (
-        growth_P=np.processes.growth,
-        grazing_Z_on_P=P.Consumption(
-            P.PreferentialGrazing();
-            consumers=:Z,
-            resources=:P,
-            bindings=(
-                maximum_rate=:maximum_predation_rate,
-                half_saturation=:holling_half_saturation,
-                palatability=:palatability_matrix,
-                assimilation=:assimilation_matrix,
-            ),
-            unassimilated_products=:N,
-        ),
+    grazing, parameters = npz_grazing(:N)
+    return Agate.ModelDefinition(;
+        components,
+        processes=(growth_P=np.processes.growth, grazing_Z_on_P=grazing),
+        parameter_definitions=merge(np.parameter_definitions, parameters),
     )
-    parameter_definitions = (;
-        np.parameter_definitions...,
+end
+
+# The CPU and GPU fixtures use the same grazing law and derived interactions.
+function npz_grazing(waste)
+    P, Params = Agate.Processes, Agate.Parameters
+    grazing = P.Consumption(
+        P.PreferentialGrazing();
+        consumers=:Z,
+        resources=:P,
+        bindings=(
+            maximum_rate=:maximum_predation_rate,
+            half_saturation=:holling_half_saturation,
+            palatability=:palatability_matrix,
+            assimilation=:assimilation_matrix,
+        ),
+        unassimilated_products=waste,
+    )
+    parameters = (
         maximum_predation_rate=Params.Parameter(Params.ConstantDefault(5e-5)),
         holling_half_saturation=Params.Parameter(Params.ConstantDefault(0.1)),
         optimum_predator_prey_ratio=Params.ConstructionParameter(
@@ -90,7 +97,7 @@ function direct_npz_definition()
             ),
         ),
     )
-    return Agate.ModelDefinition(; components, processes, parameter_definitions)
+    return grazing, parameters
 end
 
 # Small process-defined model for Agate runtime and AD behavior tests.

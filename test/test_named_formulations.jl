@@ -63,7 +63,6 @@ Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:invalid}) = nothing
     @test !hasproperty(default.parameters, :additional_mortality)
     @test alternative.parameters.additional_mortality == fill(2e-5, 2)
     @test model_settings(alternative).carbon_ratio == 7.0
-    @test alternative(Val(:P_1), npzd_args()...) < default(Val(:P_1), npzd_args()...)
     @test construct(family; variant=:alternative, plankton_pfts=pfts).parameters ==
         alternative.parameters
 
@@ -103,8 +102,24 @@ Agate.ModelFamilies.select_variant(::TestNPZFamily, ::Val{:invalid}) = nothing
     encoded = encode_recipe(recipe)
     @test encoded["formulation"] == "alternative"
     @test encoded["content_hash"] != encode_recipe(default_recipe)["content_hash"]
-    @test decode_recipe(encoded) == recipe
-    @test construct(family, decode_recipe(encoded)).parameters == alternative.parameters
+    decoded = decode_recipe(encoded)
+    @test decoded == recipe
+    replayed = construct(family, decoded)
+    @test replayed.parameters == alternative.parameters
+
+    # Extra mortality transfers each class's loss to detritus, including after replay.
+    state = (; npzd_state()..., P_2=0.04)
+    auxiliary = (PAR=100.0,)
+    base = model_tendencies(default, state; auxiliary)
+    expected = (;
+        base...,
+        P_1=base.P_1 - 2e-5 * state.P_1,
+        P_2=base.P_2 - 2e-5 * state.P_2,
+        D=base.D + 2e-5 * (state.P_1 + state.P_2),
+    )
+    for model in (alternative, replayed)
+        test_tendencies(model, state, expected; auxiliary)
+    end
     changed = deepcopy(encoded)
     changed["formulation"] = "default"
     @test_throws r"content_hash" decode_recipe(changed)

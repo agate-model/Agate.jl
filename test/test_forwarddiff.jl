@@ -4,77 +4,45 @@ using ForwardDiff
 
 using Oceananigans.Units: day
 
-@testset "ForwardDiff direct NPZD tendency smoke tests" begin
-    function p_1_tendency_with_growth_rate(mu)
-        T = typeof(mu)
-        bgc = npzd_model(;
-            scalar_type=T, parameters=(; maximum_growth_rate=[mu, T(0.7 / day)])
-        )
-
-        return bgc(Val(:P_1), npzd_args(T)...)
+@testset "ForwardDiff through NPZD construction and active ODE parameters" begin
+    mu = 0.7 / day
+    state, auxiliary = npzd_state(), (PAR=100.0,)
+    build(rate) =
+        npzd_model(; scalar_type=typeof(rate), parameters=(maximum_growth_rate=[rate, mu],))
+    bgc = build(mu)
+    @test eltype(bgc.parameters.maximum_growth_rate) === Float64
+    active = Agate.Runtime.active_parameters(bgc; maximum_growth_rate=(:P_1,))
+    problem = Agate.Runtime.ode_problem(
+        bgc, state, day; p=copy(active.values), active_parameters=active, auxiliary
+    )
+    index = Agate.Introspection.tracer_indices(bgc).P_1
+    function active_tendency(rate)
+        u = typeof(rate).(problem.u0)
+        du = similar(u)
+        problem.f(du, u, [rate], zero(rate))
+        return du[index]
+    end
+    function rebuilt_tendency(rate)
+        T = typeof(rate)
+        return build(rate)(Val(:P_1), npzd_args(T)...)
     end
 
-    mu0 = 0.7 / day
-    T0 = typeof(mu0)
-    bgc0 = npzd_model(;
-        scalar_type=T0, parameters=(; maximum_growth_rate=[mu0, T0(0.7 / day)])
-    )
-    @test eltype(bgc0.parameters.maximum_growth_rate) === T0
-
-    dP_1_dmu = ForwardDiff.derivative(p_1_tendency_with_growth_rate, mu0)
-    @test isfinite(dP_1_dmu)
-
-    δ = mu0 * 1e-6
-    fd =
-        (p_1_tendency_with_growth_rate(mu0 + δ) - p_1_tendency_with_growth_rate(mu0 - δ)) /
-        (2δ)
-    @test isapprox(dP_1_dmu, fd; rtol=1e-4, atol=1e-10)
-end
-
-@testset "ForwardDiff direct NPZD ode_problem active parameter smoke test" begin
-    mu0 = 0.7 / day
-    base_bgc = npzd_growth_fixture(; mu=mu0)
-
-    active_growth = Agate.Runtime.active_parameters(base_bgc; maximum_growth_rate=(:P_1,))
-    p1_index = findfirst(==(:P_1), Agate.Introspection.tracer_names(base_bgc))
-    u0 = npzd_u0()
-    problem = Agate.Runtime.ode_problem(
-        base_bgc,
-        u0,
-        (0.0, day);
-        p=copy(active_growth.values),
-        active_parameters=active_growth,
-        auxiliary=(; PAR=100.0),
-    )
-
-    function p_1_tendency_with_active_growth_rate(mu)
-        T = typeof(mu)
-        u = T.(u0)
-        du = similar(u)
-        problem.f(du, u, [mu], zero(T))
-        return du[p1_index]
+    # Only the Smith-limited growth term depends on this rate.
+    light = 2e-6 * auxiliary.PAR
+    expected = state.P_1 * state.N / (0.2 + state.N) * (light / hypot(mu, light))^3
+    h = mu * 1e-6
+    fd = (rebuilt_tendency(mu + h) - rebuilt_tendency(mu - h)) / (2h)
+    @test fd ≈ expected rtol = 1e-6
+    for tendency in (rebuilt_tendency, active_tendency)
+        @test ForwardDiff.derivative(tendency, mu) ≈ expected
     end
 
     # Mixed Dual/Float64 named initial conditions retain the AD element type.
-    function p_1_tendency_with_initial_n(n)
-        named = merge(npzd_state(), (; N=n))
-        prob = Agate.Runtime.ode_problem(
-            base_bgc, named, (0.0, day); auxiliary=(; PAR=100.0)
-        )
-        du = similar(prob.u0)
-        prob.f(du, prob.u0, prob.p, 0.0)
-        return du[p1_index]
+    function initial_tendency(n)
+        named = (; state..., N=n)
+        return initial_rhs(Agate.Runtime.ode_problem(bgc, named, day; auxiliary))[index]
     end
-    @test !iszero(ForwardDiff.derivative(p_1_tendency_with_initial_n, 7.0))
-
-    dP_1_dmu = ForwardDiff.derivative(p_1_tendency_with_active_growth_rate, mu0)
-    @test isfinite(dP_1_dmu)
-
-    δ = mu0 * 1e-6
-    fd =
-        (
-            p_1_tendency_with_active_growth_rate(mu0 + δ) -
-            p_1_tendency_with_active_growth_rate(mu0 - δ)
-        ) / (2δ)
-    @test isapprox(dP_1_dmu, fd; rtol=1e-4, atol=1e-10)
+    nutrient_slope = 0.2 / (0.2 + state.N)^2
+    @test ForwardDiff.derivative(initial_tendency, state.N) ≈
+        state.P_1 * mu * light / hypot(mu, light) * nutrient_slope
 end

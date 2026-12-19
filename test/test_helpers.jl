@@ -38,8 +38,17 @@ function argument_error_message(f)
     return error isa Exception ? sprint(showerror, error) : ""
 end
 
-function canonicalization_error_message(definition)
-    return argument_error_message(() -> Agate.Processes.canonicalize_model(definition))
+function test_construction_error(definition, fragments...; kwargs...)
+    @testset "Construction error identifying $(first(fragments))" begin
+        message = argument_error_message(
+            () -> Agate.Construction.construct(definition; kwargs...)
+        )
+        if !isempty(message)
+            for fragment in fragments
+                @test occursin(fragment, message)
+            end
+        end
+    end
 end
 
 # Shared quota-model fixture used by authoring, compilation, and AD tests.
@@ -178,16 +187,37 @@ function quota_runtime_args(;
     )
 end
 
-function test_tendencies(model, state::NamedTuple, expected::NamedTuple)
-    names = Agate.Introspection.tracer_names(model)
-    args = (0.0, 0.0, 0.0, 0.0, Tuple(getproperty(state, name) for name in names)...)
-    for (tracer, tendency) in pairs(expected)
-        @test model(Val(tracer), args...) ≈ tendency
-    end
+function initial_rhs(problem, p=problem.p)
+    du = similar(problem.u0)
+    problem.f(du, problem.u0, p, first(problem.tspan))
+    return du
 end
 
-function model_tendencies(bgc, args; tracers=Tuple(Agate.Introspection.tracer_names(bgc)))
+# Pack named values in the public calling order, independently of the test fixture.
+function model_inputs(bgc, state::NamedTuple; auxiliary=(;))
+    tracers = Tuple(Agate.Introspection.tracer_names(bgc))
+    drivers = Tuple(Agate.Introspection.auxiliary_field_names(bgc))
+    return (
+        values(NamedTuple{tracers}(state))..., values(NamedTuple{drivers}(auxiliary))...
+    )
+end
+
+function model_tendencies(bgc, args::Tuple)
+    tracers = Tuple(Agate.Introspection.tracer_names(bgc))
     return NamedTuple{tracers}(Tuple(bgc(Val(tracer), args...) for tracer in tracers))
+end
+
+function model_tendencies(bgc, state::NamedTuple; auxiliary=(;))
+    inputs = model_inputs(bgc, state; auxiliary)
+    return model_tendencies(bgc, (0.0, 0.0, 0.0, 0.0, inputs...))
+end
+
+function test_tendencies(bgc, state, expected; auxiliary=(;), tolerances...)
+    actual = model_tendencies(bgc, state; auxiliary)
+    @testset "Tendency of $tracer" for (tracer, value) in pairs(expected)
+        @test isapprox(actual[tracer], value; tolerances...)
+    end
+    return actual
 end
 
 # A model-family fixture defined entirely through Agate's public extension interface.

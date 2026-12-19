@@ -9,6 +9,7 @@ using Oceananigans.Biogeochemistry:
 using OceanBioME.Models.NutrientsPlanktonDetritusModels:
     DissolvedParticulate,
     LOBSTER,
+    NPZD,
     NutrientsPlanktonDetritus,
     nutrient_uptake,
     solid_waste,
@@ -29,6 +30,20 @@ function npd_test_fields(; NO₃=1.0, NH₄=0.1, DOM=0.5, P_1=1.0, T=20.0)
         T=npd_test_cell(T),
         PO₄=npd_test_cell(1.0),
     )
+end
+
+const npd_config = (
+    owned_components=(:P,),
+    phytoplankton_components=(:P,),
+    nutrient_tracers=(:NO₃, :NH₄),
+    consumed_detritus=(:DOM,),
+    dependencies=(:T,),
+)
+
+function waste_fluxes(grid, bgc, fields, aux)
+    return map((solid_waste, dissolved_waste, inorganic_waste)) do flux
+        return flux(1, 1, 1, grid, bgc.plankton, bgc, fields, aux)
+    end
 end
 
 @testset "NPD model-provider interface" begin
@@ -83,29 +98,23 @@ end
         plankton.runtime.parameters ==
         direct.runtime.parameters
     @test replayed.settings == plankton.settings == direct.settings
-    @test plankton.settings === plankton.runtime.metadata.model_settings
+    @test plankton.settings == Agate.Introspection.model_settings(plankton.runtime)
     @test plankton.settings.chlorophyll_ratio === 1.5f0
     @test plankton.settings.carbon_ratio === Float32(6.56)
     @test Agate.Introspection.model_settings(plankton) == plankton.settings
-    @test Agate.Integrations._exchange_tracers(plankton) ==
-        (:solid_waste, :dissolved_waste, :inorganic_waste)
     @test required_biogeochemical_auxiliary_fields(plankton) == (:PAR,)
-    @test :T in required_biogeochemical_tracers(
-        LOBSTER(grid; plankton).underlying_biogeochemistry
-    )
+    for provider in (plankton, replayed)
+        bgc = LOBSTER(grid; plankton=provider).underlying_biogeochemistry
+        @test :T in required_biogeochemical_tracers(bgc)
+        fluxes = waste_fluxes(grid, bgc, npd_test_fields(), (PAR=npd_test_cell(100.0),))
+        @test all(isapprox.(fluxes, (0.125, 0.05, 0.025); rtol=1e-6))
+    end
 
-    config = (
-        owned_components=(:P,),
-        phytoplankton_components=(:P,),
-        nutrient_tracers=(:NO₃, :NH₄),
-        consumed_detritus=(:DOM,),
-        dependencies=(:T,),
-    )
     @test NPD.NPDPlankton(
-        plankton.runtime; config..., settings=(carbon_ratio=6.56, chlorophyll_ratio=1.5)
+        plankton.runtime; npd_config..., settings=(carbon_ratio=6.56, chlorophyll_ratio=1.5)
     ).settings === plankton.settings
-    @test_throws "must match runtime.metadata.model_settings" NPD.NPDPlankton(
-        plankton.runtime; config..., settings=(carbon_ratio=7.0, chlorophyll_ratio=1.5)
+    @test_throws r"carbon_ratio.*must match" NPD.NPDPlankton(
+        plankton.runtime; npd_config..., settings=(carbon_ratio=7.0, chlorophyll_ratio=1.5)
     )
     @test_throws "Available settings" NPD.construct_npd_plankton(
         family; plankton_pfts=pfts, setting_overrides=(unknown=1.0,)
@@ -131,13 +140,7 @@ end
     grid = RectilinearGrid(CPU(); size=(1, 1, 1), extent=(1, 1, 1))
     runtime = Agate.Construction.construct(npd_test_definition(); grid)
     settings = (carbon_ratio=6.56, chlorophyll_ratio=1.31)
-    base = (
-        owned_components=(:P,),
-        phytoplankton_components=(:P,),
-        nutrient_tracers=(:NO₃, :NH₄),
-        consumed_detritus=(:DOM,),
-        dependencies=(:T,),
-    )
+    base = npd_config
     NPDPlankton = Agate.Integrations.NPDPlankton
     @test_throws "requires explicit settings" NPDPlankton(runtime; base...)
     plankton = NPDPlankton(runtime; base..., settings)
@@ -145,8 +148,6 @@ end
     @test required_biogeochemical_auxiliary_fields(runtime) == (:PAR, :T)
     @test required_biogeochemical_auxiliary_fields(plankton) == (:PAR,)
     @test Agate.Introspection.model_settings(plankton) == settings
-    @test Agate.Integrations._exchange_tracers(plankton) ==
-        (:solid_waste, :dissolved_waste, :inorganic_waste)
 
     reordered = NPDPlankton(
         runtime;
@@ -156,9 +157,6 @@ end
             inorganic=:inorganic_waste, solid=:solid_waste, dissolved=:dissolved_waste
         ),
     )
-    @test typeof(reordered) === typeof(plankton)
-    @test Agate.Integrations._exchange_tracers(reordered) ==
-        Agate.Integrations._exchange_tracers(plankton)
     for invalid in (
         (; nutrient_tracers=(:NO₃,)),
         (; consumed_detritus=()),
@@ -222,7 +220,8 @@ end
         NutrientsPlanktonDetritus{Float64}(
             nutrients, plankton, detritus, bgc.inorganic_carbon, bgc.oxygen
         )
-    @test required_biogeochemical_tracers(make_npd(; plankton=reordered)) ==
+    reordered_bgc = make_npd(; plankton=reordered)
+    @test required_biogeochemical_tracers(reordered_bgc) ==
         required_biogeochemical_tracers(bgc)
     @test_throws ArgumentError required_biogeochemical_tracers(
         make_npd(; nutrients=Nutrients(; nitrogen=N))
@@ -246,10 +245,12 @@ end
         nutrient_uptake(1, 1, 1, grid, Val(nutrient), npd.plankton, npd, fields, aux)
     @test uptake(:NO₃) > 0
     @test uptake(:DOM) == 0
-    @test solid_waste(1, 1, 1, grid, plankton, bgc, fields, aux) ≈ 0.125
-    @test dissolved_waste(1, 1, 1, grid, plankton, bgc, fields, aux) ≈ 0.05
-    @test inorganic_waste(1, 1, 1, grid, plankton, bgc, fields, aux) ≈ 0.025
-    @test isfinite(bgc(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, aux))
+    # Mortality removes 0.2, split into solid, dissolved and inorganic waste.
+    for model in (bgc, reordered_bgc)
+        @test all(isapprox.(waste_fluxes(grid, model, fields, aux), (0.125, 0.05, 0.025)))
+        growth = 10 / sqrt(101)
+        @test model(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, aux) ≈ growth - 0.2
+    end
     phosphate = make_npd(; nutrients=Nutrients(; nitrogen=NitrateAmmonia(), phosphate=PO₄))
     @test uptake(:PO₄, phosphate) ≈ (uptake(:NO₃) + uptake(:NH₄)) / 16
     @test uptake(:C) ≈ settings.carbon_ratio * (uptake(:NO₃) + uptake(:NH₄))
@@ -291,29 +292,26 @@ end
     @test uptake(:NO₃) ≈ 1.0
     @test uptake(:NH₄) == 0
     @test npd(1, 1, 1, grid, Val(:P_1), (; time=0.0), fields, (;)) ≈ 1.0
+    @test all(iszero, waste_fluxes(grid, npd, fields, (;)))
 
     # Unused exchange channels are absent in a model with no waste pools.
-    bare = npzd_model(; grid)
     wrapper = NPDPlankton(
-        bare;
+        npzd_model(; grid);
         owned_components=(:P, :Z),
         phytoplankton_components=(:P,),
-        nutrient_tracers=(:N, :D),
+        nutrient_tracers=(:N,),
+        consumed_detritus=(:D,),
         settings,
     )
-    @test Agate.Integrations._exchange_tracers(wrapper) == (nothing, nothing, nothing)
+    @test Set(required_biogeochemical_tracers(wrapper)) == Set((:P_1, :P_2, :Z_1, :Z_2))
+    bare = NPZD(grid; plankton=wrapper).underlying_biogeochemistry
+    bare_fields = map(npd_test_cell, npzd_state())
+    @test Set(required_biogeochemical_tracers(bare)) == Set(keys(bare_fields))
+    @test all(iszero, waste_fluxes(grid, bare, bare_fields, (PAR=npd_test_cell(100.0),)))
 
     # The composed OceanBioME boundary conserves nitrogen across all hooks.
     runtime = Agate.Construction.construct(npd_test_definition(); grid)
-    coupled = NPDPlankton(
-        runtime;
-        owned_components=(:P,),
-        phytoplankton_components=(:P,),
-        nutrient_tracers=(:NO₃, :NH₄),
-        consumed_detritus=(:DOM,),
-        dependencies=(:T,),
-        settings,
-    )
+    coupled = NPDPlankton(runtime; npd_config..., settings)
     detritus = DissolvedParticulate(
         grid;
         dissolved_remineralisation_rate=0.0,

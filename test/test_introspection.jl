@@ -60,8 +60,6 @@ using Test
         @test pal.column_axis == :resource
         @test size(pal.matrix) == (length(pal.rows), length(pal.columns))
         @test size(assim.matrix) == (length(assim.rows), length(assim.columns))
-        @test all(row in tracer_names(bgc) for row in pal.rows)
-        @test all(col in tracer_names(bgc) for col in pal.columns)
 
         @test_throws ArgumentError interaction_matrix(bgc, :consumer_global)
         message = argument_error_message(() -> interaction_matrix(bgc, :unknown))
@@ -70,9 +68,15 @@ using Test
 
         phyto_diameters = [2.0, sqrt(20.0), 10.0]
         zoo_diameters = [20.0, 100.0]
+        weights = Float64[0.1 0.2 0.3; 0.4 0.5 0.6]
         sized_bgc = npzd_model(;
-            plankton_pfts=(; P=(P=phyto_diameters,), Z=(Z=zoo_diameters,))
+            plankton_pfts=(; P=(P=phyto_diameters,), Z=(Z=zoo_diameters,)),
+            parameters=(palatability_matrix=copy(weights),),
         )
+        interactions = interaction_matrix(sized_bgc, :palatability_matrix)
+        @test interactions.rows == [:Z_1, :Z_2]
+        @test interactions.columns == [:P_1, :P_2, :P_3]
+        @test interactions.matrix == weights
         @test plankton_tracers(sized_bgc) == [:P_1, :P_2, :P_3, :Z_1, :Z_2]
         @test plankton_diameters(sized_bgc) ≈ [phyto_diameters; zoo_diameters]
 
@@ -133,7 +137,8 @@ end
 
 @testset "Realized rate introspection" begin
     bgc = npzd_model()
-    state, args = npzd_state(), npzd_args()[5:end]
+    state, auxiliary = npzd_state(), (PAR=100.0,)
+    args = model_inputs(bgc, state; auxiliary)
     rows = realized_rate_records(bgc, Grazing)
     @test length(rows) == 4
     @test rows == realized_rate_records(bgc, :grazing_Z_on_P)
@@ -142,7 +147,6 @@ end
     @test all(
         abs(sum(route.term(bgc, args) for route in row.routes)) < 1e-18 for row in rows
     )
-    auxiliary = (PAR=100.0,)
     losses = diagnostic_at(bgc, state, Agate.Diagnostics.GrazingLoss; auxiliary)
     gains = diagnostic_at(bgc, state, Agate.Diagnostics.GrazingGain; auxiliary)
     for resource in (:P_1, :P_2)
