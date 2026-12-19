@@ -41,33 +41,24 @@ function validate_parameter_value(
                 "parameter :$name must have length $(only(shape)) (got $(length(value))).",
             ),
         )
-        if derived && eltype(value) !== T
-            throw(
-                ArgumentError(
-                    "derived default :$name must have eltype $(T); got eltype $(eltype(value)). No implicit casting is performed.",
-                ),
-            )
-        end
-        return nothing
     elseif naxes == 2
         value isa AbstractMatrix ||
             throw(ArgumentError("parameter :$name must be a matrix; got $(typeof(value))."))
         size(value) == shape || throw(
             ArgumentError("parameter :$name must have size $shape (got $(size(value)))."),
         )
-        if derived && eltype(value) !== T
-            throw(
-                ArgumentError(
-                    "derived default :$name must have eltype $(T); got eltype $(eltype(value)). No implicit casting is performed.",
-                ),
-            )
-        end
-        return nothing
+    else
+        throw(ArgumentError("parameter :$name has an unsupported number of axes ($naxes)"))
     end
 
-    return throw(
-        ArgumentError("parameter :$name has an unsupported number of axes ($naxes)")
-    )
+    if derived && eltype(value) !== T
+        throw(
+            ArgumentError(
+                "derived default :$name must have eltype $(T); got eltype $(eltype(value)). No implicit casting is performed.",
+            ),
+        )
+    end
+    return nothing
 end
 
 function validate_parameter_storage(
@@ -118,28 +109,25 @@ function expand_named_vector_override(
     return expanded
 end
 
-function materialize_parameter_value(parameter, value, ::Type{T}) where {T<:Real}
+function materialize_parameter_value(
+    parameter, value, ::Type{T}; from_default=false
+) where {T<:Real}
     naxes = parameter.naxes
     if naxes == 0
         return value isa Bool ? value : T(value)
-    elseif naxes == 1
-        value isa AbstractVector || return value
+    elseif naxes ∉ (1, 2)
+        throw(
+            ArgumentError(
+                "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
+            ),
+        )
+    elseif value isa AbstractArray && ndims(value) == naxes
         eltype(value) === T && return copy(value)
-        out = similar(value, T, axes(value))
-        copyto!(out, value)
-        return out
-    elseif naxes == 2
-        value isa AbstractMatrix || return value
-        eltype(value) === T && return copy(value)
-        out = similar(value, T, axes(value))
-        copyto!(out, value)
-        return out
+        return copyto!(similar(value, T, axes(value)), value)
+    elseif from_default || (value isa Real && !(value isa Bool))
+        return fill(value isa Bool ? value : T(value), parameter.storage_shape)
     end
-    return throw(
-        ArgumentError(
-            "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
-        ),
-    )
+    return value
 end
 
 function validate_override_keys(plan, overrides::NamedTuple)
@@ -179,23 +167,7 @@ end
 function materialize_parameter_default(
     provider::ConstantDefault, parameter, ::Type{T}
 ) where {T<:Real}
-    value = provider.value
-    naxes = parameter.naxes
-    naxes == 0 && return value isa Bool ? value : T(value)
-
-    expected = parameter.storage_shape
-    if naxes == 1
-        value isa AbstractVector && return materialize_parameter_value(parameter, value, T)
-        return fill(value isa Bool ? value : T(value), only(expected))
-    elseif naxes == 2
-        value isa AbstractMatrix && return materialize_parameter_value(parameter, value, T)
-        return fill(value isa Bool ? value : T(value), expected...)
-    end
-    return throw(
-        ArgumentError(
-            "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
-        ),
-    )
+    return materialize_parameter_value(parameter, provider.value, T; from_default=true)
 end
 
 function _require_allometric_diameters(parameter, diameters, value, indices)
@@ -313,11 +285,6 @@ function materialize_parameter_overrides(
                     parameter, getproperty(defaults, key), value, T
                 ),
             )
-        elseif parameter.naxes > 0 && value isa Real && !(value isa Bool)
-            push!(
-                entries,
-                key => materialize_parameter_default(ConstantDefault(value), parameter, T),
-            )
         else
             push!(entries, key => materialize_parameter_value(parameter, value, T))
         end
@@ -391,12 +358,14 @@ function _prepare_parameter_realization(
     derivations = _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
     constraints = parameter_constraints(canonical, layout, plan)
     resolved = _evaluate_derived_defaults(inputs, derivations)
+    # Each domain applies to the entire parameter. Keep the first binding for errors.
+    bindings = Tuple(unique(b -> (b.parameter, b.domain), canonical.parameter_bindings))
     values = _checked_parameter_values(
-        plan, T, canonical.parameter_bindings, resolved, derivations, constraints
+        plan, T, bindings, resolved, derivations, constraints
     )
     return (;
         scalar_type=T,
-        bindings=canonical.parameter_bindings,
+        bindings,
         plan,
         constraints,
         values,

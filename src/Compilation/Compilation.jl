@@ -39,7 +39,7 @@ using ..Processes:
     factor_value,
     ParameterBinding,
     ParameterPlan,
-    parameter_storage_index,
+    parameter_storage_indices,
     process_products,
     process_rate
 

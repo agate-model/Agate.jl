@@ -81,17 +81,7 @@ end
 function parameter_operand(
     binding::ParameterBinding, plan::ParameterPlan, axis_positions::NamedTuple=NamedTuple()
 )
-    naxes = length(binding.axes)
-    indices = ntuple(naxes) do dimension
-        axis = binding.axes[dimension]
-        hasproperty(axis_positions, axis) || throw(
-            ArgumentError(
-                "parameter :$(binding.parameter) axis :$axis has no realized runtime position",
-            ),
-        )
-        position = getproperty(axis_positions, axis)
-        return parameter_storage_index(plan, binding.parameter, dimension, position.entity)
-    end
+    indices = parameter_storage_indices(plan, binding, axis_positions)
     return ParameterOp{binding.parameter,indices}()
 end
 

@@ -292,6 +292,27 @@ end
 # Construction specializes this hook to discard setup-only parameter provenance.
 _runtime_bgc(bgc) = bgc
 
+function _validate_runtime_domains(checked, runtime_parameters, parameter_domains)
+    for (name, selection) in pairs(runtime_parameters.map)
+        domains = getproperty(parameter_domains, name)
+        indices = if selection isa Integer
+            (selection,)
+        else
+            Tuple(slot.active_index for slot in selection)
+        end
+        for index in indices, domain in domains
+            parameter_domain_valid(checked[index], domain) && continue
+            throw(
+                ArgumentError(
+                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
+                    "domain :$domain; got $(checked[index])",
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
 function validate_runtime_values(bgc, p, runtime_parameters)
     expected_length = runtime_parameters === nothing ? 0 : length(runtime_parameters)
 
@@ -320,25 +341,18 @@ function validate_runtime_values(bgc, p, runtime_parameters)
 
     isnothing(runtime_parameters) && return nothing
     checked = p isa Array ? p : collect(p)
-    for (name, selection) in pairs(runtime_parameters.map)
-        domains = getproperty(runtime_parameters.domains, name)
-        indices = if selection isa Integer
-            (selection,)
-        else
-            Tuple(slot.active_index for slot in selection)
-        end
-        for index in indices, domain in domains
-            parameter_domain_valid(checked[index], domain) && continue
-            throw(
-                ArgumentError(
-                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
-                    "domain :$domain; got $(checked[index])",
-                ),
-            )
-        end
+    domains = runtime_parameters.domains
+    _validate_runtime_domains(checked, runtime_parameters, domains)
+
+    # A selection prepared on another model may have weaker requirements.
+    metadata = getproperty(bgc, :metadata)
+    if hasproperty(metadata, :parameter_axes)
+        selected = NamedTuple{keys(domains)}(metadata.parameter_axes)
+        required = map(parameter -> parameter.domains, selected)
+        domains == required ||
+            _validate_runtime_domains(checked, runtime_parameters, required)
     end
 
-    metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
     parameters = ActiveParameters(bgc.parameters, checked, runtime_parameters.static_map)
@@ -364,21 +378,24 @@ function _parameter_indices(name, metadata, selector; applicable=nothing)
     if isnothing(applicable)
         applicable = naxes == 1 ? only(metadata.labels) : metadata.applicability
     end
-    selection = selector === true ? applicable : selector
-    selection isa Tuple && allunique(selection) || throw(
-        ArgumentError("select distinct entries of :$name with true or a tuple of labels"),
-    )
-    return map(selection) do entry
-        valid = if naxes == 1
-            entry isa Symbol
-        else
-            entry isa Tuple && length(entry) == naxes && all(x -> x isa Symbol, entry)
-        end
-        valid && entry in applicable || throw(
+    if selector === true
+        selector = applicable
+    else
+        selector isa Tuple && allunique(selector) || throw(
             ArgumentError(
-                "entry $entry is not applicable to :$name; expected one of $applicable"
+                "select distinct entries of :$name with true or a tuple of labels"
             ),
         )
+        label_type = naxes == 1 ? Symbol : NTuple{naxes,Symbol}
+        for entry in selector
+            entry isa label_type && entry in applicable || throw(
+                ArgumentError(
+                    "entry $entry is not applicable to :$name; expected one of $applicable",
+                ),
+            )
+        end
+    end
+    return map(selector) do entry
         labels = naxes == 1 ? (entry,) : entry
         return map(metadata.labels, labels) do axis, label
             return findfirst(==(label), axis)

@@ -35,6 +35,12 @@ end
 function ParameterValueRef(parameter::Symbol, indices)
     return ParameterValueRef{parameter,typeof(indices)}(indices)
 end
+
+function ParameterValueRef(plan::ParameterPlan, parameter::Symbol, entity::Symbol)
+    index = parameter_storage_index(plan, parameter, 1, entity)
+    return ParameterValueRef(parameter, (index,))
+end
+
 _parameter_name(::ParameterValueRef{Parameter}) where {Parameter} = Parameter
 
 struct OrderedParameterConstraint{Lower,Upper,Path}
@@ -139,14 +145,8 @@ function _append_ordered_constraints!(
             ),
         )
         for entity in minimum_entities
-            minimum = ParameterValueRef(
-                minimum_binding.parameter,
-                (parameter_storage_index(plan, minimum_binding.parameter, 1, entity),),
-            )
-            maximum = ParameterValueRef(
-                maximum_binding.parameter,
-                (parameter_storage_index(plan, maximum_binding.parameter, 1, entity),),
-            )
+            minimum = ParameterValueRef(plan, minimum_binding.parameter, entity)
+            maximum = ParameterValueRef(plan, maximum_binding.parameter, entity)
             push!(
                 constraints,
                 OrderedParameterConstraint(
@@ -188,9 +188,10 @@ end
 
 function _append_product_constraints!(constraints, definition, layout, plan, named)
     products = process_products(named.process)
-    (isnothing(products) || isempty(products.fractions)) && return nothing
+    # A single explicit fraction already has the :unit_interval domain.
+    (isnothing(products) || length(products.fractions) < 2) && return nothing
     bindings = map(values(named.binding_refs.products.fractions)) do refs
-        return _bindings_from_refs(definition, refs).fraction
+        return definition.parameter_bindings[refs.fraction]
     end
     entities = if isempty(products.fraction_axes)
         (nothing,)
@@ -198,12 +199,9 @@ function _append_product_constraints!(constraints, definition, layout, plan, nam
         _layout_axis_entities(layout, participants(named).plankton)
     end
     for entity in entities
+        positions = (plankton=(; entity),)
         terms = map(bindings) do binding
-            indices = if isempty(binding.axes)
-                ()
-            else
-                (parameter_storage_index(plan, binding.parameter, 1, entity),)
-            end
+            indices = parameter_storage_indices(plan, binding, positions)
             return ParameterValueRef(binding.parameter, indices)
         end
         push!(constraints, ProductFractionConstraint(terms, process_id(named), entity))
@@ -234,20 +232,13 @@ function _append_matching_composition_constraints!(
             )
             prey_parameter = getproperty(prey_composition, element)
             consumer_parameter = getproperty(consumer_composition, element)
-            for consumer_entity in component_entities(layout, consumer)
-                consumer_ref = ParameterValueRef(
-                    consumer_parameter,
-                    (
-                        parameter_storage_index(
-                            plan, consumer_parameter, 1, consumer_entity
-                        ),
-                    ),
-                )
-                for prey_entity in component_entities(layout, prey)
-                    prey_ref = ParameterValueRef(
-                        prey_parameter,
-                        (parameter_storage_index(plan, prey_parameter, 1, prey_entity),),
-                    )
+            prey_entities = component_entities(layout, prey)
+            for (i, consumer_entity) in enumerate(component_entities(layout, consumer))
+                consumer_ref = ParameterValueRef(plan, consumer_parameter, consumer_entity)
+                # Exact equality with the first consumer ties all prey ratios together.
+                nprey = i == 1 ? length(prey_entities) : 1
+                for prey_entity in Iterators.take(prey_entities, nprey)
+                    prey_ref = ParameterValueRef(plan, prey_parameter, prey_entity)
                     push!(
                         constraints,
                         MatchingCompositionConstraint(

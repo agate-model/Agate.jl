@@ -703,15 +703,22 @@ end
                     () -> Agate.Runtime.parameterized(model, [0.3]; active_parameters=one)
                 ),
             )
-            shared = Agate.Runtime.active_parameters(
-                model; prey_n2c=(:P_1, :P_2), zoo_n2c=(:Z_1, :Z_2)
+            shared = Agate.Runtime.active_parameters(model; prey_n2c=true, zoo_n2c=true)
+            # Matching the two diagonal pairs still leaves cross-class transfers unbalanced.
+            @test_throws ArgumentError Agate.Runtime.parameterized(
+                model, [0.2, 0.3, 0.2, 0.3]; active_parameters=shared
             )
             coordinated = Agate.Runtime.parameterized(
                 model, fill(0.3, length(shared)); active_parameters=shared
             )
-            test_tendencies(coordinated, state, (DON=0.15 * ingestion,))
-            @test_throws ArgumentError Agate.Construction.construct(
-                definition; parameter_overrides=(prey_n2c=(P_2=0.3,),)
+            split = (; state..., P_1=1.0, P_2=1.0, Z_1=0.5, Z_2=0.5)
+            d = test_tendencies(coordinated, split, (DON=0.15 * ingestion,))
+            carbon_loss = -(d.P_1 + d.P_2 + d.Z_1 + d.Z_2)
+            @test d.DOC ≈ carbon_loss
+            @test d.DON ≈ 0.3 * carbon_loss
+            @test d.DOP ≈ 0.01 * carbon_loss
+            test_construction_error(
+                definition, "prey :P_2"; parameter_overrides=(prey_n2c=(P_2=0.3,),)
             )
         end
     end
