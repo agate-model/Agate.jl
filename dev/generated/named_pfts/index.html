@@ -47,16 +47,16 @@ low_filename = run_light_treatment(bgc, low_PAR, &quot;named_pfts_low_light.jld2
 high_filename = run_light_treatment(bgc, high_PAR, &quot;named_pfts_high_light.jld2&quot;)
 
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (1.135 seconds)
+[ Info:     ... simulation initialization complete (952.599 ms)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (314.070 ms).
-[ Info: Simulation is stopping after running for 1.516 seconds.
+[ Info:     ... initial time step complete (294.338 ms).
+[ Info: Simulation is stopping after running for 1.307 seconds.
 [ Info: Simulation time 3 days equals or exceeds stop time 3 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (7.678 ms)
+[ Info:     ... simulation initialization complete (6.404 ms)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (863.227 μs).
-[ Info: Simulation is stopping after running for 72.520 ms.
+[ Info:     ... initial time step complete (863.123 μs).
+[ Info: Simulation is stopping after running for 66.283 ms.
 [ Info: Simulation time 3 days equals or exceeds stop time 3 days.
 </code></pre><h2 id="Load-the-output-time-series"><a class="docs-heading-anchor" href="#Load-the-output-time-series">Load the output time series</a><a id="Load-the-output-time-series-1"></a><a class="docs-heading-anchor-permalink" href="#Load-the-output-time-series" title="Permalink"></a></h2><pre><code class="language-julia hljs">tracers = (:high_light_1, :low_light_1)
 low_times, low = load_box_timeseries(low_filename, tracers)
@@ -80,4 +80,4 @@ Label(fig[0, 1:2], &quot;Contrasting responses to low and high light&quot;; font
 
 save(&quot;named_pfts.png&quot;, fig; px_per_unit=1)
 
-fig</code></pre><p><img src="../named_pfts-25.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../predator_prey_palatability/">« Predator-prey palatability</a><a class="docs-footer-nextpage" href="../allometric_relationships/">Allometric parameters »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Saturday 19 December 2026 18:49">Saturday 19 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+fig</code></pre><p><img src="../named_pfts-25.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../predator_prey_palatability/">« Predator-prey palatability</a><a class="docs-footer-nextpage" href="../allometric_relationships/">Allometric parameters »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Saturday 19 December 2026 23:47">Saturday 19 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
