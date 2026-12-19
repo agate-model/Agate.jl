@@ -8,11 +8,7 @@ same operand order as `process_rate`. The default is no specific rates.
 specific_rate_roles(::Any) = ()
 specific_rate_roles(::Union{FactorizedGrowth,QuotaRegulatedMonod}) = (:plankton,)
 specific_rate_roles(::Union{LinearMortality,QuadraticMortality}) = (:inventory,)
-function specific_rate_roles(
-    ::Union{LinearGrazing,PreferentialGrazing,IvlevGrazing,HeterotrophicConsumption}
-)
-    return (:inventory, :consumer)
-end
+specific_rate_roles(::ConsumptionFormulation) = (:inventory, :consumer)
 specific_rate_roles(::LinearRemineralization) = (:source,)
 
 """
@@ -47,11 +43,7 @@ function process_specific_rate end
     args...,
 ) = process_rate(f, one(inventory), consumer, args...)
 @inline process_specific_rate(
-    f::Union{LinearGrazing,PreferentialGrazing,IvlevGrazing,HeterotrophicConsumption},
-    ::Val{:consumer},
-    inventory,
-    consumer,
-    args...,
+    f::ConsumptionFormulation, ::Val{:consumer}, inventory, consumer, args...
 ) = process_rate(f, inventory, one(consumer), args...)
 
 @inline function process_specific_rate(

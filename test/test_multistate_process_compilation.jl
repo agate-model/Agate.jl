@@ -1,4 +1,5 @@
-using Agate.Diagnostics: GrowthRelease, Biosynthesis
+using Agate.Diagnostics:
+    GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
 using Test
 
 using Agate.Components: Plankton, Pool
@@ -7,6 +8,7 @@ using Agate.Processes:
     Consumption,
     Growth,
     HeterotrophicConsumption,
+    IvlevGrazing,
     LinearGrazing,
     LinearMortality,
     Monod,
@@ -651,6 +653,11 @@ end
             (maximum_rate=Parameter(1.0), half_saturation=Parameter(1.0)),
             2 / 3,
         ),
+        (
+            IvlevGrazing(),
+            (maximum_rate=Parameter(1.0), ivlev_coefficient=Parameter(0.5)),
+            1 - exp(-1.0),
+        ),
         (LinearGrazing(), (rate=Parameter(1.0),), 2.0),
     )
         definition = ModelDefinition(;
@@ -675,6 +682,12 @@ end
                 DOP=0.005 * ingestion,
             ),
         )
+
+        diagnostics = diagnostic_at(model, state, (GrazingLoss, GrazingGain))
+        @test keys(diagnostics) ==
+            (:GrazingLoss_P_1, :GrazingLoss_P_2, :GrazingGain_Z_1, :GrazingGain_Z_2)
+        @test all(isapprox.(values(diagnostics), (ingestion, 0, ingestion / 2, 0)))
+        @test isempty(Agate.Diagnostics.diagnostic_terms(model, HeterotrophicProduction))
 
         if formulation isa PreferentialGrazing
             one = Agate.Runtime.active_parameters(model; zoo_n2c=(:Z_2,))
