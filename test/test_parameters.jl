@@ -69,32 +69,44 @@ end
         @test all(name -> hasproperty(definitions, name), runtime_parameter_names(bgc))
     end
 
-    @testset "Scalar overrides of indexed parameters" begin
+    @testset "Overrides of indexed parameters" begin
         pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
         realized(overrides) =
             npzd_model(; plankton_pfts=pfts, parameters=overrides, scalar_type=Float32).parameters
         params = realized((;
             maximum_growth_rate=3e-5, palatability_matrix=0.4, assimilation_efficiency=0.6
         ))
-        @test params == realized((;
-            maximum_growth_rate=fill(3e-5, 3),
-            palatability_matrix=fill(0.4, 2, 3),
-            assimilation_efficiency=fill(0.6, 2),
-        ))
         @test params.assimilation_matrix == fill(0.6f0, 2, 3)
         @test eltype(params.maximum_growth_rate) ===
             eltype(params.palatability_matrix) ===
             Float32
 
+        for T in (Float32, Float64)
+            overrides = (
+                maximum_growth_rate=fill(T(3e-5), 3),
+                palatability_matrix=fill(T(0.4), 2, 3),
+                assimilation_efficiency=fill(T(0.6), 2),
+            )
+            stored = realized(overrides)
+            overrides.maximum_growth_rate[1] = 0
+            overrides.palatability_matrix[1, 1] = 0
+            @test stored == params
+            @test eltype(stored.maximum_growth_rate) ===
+                eltype(stored.palatability_matrix) ===
+                Float32
+        end
+
         for invalid in (
             (maximum_growth_rate=-1.0,),
             (maximum_growth_rate=true,),
             (maximum_growth_rate=[1.0],),
+            (maximum_growth_rate=fill(3e-5, 3, 1),),
             (maximum_growth_rate=[1.0, 2.0, Inf],),
             (palatability_matrix=[0.1 0.2 0.3; 0.4 0.5 NaN],),
             (assimilation_matrix=1.1,),
             (assimilation_efficiency=fill(0.6, 5),),
             (palatability_matrix=fill(0.4, 3, 2),),
+            (palatability_matrix=fill(0.4, 6),),
         )
             @test_throws ArgumentError realized(invalid)
         end
