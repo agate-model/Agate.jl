@@ -292,6 +292,27 @@ end
 # Construction specializes this hook to discard setup-only parameter provenance.
 _runtime_bgc(bgc) = bgc
 
+function _validate_runtime_domains(checked, runtime_parameters, parameter_domains)
+    for (name, selection) in pairs(runtime_parameters.map)
+        domains = getproperty(parameter_domains, name)
+        indices = if selection isa Integer
+            (selection,)
+        else
+            Tuple(slot.active_index for slot in selection)
+        end
+        for index in indices, domain in domains
+            parameter_domain_valid(checked[index], domain) && continue
+            throw(
+                ArgumentError(
+                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
+                    "domain :$domain; got $(checked[index])",
+                ),
+            )
+        end
+    end
+    return nothing
+end
+
 function validate_runtime_values(bgc, p, runtime_parameters)
     expected_length = runtime_parameters === nothing ? 0 : length(runtime_parameters)
 
@@ -320,25 +341,18 @@ function validate_runtime_values(bgc, p, runtime_parameters)
 
     isnothing(runtime_parameters) && return nothing
     checked = p isa Array ? p : collect(p)
-    for (name, selection) in pairs(runtime_parameters.map)
-        domains = getproperty(runtime_parameters.domains, name)
-        indices = if selection isa Integer
-            (selection,)
-        else
-            Tuple(slot.active_index for slot in selection)
-        end
-        for index in indices, domain in domains
-            parameter_domain_valid(checked[index], domain) && continue
-            throw(
-                ArgumentError(
-                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
-                    "domain :$domain; got $(checked[index])",
-                ),
-            )
-        end
+    domains = runtime_parameters.domains
+    _validate_runtime_domains(checked, runtime_parameters, domains)
+
+    # A selection prepared on another model may have weaker requirements.
+    metadata = getproperty(bgc, :metadata)
+    if hasproperty(metadata, :parameter_axes)
+        selected = NamedTuple{keys(domains)}(metadata.parameter_axes)
+        required = map(parameter -> parameter.domains, selected)
+        domains == required ||
+            _validate_runtime_domains(checked, runtime_parameters, required)
     end
 
-    metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
     parameters = ActiveParameters(bgc.parameters, checked, runtime_parameters.static_map)

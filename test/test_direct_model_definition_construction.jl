@@ -296,6 +296,47 @@ end
     end
 end
 
+@testset "Two products bound to the same fraction" begin
+    base = ModelDefinition(TestMortalityFamily())
+    products = Products(
+        (solid=:PON, dissolved=:DON, other=:XON);
+        fractions=(solid=:share, other=:share),
+        fraction_axes=(solid=:plankton, other=:plankton),
+    )
+    mortality = Mortality(LinearMortality(); plankton=:P, products)
+    definition = ModelDefinition(;
+        components=(; base.components..., XON=Pool(:nitrogen)),
+        processes=(; mortality),
+        base.parameter_definitions,
+    )
+    build(x) = construct(definition; parameter_overrides=(share=[0.25, x],))
+    model = build(0.5)
+    state = (; mortality_state()..., XON=0.0)
+    test_tendencies(model, state, (PON=1.75, XON=1.75, DON=0.5))
+    @test_throws r"mortality.*P_2.*1\.6" build(0.8)
+    active = Agate.Runtime.active_parameters(model; share=(:P_2,))
+    @test_throws r"mortality.*P_2.*1\.6" Agate.Runtime.parameterized(
+        model, [0.8]; active_parameters=active
+    )
+end
+
+@testset "A selected rate cannot bypass the target fraction domain" begin
+    base = ModelDefinition(TestMortalityFamily())
+    loss = Mortality(LinearMortality(); plankton=:P, bindings=(rate=:share,))
+    source = construct(
+        ModelDefinition(;
+            base.components,
+            processes=(; loss),
+            parameter_definitions=(share=Parameter(0.5),),
+        ),
+    )
+    target = construct(base)
+    active = Agate.Runtime.active_parameters(source; share=(:P_1,))
+    @test_throws r"share.*unit_interval" Agate.Runtime.parameterized(
+        target, [1.2]; active_parameters=active
+    )
+end
+
 struct ProductFractionDefault end
 function Agate.Parameters.derive_default(
     ::ProductFractionDefault, ::ModelDefinition, ::Any, params::NamedTuple

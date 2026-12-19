@@ -358,12 +358,14 @@ function _prepare_parameter_realization(
     derivations = _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
     constraints = parameter_constraints(canonical, layout, plan)
     resolved = _evaluate_derived_defaults(inputs, derivations)
+    # Each domain applies to the entire parameter. Keep the first binding for errors.
+    bindings = Tuple(unique(b -> (b.parameter, b.domain), canonical.parameter_bindings))
     values = _checked_parameter_values(
-        plan, T, canonical.parameter_bindings, resolved, derivations, constraints
+        plan, T, bindings, resolved, derivations, constraints
     )
     return (;
         scalar_type=T,
-        bindings=canonical.parameter_bindings,
+        bindings,
         plan,
         constraints,
         values,

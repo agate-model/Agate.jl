@@ -188,9 +188,10 @@ end
 
 function _append_product_constraints!(constraints, definition, layout, plan, named)
     products = process_products(named.process)
-    (isnothing(products) || isempty(products.fractions)) && return nothing
+    # A single explicit fraction already has the :unit_interval domain.
+    (isnothing(products) || length(products.fractions) < 2) && return nothing
     bindings = map(values(named.binding_refs.products.fractions)) do refs
-        return _bindings_from_refs(definition, refs).fraction
+        return definition.parameter_bindings[refs.fraction]
     end
     entities = if isempty(products.fraction_axes)
         (nothing,)
@@ -198,12 +199,9 @@ function _append_product_constraints!(constraints, definition, layout, plan, nam
         _layout_axis_entities(layout, participants(named).plankton)
     end
     for entity in entities
+        positions = (plankton=(; entity),)
         terms = map(bindings) do binding
-            indices = if isempty(binding.axes)
-                ()
-            else
-                (parameter_storage_index(plan, binding.parameter, 1, entity),)
-            end
+            indices = parameter_storage_indices(plan, binding, positions)
             return ParameterValueRef(binding.parameter, indices)
         end
         push!(constraints, ProductFractionConstraint(terms, process_id(named), entity))

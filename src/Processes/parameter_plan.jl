@@ -236,6 +236,22 @@ function parameter_storage_index(
     return index
 end
 
+"""Resolve a binding's labelled participants in its declared axis order."""
+function parameter_storage_indices(
+    plan::ParameterPlan, binding::ParameterBinding, axis_positions::NamedTuple
+)
+    return ntuple(length(binding.axes)) do dimension
+        axis = binding.axes[dimension]
+        hasproperty(axis_positions, axis) || throw(
+            ArgumentError(
+                "parameter :$(binding.parameter) axis :$axis has no realized runtime position",
+            ),
+        )
+        position = getproperty(axis_positions, axis)
+        return parameter_storage_index(plan, binding.parameter, dimension, position.entity)
+    end
+end
+
 function _runtime_parameter_names(plan::ParameterPlan)
     return Tuple(
         name for (name, parameter) in pairs(plan.parameters) if parameter.runtime_bound
