@@ -207,7 +207,7 @@ function canonicalize_plankton_realization(
     return NamedTuple{plankton_names}(values)
 end
 
-function _validate_auxiliary_fields(auxiliary_fields::Tuple, tracer_order::Tuple)
+function _input_indices(tracer_order::Tuple, auxiliary_fields::Tuple)
     all(field -> field isa Symbol, auxiliary_fields) ||
         throw(ArgumentError("auxiliary_fields entries must be Symbols"))
     length(unique(auxiliary_fields)) == length(auxiliary_fields) ||
@@ -216,7 +216,23 @@ function _validate_auxiliary_fields(auxiliary_fields::Tuple, tracer_order::Tuple
     isempty(conflicts) || throw(
         ArgumentError("auxiliary fields conflict with tracer names: $(collect(conflicts))"),
     )
-    return nothing
+    input_names = (tracer_order..., auxiliary_fields...)
+    return NamedTuple{input_names}(Tuple(eachindex(input_names)))
+end
+
+function with_auxiliary_fields(layout::ModelLayout, auxiliary_fields::Tuple)
+    return ModelLayout(
+        layout.scalar_type,
+        layout.tracer_order,
+        _input_indices(layout.tracer_order, auxiliary_fields),
+        layout.component_entities,
+        layout.component_state_tracers,
+        layout.component_tracers,
+        layout.component_diameters,
+        layout.size_classes,
+        layout.pft_indices,
+        layout.size_class_diameters,
+    )
 end
 
 function _check_new_identities!(
@@ -360,14 +376,10 @@ function realize_model_layout(
     )
 
     tracer_order_tuple = Tuple(tracer_order)
-    _validate_auxiliary_fields(auxiliary_fields, tracer_order_tuple)
-    input_names = (tracer_order_tuple..., auxiliary_fields...)
-    input_indices = NamedTuple{input_names}(Tuple(eachindex(input_names)))
-
     return ModelLayout(
         T,
         tracer_order_tuple,
-        input_indices,
+        _input_indices(tracer_order_tuple, auxiliary_fields),
         component_entities_values,
         component_state_tracers_values,
         component_tracers_values,
@@ -383,10 +395,17 @@ function realize_model_layout(
     components::NamedTuple;
     scalar_type::Type{T}=Float64,
     plankton_pfts=nothing,
+    plankton_defaults=(;),
+    plankton_pfts_complete::Bool=false,
     auxiliary_fields::Tuple=(),
 ) where {T<:Real}
-    plankton_pfts = canonicalize_plankton_realization(components, plankton_pfts)
-    return realize_model_layout(components, plankton_pfts; scalar_type=T, auxiliary_fields)
+    pfts = canonicalize_plankton_realization(
+        components,
+        plankton_pfts;
+        defaults=plankton_defaults,
+        complete=plankton_pfts_complete,
+    )
+    return realize_model_layout(components, pfts; scalar_type=T, auxiliary_fields)
 end
 
 """Return compact host-side metadata derived from one authoritative `ModelLayout`."""

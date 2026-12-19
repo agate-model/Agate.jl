@@ -13,7 +13,7 @@ using ..ModelFamilies:
     plankton_roles,
     select_variant
 
-using ..Components: canonicalize_plankton_realization, realize_model_layout, model_metadata
+using ..Components: realize_model_layout, with_auxiliary_fields, model_metadata
 
 import ..Processes
 
@@ -139,23 +139,12 @@ function plankton_realization(
     return NamedTuple{names}(values(size_structure))
 end
 
-function _realize_process_definition(
-    definition,
-    ::Type{T};
-    plankton_pfts=nothing,
-    plankton_defaults=(;),
-    plankton_pfts_complete::Bool=false,
-    auxiliary_fields::Tuple=(),
-) where {T<:Real}
-    pfts = canonicalize_plankton_realization(
-        definition.components,
-        plankton_pfts;
-        defaults=plankton_defaults,
-        complete=plankton_pfts_complete,
-    )
-    return realize_model_layout(
-        definition.components, pfts; scalar_type=T, auxiliary_fields
-    )
+function _active_drivers(canonical, rates)
+    drivers = driver_identities(canonical)
+    isempty(drivers) && return drivers
+    active = Tuple(entry.name for entry in rates if !isempty(entry.rate_specs))
+    length(active) == length(rates) && return drivers
+    return Processes._canonical_driver_identities(NamedTuple{active}(canonical.processes))
 end
 
 function _construct_process_definition(
@@ -205,9 +194,9 @@ function _construct_process_definition(
             ),
         )
     auxiliary_fields = driver_identities(canonical)
-    layout = _realize_process_definition(
-        canonical,
-        T;
+    layout = realize_model_layout(
+        canonical.components;
+        scalar_type=T,
         plankton_pfts,
         plankton_defaults,
         plankton_pfts_complete,
@@ -215,28 +204,14 @@ function _construct_process_definition(
     )
     parameter_plan = build_parameter_plan(canonical, layout)
     # A declared factor needs its driver only when its process realizes rates.
-    # Reuse this lowering unless pruning inactive drivers changes input positions.
     rate_specs_by_process = model_rate_specs_by_process(
         CompileContext(canonical, layout, parameter_plan)
     )
-    active_process_names = Tuple(
-        entry.name for entry in rate_specs_by_process if !isempty(entry.rate_specs)
-    )
-    active_processes = NamedTuple{active_process_names}(
-        Tuple(getproperty(canonical.processes, name) for name in active_process_names)
-    )
-    required_drivers = Processes._canonical_driver_identities(active_processes)
+    required_drivers = _active_drivers(canonical, rate_specs_by_process)
     if required_drivers != auxiliary_fields
+        # Pruning shifts input operands but leaves parameter axes intact.
         auxiliary_fields = required_drivers
-        layout = _realize_process_definition(
-            canonical,
-            T;
-            plankton_pfts,
-            plankton_defaults,
-            plankton_pfts_complete,
-            auxiliary_fields,
-        )
-        parameter_plan = build_parameter_plan(canonical, layout)
+        layout = with_auxiliary_fields(layout, auxiliary_fields)
         rate_specs_by_process = model_rate_specs_by_process(
             CompileContext(canonical, layout, parameter_plan)
         )
