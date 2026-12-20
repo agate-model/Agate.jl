@@ -6,7 +6,7 @@ using Agate.Components: Plankton, Pool
 using Agate.Parameters: Parameter
 using Agate.Processes:
     Consumption,
-    GeiderPhotoacclimation,
+    Geider,
     Growth,
     HeterotrophicConsumption,
     IvlevGrazing,
@@ -17,6 +17,7 @@ using Agate.Processes:
     ModelDefinition,
     NutrientResponse,
     Parker1993,
+    Photoacclimation,
     PreferentialGrazing,
     Products,
     Q10,
@@ -25,6 +26,24 @@ using Agate.Processes:
 
 # Explicit singleton diameters for tests of size-independent process behaviour.
 singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
+
+# An external law with its own parameters uses the same growth and pigment routes.
+struct SaturatingPhotoacclimation <: Agate.Processes.AbstractFormulation end
+function Agate.Processes.parameter_requirements(
+    ::Photoacclimation{SaturatingPhotoacclimation}
+)
+    return (
+        Agate.Processes.ParameterRequirement(:light_scale; domain=:positive),
+        Agate.Processes.ParameterRequirement(:turnover, (:plankton,); domain=:nonnegative),
+    )
+end
+function Agate.Processes.photoacclimation_rates(
+    ::SaturatingPhotoacclimation, carbon, pigment, par, light, capacity, scale, turnover
+)
+    specific_growth = capacity * light / (light + scale)
+    chlorophyll_tendency = 0.1 * specific_growth * carbon - turnover * pigment
+    return (; specific_growth, chlorophyll_tendency)
+end
 
 @testset "Multi-state process semantics" begin
     @testset "growth factors are optional" begin
@@ -121,7 +140,7 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
 
     @testset "Geider growth couples carbon and chlorophyll" begin
         growth = Growth(
-            GeiderPhotoacclimation(; driver=:PAR, effective_driver=:weighted_PAR);
+            Photoacclimation(Geider(); driver=:PAR, effective_driver=:weighted_PAR);
             plankton=:P,
             reference_resource=:DIC,
             additional_resources=(nitrogen=:DIN,),
@@ -195,6 +214,47 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
         )
         inactive = Agate.Construction.construct(definition; plankton_pfts=(P=0,))
         @test isempty(Agate.Introspection.auxiliary_field_names(inactive))
+    end
+
+    @testset "External photoacclimation law with product release" begin
+        growth = Growth(
+            Photoacclimation(
+                SaturatingPhotoacclimation(); driver=:sun, chlorophyll_state=:pigment
+            );
+            plankton=:P,
+            reference_resource=:DIC,
+            products=:DOC,
+            bindings=(turnover=:pigment_loss,),
+        )
+        model = Agate.Construction.construct(
+            ModelDefinition(;
+                components=(
+                    P=singleton_plankton(;
+                        states=(carbon=:carbon, pigment=nothing), reference_state=:carbon
+                    ),
+                    DIC=Pool(:carbon),
+                    DOC=Pool(:carbon),
+                ),
+                processes=(growth=growth,),
+                parameter_definitions=(
+                    maximum_rate=Parameter(2.0),
+                    light_scale=Parameter(3.0),
+                    pigment_loss=Parameter(0.5),
+                    product_fraction=Parameter(0.25),
+                ),
+            ),
+        )
+        state = (P_1_carbon=2.0, P_1_pigment=0.25, DIC=10.0, DOC=0.0)
+        auxiliary = (sun=3.0,)
+        test_tendencies(
+            model, state, (P_1_carbon=1.5, P_1_pigment=0.075, DIC=-2.0, DOC=0.5); auxiliary
+        )
+        @test only(diagnostic_at(model, state, NPP; auxiliary)) == 2.0
+        @test only(diagnostic_at(model, state, NPP; auxiliary, specific=true)) == 1.0
+        @test only(diagnostic_at(model, state, GrowthRelease; auxiliary)) == 0.5
+        dark = model_tendencies(model, state; auxiliary=(sun=0.0,))
+        @test dark.P_1_carbon == dark.DIC == dark.DOC == 0
+        @test dark.P_1_pigment == -0.125
     end
 
     @testset "component composition drives elemental growth" begin

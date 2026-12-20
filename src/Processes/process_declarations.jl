@@ -136,7 +136,7 @@ end
 """Plankton growth with elemental resources and optional multiplicative factors.
 
 `Growth(; ...)` multiplies the maximum rate by each factor.
-`Growth(GeiderPhotoacclimation(; driver=:PAR); ...)` applies factors before
+`Growth(Photoacclimation(Geider(); driver=:PAR); ...)` applies factors before
 light limitation and evolves chlorophyll alongside carbon.
 
 `additional_resources` supplies implicitly represented Elements declared by participating
@@ -161,7 +161,7 @@ struct Growth{
 end
 
 function Growth(
-    formulation::Union{FactorizedGrowth,GeiderPhotoacclimation}=FactorizedGrowth();
+    formulation::Union{FactorizedGrowth,Photoacclimation}=FactorizedGrowth();
     plankton,
     reference_resource::Symbol,
     factors::NamedTuple=NamedTuple(),

@@ -54,9 +54,8 @@ end
 function parameter_requirements(::FactorizedGrowth)
     return (ParameterRequirement(:maximum_rate, (:plankton,); domain=:nonnegative),)
 end
-function parameter_requirements(::GeiderPhotoacclimation)
+function parameter_requirements(::Photoacclimation{Geider})
     return (
-        parameter_requirements(FactorizedGrowth())...,
         ParameterRequirement(:alpha, (:plankton,); domain=:nonnegative),
         ParameterRequirement(:minimum_chlorophyll_ratio, (:plankton,); domain=:nonnegative),
         ParameterRequirement(:maximum_chlorophyll_ratio, (:plankton,); domain=:positive),
@@ -64,11 +63,14 @@ function parameter_requirements(::GeiderPhotoacclimation)
         ParameterRequirement(:minimum_par; domain=:nonnegative),
     )
 end
-function parameter_order_constraints(::GeiderPhotoacclimation)
+function parameter_order_constraints(::Photoacclimation{Geider})
     return (:minimum_chlorophyll_ratio => :maximum_chlorophyll_ratio,)
 end
 function parameter_requirements(process::Growth)
-    requirements = parameter_requirements(formulation(process))
+    requirements = parameter_requirements(FactorizedGrowth())
+    if formulation(process) isa Photoacclimation
+        requirements = (requirements..., parameter_requirements(formulation(process))...)
+    end
     isnothing(process.products) && return requirements
     return (
         requirements...,

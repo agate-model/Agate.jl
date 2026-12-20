@@ -9,7 +9,7 @@ function _growth_rates(named::CanonicalProcess, context::CompileContext, partici
 end
 
 function _growth_rates(
-    named::CanonicalProcess{<:Growth{GeiderPhotoacclimation}},
+    named::CanonicalProcess{<:Growth{<:Photoacclimation}},
     context::CompileContext,
     participant,
 )
@@ -29,23 +29,21 @@ function _growth_rates(
         input_operand(layout, light.driver),
         input_operand(layout, light.effective_driver),
         params.maximum_rate,
-        params.alpha,
-        params.minimum_chlorophyll_ratio,
-        params.maximum_chlorophyll_ratio,
-        params.acclimation_rate,
-        params.minimum_par,
+        (params[req.name] for req in parameter_requirements(light))...,
     )
     pigment = RateSpec(
-        RateOp(GeiderRate{:chlorophyll}(), operands),
+        RateOp(PhotoacclimationRate{:chlorophyll_tendency}(light.formulation), operands),
         (; plankton=participant.tracer, inventory=chlorophyll),
         (chlorophyll => Weight{1}(),),
     )
-    return RateOp(GeiderRate{:carbon}(), operands), pigment
+    return RateOp(PhotoacclimationRate{:carbon}(light.formulation), operands), pigment
 end
 
 # Expose the capacity factors once per class for diagnostic selectors.
 growth_factors(rate::RateOp) = rate.factors
-growth_factors(rate::RateOp{GeiderRate{:carbon}}) = first(rate.operands).operands
+function growth_factors(rate::RateOp{<:PhotoacclimationRate{:carbon}})
+    return first(rate.operands).operands
+end
 
 function _growth_resource_routes(
     named::CanonicalProcess, context::CompileContext, participant

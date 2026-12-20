@@ -41,7 +41,6 @@ using ..Library.Remineralization: linear_remineralization
 export AbstractProcess, AbstractFormulation, AbstractFactor
 export Smith,
     Geider,
-    GeiderPhotoacclimation,
     ExponentialSaturation,
     Monod,
     InhibitedMonod,
@@ -54,7 +53,7 @@ export Smith,
 export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
 export LinearMortality, QuadraticMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
-export Growth, NutrientResponse, QuotaResponse, NutrientUptake
+export Growth, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement

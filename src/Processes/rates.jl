@@ -47,50 +47,82 @@ end
 """Evaluate the unmodified plankton-growth scale before sibling factors."""
 @inline process_rate(::FactorizedGrowth, biomass, maximum_rate) = maximum_rate * biomass
 
-# Both tendencies use the same light response and the current pigment ratio.
-struct GeiderRate{Part} <: AbstractFormulation end
+"""
+    photoacclimation_rates(law, carbon, chlorophyll, par, effective_par, capacity, parameters...)
 
-@inline function process_rate(
-    ::GeiderRate{Part},
-    factors,
-    biomass,
+Return `(; specific_growth, chlorophyll_tendency)` for a photoacclimation law.
+`specific_growth` is gross carbon production per unit carbon per second, including
+its limiting value at zero carbon. `chlorophyll_tendency` is the signed change in
+pigment concentration per second. It may be nonzero in darkness.
+
+Define a subtype `F <: AbstractFormulation` and implement this method for `law::F`.
+Declare extra parameters in argument order with `parameter_requirements(::Photoacclimation{F})`.
+Use `parameter_order_constraints` on the same wrapper for ordered bounds.
+Growth supplies nonnegative carbon and the capacity after applying all growth
+factors to `maximum_rate`. Do not include `maximum_rate` or `product_fraction` in
+the extra requirements.
+"""
+function photoacclimation_rates end
+
+@inline function photoacclimation_rates(
+    ::Geider,
+    carbon,
     chlorophyll,
     par,
     effective_par,
-    maximum_rate,
+    capacity,
     alpha,
     minimum_ratio,
     maximum_ratio,
     acclimation_rate,
     minimum_par,
-) where {Part}
-    carbon = max(zero(biomass), biomass)
+)
     ratio =
         carbon > zero(carbon) ? max(zero(chlorophyll), chlorophyll) / carbon : maximum_ratio
-    capacity = foldl(*, factors; init=maximum_rate)
-    specific = if capacity > zero(capacity) && par > minimum_par
+    specific_growth = if capacity > zero(capacity) && par > minimum_par
         capacity * geider_light_response(effective_par, alpha, capacity, ratio)
     else
         zero(capacity)
     end
-    Part === :specific && return specific
-    growth = specific * carbon
-    Part === :carbon && return growth
-
     absorbed_light = alpha * effective_par
     target_ratio = geider_target_chlorophyll_ratio(
         absorbed_light, capacity, minimum_ratio, maximum_ratio
     )
-    return geider_chlorophyll_synthesis(
+    chlorophyll_tendency = geider_chlorophyll_synthesis(
         carbon,
-        growth,
-        specific,
+        specific_growth * carbon,
+        specific_growth,
         absorbed_light;
         current_ratio=ratio,
         target_ratio,
         maximum_ratio,
         acclimation_rate,
     )
+    return (; specific_growth, chlorophyll_tendency)
+end
+
+# Both inventory rates and the analytic specific rate use the same scientific law.
+struct PhotoacclimationRate{Part,F} <: AbstractFormulation
+    formulation::F
+end
+PhotoacclimationRate{Part}(f::F) where {Part,F} = PhotoacclimationRate{Part,F}(f)
+
+@inline function process_rate(
+    rate::PhotoacclimationRate{Part},
+    factors,
+    biomass,
+    chlorophyll,
+    par,
+    effective_par,
+    maximum_rate,
+    parameters...,
+) where {Part}
+    carbon = max(zero(biomass), biomass)
+    capacity = foldl(*, factors; init=maximum_rate)
+    rates = photoacclimation_rates(
+        rate.formulation, carbon, chlorophyll, par, effective_par, capacity, parameters...
+    )
+    return Part === :carbon ? rates.specific_growth * carbon : getproperty(rates, Part)
 end
 
 """Evaluate one quota-regulated external nutrient uptake rate."""

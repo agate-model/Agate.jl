@@ -18,7 +18,7 @@ using ..Compilation:
 using ..Processes:
     specific_rate_roles, process_specific_rate, AbstractFactor, factor_subfactors
 using ..Processes:
-    GeiderPhotoacclimation,
+    Photoacclimation,
     Growth,
     Grazing,
     Mortality,

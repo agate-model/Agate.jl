@@ -7,7 +7,7 @@ same operand order as `process_rate`. The default is no specific rates.
 """
 specific_rate_roles(::Any) = ()
 function specific_rate_roles(
-    ::Union{FactorizedGrowth,GeiderRate{:carbon},QuotaRegulatedMonod}
+    ::Union{FactorizedGrowth,PhotoacclimationRate{:carbon},QuotaRegulatedMonod}
 )
     return (:plankton,)
 end
@@ -28,8 +28,9 @@ function process_specific_rate end
 @inline process_specific_rate(f::FactorizedGrowth, ::Val{:plankton}, biomass, maximum) =
     process_rate(f, one(biomass), maximum)
 
-@inline process_specific_rate(::GeiderRate{:carbon}, ::Val{:plankton}, args...) =
-    process_rate(GeiderRate{:specific}(), args...)
+@inline process_specific_rate(
+    rate::PhotoacclimationRate{:carbon}, ::Val{:plankton}, args...
+) = process_rate(PhotoacclimationRate{:specific_growth}(rate.formulation), args...)
 
 @inline process_specific_rate(
     f::Union{LinearMortality,QuadraticMortality},

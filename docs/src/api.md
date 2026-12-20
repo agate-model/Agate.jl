@@ -85,7 +85,6 @@ processes.
 Agate.Processes.AbstractFormulation
 Agate.Processes.Smith
 Agate.Processes.Geider
-Agate.Processes.GeiderPhotoacclimation
 Agate.Processes.ExponentialSaturation
 Agate.Processes.Monod
 Agate.Processes.InhibitedMonod
@@ -108,6 +107,7 @@ Agate.Processes.LinearRemineralization
 Agate.Processes.AbstractProcess
 Agate.Processes.AbstractFactor
 Agate.Processes.Growth
+Agate.Processes.Photoacclimation
 Agate.Processes.Light
 Agate.Processes.NutrientResponse
 Agate.Processes.QuotaResponse
@@ -383,6 +383,7 @@ Agate.Processes.factor_inputs
 Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
 Agate.Processes.factor_value
+Agate.Processes.photoacclimation_rates
 Agate.Compilation.CompileContext
 Agate.Compilation.process_rate_specs
 Agate.Compilation.RateSpec

@@ -42,7 +42,7 @@ function _collect_driver_identities!(identities::Vector{Symbol}, factor::Abstrac
 end
 
 _process_drivers(::AbstractProcess) = ()
-function _process_drivers(process::Growth{GeiderPhotoacclimation})
+function _process_drivers(process::Growth{<:Photoacclimation})
     light = formulation(process)
     return (light.driver, light.effective_driver)
 end

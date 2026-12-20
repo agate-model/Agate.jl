@@ -143,8 +143,7 @@ function diagnostic_terms(::Nothing, bgc, ::Type{NPP}; kwargs...)
         participant=:plankton,
         quantity=:gross,
         filter=(kind, factors) ->
-            kind <: Growth{GeiderPhotoacclimation} ||
-            any(f -> f isa Light, values(factors)),
+            kind <: Growth{<:Photoacclimation} || any(f -> f isa Light, values(factors)),
         kwargs...,
     )
 end

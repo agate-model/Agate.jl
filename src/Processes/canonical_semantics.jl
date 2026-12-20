@@ -132,7 +132,7 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
     )
 
     light = formulation(process)
-    if light isa GeiderPhotoacclimation
+    if light isa Photoacclimation
         for name in process.plankton
             pigment = _resolve_plankton_state(
                 components, name, light.chlorophyll_state, id, "photoacclimation"
