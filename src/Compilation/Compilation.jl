@@ -13,6 +13,8 @@ using ..Components:
 using ..Processes:
     AbstractFactor,
     Growth,
+    GeiderPhotoacclimation,
+    GeiderRate,
     QuotaResponse,
     NutrientLimitation,
     Consumption,

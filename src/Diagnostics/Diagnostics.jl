@@ -13,10 +13,18 @@ using ..Compilation:
     operand_values,
     apply_rate_factors,
     _sum_fluxes,
-    compiled_subfactors
+    compiled_subfactors,
+    growth_factors
 using ..Processes:
     specific_rate_roles, process_specific_rate, AbstractFactor, factor_subfactors
-using ..Processes: Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
+using ..Processes:
+    GeiderPhotoacclimation,
+    Growth,
+    Grazing,
+    Mortality,
+    Consumption,
+    NutrientUptake,
+    Remineralization
 using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
 using ..Construction: AgateBGC
 using ..Integrations: NPDPlankton

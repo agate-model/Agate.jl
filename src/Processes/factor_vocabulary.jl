@@ -57,6 +57,32 @@ Q10(axis::Symbol) = Q10{axis}()
 """Growth formulation with a base maximum rate and optional multiplicative factors."""
 struct FactorizedGrowth <: AbstractFormulation end
 
+"""
+    GeiderPhotoacclimation(; driver, effective_driver=driver, chlorophyll_state=:chlorophyll)
+
+Use `Growth(GeiderPhotoacclimation(; driver=:PAR); ...)` to couple carbon production
+to a non-elemental chlorophyll state. Growth factors scale capacity before light
+saturation. The current chlorophyll-to-carbon ratio controls photosynthesis.
+Chlorophyll relaxes towards its target even when total light (`driver`) is at or
+below `minimum_par`. Use `effective_driver` for a separate absorption-weighted irradiance.
+
+Bind `maximum_rate`, `alpha` (chlorophyll-specific slope), `minimum_chlorophyll_ratio`,
+`maximum_chlorophyll_ratio` and `acclimation_rate` per plankton class, and
+`minimum_par` as a scalar. Only carbon production draws on growth resources.
+Synthesis uses gross growth before any optional routing to products.
+"""
+struct GeiderPhotoacclimation <: AbstractFormulation
+    driver::Symbol
+    effective_driver::Symbol
+    chlorophyll_state::Symbol
+end
+
+function GeiderPhotoacclimation(;
+    driver::Symbol, effective_driver::Symbol=driver, chlorophyll_state::Symbol=:chlorophyll
+)
+    return GeiderPhotoacclimation(driver, effective_driver, chlorophyll_state)
+end
+
 """Abstract supertype for named multiplicative process-rate factors."""
 abstract type AbstractFactor end
 
@@ -202,6 +228,11 @@ end
 function Light(
     formulation::AbstractFormulation; driver::Symbol, bindings::NamedTuple=NamedTuple()
 )
+    formulation isa GeiderPhotoacclimation && throw(
+        ArgumentError(
+            "pass GeiderPhotoacclimation directly to Growth, without a Light factor"
+        ),
+    )
     return Light(formulation, driver, _canonical_bindings(bindings))
 end
 

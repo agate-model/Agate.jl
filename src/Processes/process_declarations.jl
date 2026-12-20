@@ -135,14 +135,23 @@ end
 
 """Plankton growth with elemental resources and optional multiplicative factors.
 
+`Growth(; ...)` multiplies the maximum rate by each factor.
+`Growth(GeiderPhotoacclimation(; driver=:PAR); ...)` applies factors before
+light limitation and evolves chlorophyll alongside carbon.
+
 `additional_resources` supplies implicitly represented Elements declared by participating
 `Plankton.composition` mappings. Each plankton consumes only its own implicit Elements;
 the reference Element is supplied by `reference_resource`.
 Explicit prognostic elemental states are updated by independent processes such as
 `NutrientUptake`. Products route gross uptake before biomass retention.
 """
-struct Growth{Factors<:NamedTuple,AdditionalResources<:NamedTuple,ProductRouting} <:
-       AbstractProcess
+struct Growth{
+    Formulation<:AbstractFormulation,
+    Factors<:NamedTuple,
+    AdditionalResources<:NamedTuple,
+    ProductRouting,
+} <: AbstractProcess
+    formulation::Formulation
     plankton::Tuple
     factors::Factors
     reference_resource::Symbol
@@ -151,7 +160,8 @@ struct Growth{Factors<:NamedTuple,AdditionalResources<:NamedTuple,ProductRouting
     bindings::NamedTuple
 end
 
-function Growth(;
+function Growth(
+    formulation::Union{FactorizedGrowth,GeiderPhotoacclimation}=FactorizedGrowth();
     plankton,
     reference_resource::Symbol,
     factors::NamedTuple=NamedTuple(),
@@ -162,6 +172,7 @@ function Growth(;
     all(resource -> resource isa Symbol, values(additional_resources)) ||
         throw(ArgumentError("growth `additional_resources` values must be Pool Symbols"))
     return Growth(
+        formulation,
         _canonical_participants(:plankton, plankton),
         _canonical_factors(factors),
         reference_resource,
@@ -171,12 +182,28 @@ function Growth(;
     )
 end
 
+# Preserve the original positional constructor for factorized growth.
+function Growth(
+    plankton::Tuple, factors, reference_resource, additional_resources, products, bindings
+)
+    return Growth(
+        FactorizedGrowth(),
+        plankton,
+        factors,
+        reference_resource,
+        additional_resources,
+        products,
+        bindings,
+    )
+end
+
 authored_parameter_bindings(process::Growth) = process.bindings
 
 """Return whether `factor` is scientifically applicable to `process`."""
 factor_applicable(::AbstractProcess, ::AbstractFactor) = true
 factor_applicable(::AbstractProcess, ::Union{Light,QuotaResponse}) = false
-factor_applicable(::Growth, ::Union{Light,QuotaResponse}) = true
+factor_applicable(::Growth{FactorizedGrowth}, ::Light) = true
+factor_applicable(::Growth, ::QuotaResponse) = true
 
 """Independent external nutrient uptake into one plankton inventory state.
 
@@ -325,7 +352,6 @@ end
 authored_parameter_bindings(process::Remineralization) = process.bindings
 
 """Return the scientific formulation carried by a process or factor."""
-formulation(::Growth) = FactorizedGrowth()
 formulation(process::AbstractProcess) = process.formulation
 formulation(factor::AbstractFactor) = factor.formulation
 

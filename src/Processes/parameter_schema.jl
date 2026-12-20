@@ -54,15 +54,26 @@ end
 function parameter_requirements(::FactorizedGrowth)
     return (ParameterRequirement(:maximum_rate, (:plankton,); domain=:nonnegative),)
 end
+function parameter_requirements(::GeiderPhotoacclimation)
+    return (
+        parameter_requirements(FactorizedGrowth())...,
+        ParameterRequirement(:alpha, (:plankton,); domain=:nonnegative),
+        ParameterRequirement(:minimum_chlorophyll_ratio, (:plankton,); domain=:nonnegative),
+        ParameterRequirement(:maximum_chlorophyll_ratio, (:plankton,); domain=:positive),
+        ParameterRequirement(:acclimation_rate, (:plankton,); domain=:nonnegative),
+        ParameterRequirement(:minimum_par; domain=:nonnegative),
+    )
+end
+function parameter_order_constraints(::GeiderPhotoacclimation)
+    return (:minimum_chlorophyll_ratio => :maximum_chlorophyll_ratio,)
+end
 function parameter_requirements(process::Growth)
-    return if isnothing(process.products)
-        parameter_requirements(FactorizedGrowth())
-    else
-        (
-            parameter_requirements(FactorizedGrowth())...,
-            ParameterRequirement(:product_fraction, (:plankton,); domain=:unit_interval),
-        )
-    end
+    requirements = parameter_requirements(formulation(process))
+    isnothing(process.products) && return requirements
+    return (
+        requirements...,
+        ParameterRequirement(:product_fraction, (:plankton,); domain=:unit_interval),
+    )
 end
 function parameter_requirements(::Smith)
     return (ParameterRequirement(:alpha, (:plankton,); domain=:nonnegative),)

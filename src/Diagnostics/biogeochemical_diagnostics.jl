@@ -27,6 +27,8 @@ using native inventory units per second and current model parameters.
 unrouted rate, `:gain` its positive routes, and `:release` the gross rate minus those
 gains. `reference` keeps inventory records matching that participant; for example,
 `participant=:inventory, reference=:resource` selects reference prey inventories.
+For growth, `participant=:plankton` groups biomass only. Select the chlorophyll
+tracer through the ungrouped process to obtain its signed tendency.
 The optional `filter` receives the process type and its authored factor definitions.
 
 `tracer` selects output tracers or groups. `specific=true` analytically normalizes
@@ -67,6 +69,13 @@ function process_terms(
         filter(entry.process_type, entry.factor_definitions) || continue
         for spec in entry.rate_specs
             rate_participants = spec.participants
+            # Grouped growth counts only the reference inventory.
+            if participant === :plankton &&
+                entry.process_type <: Growth &&
+                hasproperty(rate_participants, :inventory) &&
+                rate_participants.inventory !== rate_participants.plankton
+                continue
+            end
             if !isnothing(reference)
                 hasproperty(rate_participants, reference) || throw(
                     ArgumentError("Process :$(entry.name) has no :$reference participant."),
@@ -133,7 +142,9 @@ function diagnostic_terms(::Nothing, bgc, ::Type{NPP}; kwargs...)
         Growth;
         participant=:plankton,
         quantity=:gross,
-        filter=(kind, factors) -> any(f -> f isa Light, values(factors)),
+        filter=(kind, factors) ->
+            kind <: Growth{GeiderPhotoacclimation} ||
+            any(f -> f isa Light, values(factors)),
         kwargs...,
     )
 end
@@ -273,7 +284,7 @@ function _factor_evaluator(bgc, selector, tracer, specific)
                 target,
                 selector,
                 entry.factor_definitions,
-                spec.rate.factors,
+                growth_factors(spec.rate),
             )
         end
     end

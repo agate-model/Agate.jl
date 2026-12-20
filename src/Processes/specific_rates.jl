@@ -6,7 +6,11 @@ rate. Custom formulations can extend this and `process_specific_rate` using the
 same operand order as `process_rate`. The default is no specific rates.
 """
 specific_rate_roles(::Any) = ()
-specific_rate_roles(::Union{FactorizedGrowth,QuotaRegulatedMonod}) = (:plankton,)
+function specific_rate_roles(
+    ::Union{FactorizedGrowth,GeiderRate{:carbon},QuotaRegulatedMonod}
+)
+    return (:plankton,)
+end
 specific_rate_roles(::Union{LinearMortality,QuadraticMortality}) = (:inventory,)
 specific_rate_roles(::ConsumptionFormulation) = (:inventory, :consumer)
 specific_rate_roles(::LinearRemineralization) = (:source,)
@@ -23,6 +27,9 @@ function process_specific_rate end
 
 @inline process_specific_rate(f::FactorizedGrowth, ::Val{:plankton}, biomass, maximum) =
     process_rate(f, one(biomass), maximum)
+
+@inline process_specific_rate(::GeiderRate{:carbon}, ::Val{:plankton}, args...) =
+    process_rate(GeiderRate{:specific}(), args...)
 
 @inline process_specific_rate(
     f::Union{LinearMortality,QuadraticMortality},

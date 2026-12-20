@@ -47,6 +47,52 @@ end
 """Evaluate the unmodified plankton-growth scale before sibling factors."""
 @inline process_rate(::FactorizedGrowth, biomass, maximum_rate) = maximum_rate * biomass
 
+# Both tendencies use the same light response and the current pigment ratio.
+struct GeiderRate{Part} <: AbstractFormulation end
+
+@inline function process_rate(
+    ::GeiderRate{Part},
+    factors,
+    biomass,
+    chlorophyll,
+    par,
+    effective_par,
+    maximum_rate,
+    alpha,
+    minimum_ratio,
+    maximum_ratio,
+    acclimation_rate,
+    minimum_par,
+) where {Part}
+    carbon = max(zero(biomass), biomass)
+    ratio =
+        carbon > zero(carbon) ? max(zero(chlorophyll), chlorophyll) / carbon : maximum_ratio
+    capacity = foldl(*, factors; init=maximum_rate)
+    specific = if capacity > zero(capacity) && par > minimum_par
+        capacity * geider_light_response(effective_par, alpha, capacity, ratio)
+    else
+        zero(capacity)
+    end
+    Part === :specific && return specific
+    growth = specific * carbon
+    Part === :carbon && return growth
+
+    absorbed_light = alpha * effective_par
+    target_ratio = geider_target_chlorophyll_ratio(
+        absorbed_light, capacity, minimum_ratio, maximum_ratio
+    )
+    return geider_chlorophyll_synthesis(
+        carbon,
+        growth,
+        specific,
+        absorbed_light;
+        current_ratio=ratio,
+        target_ratio,
+        maximum_ratio,
+        acclimation_rate,
+    )
+end
+
 """Evaluate one quota-regulated external nutrient uptake rate."""
 @inline function process_rate(
     ::QuotaRegulatedMonod,

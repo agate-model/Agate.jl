@@ -22,7 +22,11 @@ using ..Library.Predation:
     proportional_predation_loss,
     switching_predation_loss
 using ..Library.Photosynthesis:
-    exponential_light_limitation, geider_light_response, smith_light_limitation
+    exponential_light_limitation,
+    geider_light_response,
+    geider_target_chlorophyll_ratio,
+    geider_chlorophyll_synthesis,
+    smith_light_limitation
 using ..Library.Nutrients:
     frank_tnorm,
     inhibited_monod_limitation,
@@ -37,6 +41,7 @@ using ..Library.Remineralization: linear_remineralization
 export AbstractProcess, AbstractFormulation, AbstractFactor
 export Smith,
     Geider,
+    GeiderPhotoacclimation,
     ExponentialSaturation,
     Monod,
     InhibitedMonod,

@@ -85,6 +85,7 @@ processes.
 Agate.Processes.AbstractFormulation
 Agate.Processes.Smith
 Agate.Processes.Geider
+Agate.Processes.GeiderPhotoacclimation
 Agate.Processes.ExponentialSaturation
 Agate.Processes.Monod
 Agate.Processes.InhibitedMonod
