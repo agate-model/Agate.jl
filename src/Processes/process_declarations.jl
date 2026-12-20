@@ -143,7 +143,7 @@ light limitation and evolves chlorophyll alongside carbon.
 `Plankton.composition` mappings. Each plankton consumes only its own implicit Elements;
 the reference Element is supplied by `reference_resource`.
 For an implicit element, use one pool name or a tuple of pool names matching
-exactly one multi-source `NutrientResponse` in the growth factors.
+exactly one `CappedSum` or multi-source `NutrientResponse` in the growth factors.
 Explicit prognostic elemental states are updated by independent processes such as
 `NutrientUptake`. Products route gross uptake before biomass retention.
 """
@@ -207,11 +207,7 @@ factor_applicable(::AbstractProcess, ::AbstractFactor) = true
 factor_applicable(::AbstractProcess, ::Union{Light,QuotaResponse}) = false
 factor_applicable(::Growth{FactorizedGrowth}, ::Light) = true
 factor_applicable(::Growth, ::QuotaResponse) = true
-function factor_applicable(
-    process::AbstractProcess, ::NutrientResponse{<:MultiSourceUptake}
-)
-    return process isa Growth
-end
+factor_applicable(process::AbstractProcess, ::MultiSourceFactor) = process isa Growth
 
 """Independent external nutrient uptake into one plankton inventory state.
 

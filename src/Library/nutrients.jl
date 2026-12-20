@@ -72,8 +72,6 @@ uses ``\\min(1, S)`` as the nitrogen limitation factor. `Growth` allocates total
 nitrogen demand ``U_N`` using the uncapped sum, so ``U_i = U_N w_i / S`` when
 ``S > 0``. All withdrawals are zero when ``S = 0``.
 
-This is the [Darwin3 nitrogen response](https://darwin3.readthedocs.io/en/latest/phys_pkgs/darwin_uptake.html)
-without a nitrogen quota, with all three sources enabled and `combNO = 1`.
 """
 @inline function inhibited_nitrogen_weights(
     ammonium,

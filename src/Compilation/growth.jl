@@ -45,8 +45,7 @@ function growth_factors(rate::RateOp{<:PhotoacclimationRate{:carbon}})
     return first(rate.operands).operands
 end
 
-function _growth_source_response(named, rate, element)
-    path = named.semantic_facts.source_paths[element]
+function _growth_source_response(named, rate, path)
     op = growth_factors(rate)[first(path)]
     length(path) == 1 && return op
     return compiled_subfactors(op, factors(named)[first(path)])[last(path)]
@@ -70,8 +69,9 @@ function _growth_resource_routes(
                 routes, _scalar_component_target(layout, resource) => Weight{-1}(operands)
             )
         else
-            response = _growth_source_response(named, rate, element)
-            for (i, pool) in enumerate(resource)
+            source = named.semantic_facts.source_paths[element]
+            response = _growth_source_response(named, rate, source.path)
+            for (i, pool) in enumerate(source.pools)
                 share = FactorOp(SourceShare{i}(response.formulation), response.operands)
                 target = _scalar_component_target(layout, pool)
                 push!(routes, target => Weight{-1}((operands..., share)))

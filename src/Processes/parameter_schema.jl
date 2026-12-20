@@ -91,21 +91,25 @@ end
 function parameter_requirements(::ExponentialSaturation)
     return (ParameterRequirement(:light_scale, (:plankton,); domain=:positive),)
 end
-function parameter_requirements(::Monod)
-    return (ParameterRequirement(:half_saturation, (:plankton,); domain=:nonnegative),)
+function _saturation_requirements(::Monod, domain)
+    return (ParameterRequirement(:half_saturation, (:plankton,); domain),)
 end
-function parameter_requirements(::InhibitedMonod)
+function _saturation_requirements(::Wroblewski1977, domain)
     return (
-        ParameterRequirement(:half_saturation, (:plankton,); domain=:nonnegative),
+        ParameterRequirement(:half_saturation, (:plankton,); domain),
         ParameterRequirement(:inhibition; domain=:nonnegative),
     )
 end
-function parameter_requirements(::InhibitedNitrogenUptake)
-    return (
-        ParameterRequirement(:ammonium_half_saturation, (:plankton,); domain=:positive),
-        ParameterRequirement(:oxidised_half_saturation, (:plankton,); domain=:positive),
-        ParameterRequirement(:inhibition; domain=:nonnegative),
-    )
+function parameter_requirements(law::Union{Monod,Wroblewski1977})
+    return _saturation_requirements(law, :nonnegative)
+end
+parameter_requirements(::CappedSum) = ()
+parameter_requirements(group::SourceGroup) = parameter_requirements(group.law)
+parameter_order_constraints(group::SourceGroup) = parameter_order_constraints(group.law)
+function parameter_requirements(
+    group::SourceGroup{N,<:Union{Monod,Wroblewski1977}}
+) where {N}
+    return _saturation_requirements(group.law, :positive)
 end
 function parameter_requirements(::Parker1993)
     return (

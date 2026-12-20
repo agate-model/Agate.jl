@@ -20,24 +20,17 @@ struct ExponentialSaturation <: AbstractFormulation end
 """Monod saturation formulation, ``x / (K + x)``."""
 struct Monod <: AbstractFormulation end
 
-"""Monod resource limitation multiplied by exponential inhibition."""
-struct InhibitedMonod <: AbstractFormulation end
+"""Wroblewski (1977) Monod response with exponential inhibition."""
+struct Wroblewski1977 <: AbstractFormulation end
 
 """Uptake from `N` alternative pools of one element.
 
-Define a subtype and implement [`source_weights`](@ref Agate.Processes.source_weights).
+Define a subtype and implement [`source_limitations`](@ref Agate.Processes.source_limitations).
 Growth uses the sum of the contributions, capped at one, as the nutrient response.
 Each pool supplies its fraction of the uncapped sum. Zero supply gives zero
 limitation factor and zero withdrawals.
 """
 abstract type MultiSourceUptake{N} <: AbstractFormulation end
-
-"""Ammonium uptake with exponential inhibition of shared nitrite and nitrate uptake.
-
-Supply pools in ammonium, nitrite, nitrate order. Bind `ammonium_half_saturation`
-and `oxidised_half_saturation` per plankton class and `inhibition` as a scalar.
-"""
-struct InhibitedNitrogenUptake <: MultiSourceUptake{3} end
 
 """Parker (1993) hyperbolically inhibited Monod nutrient limitation,
 ``R / (K_R + R) * K_I / (K_I + I)``.
@@ -56,6 +49,30 @@ struct QuotaRegulatedMonod <: AbstractFormulation end
 
 """Liebig minimum response-combination formulation."""
 struct Liebig <: AbstractFormulation end
+
+"""
+    CappedSum()
+
+Combine alternative sources of one element in `NutrientLimitation`. Each named
+`NutrientResponse` contributes one or more distinct pools. List all consumed
+pools under the element in `Growth.additional_resources`. An inhibitor alone
+does not contribute to uptake.
+
+For uncapped contributions ``\\gamma_i`` and elemental demand ``D``, the limitation
+``L`` and withdrawals ``U_i`` are
+
+```math
+S = \\sum_i \\gamma_i, \\qquad L = \\min(1,S), \\qquad
+U_i = \\begin{cases}
+D\\,\\gamma_i / S & S > 0, \\\\
+0 & S = 0.
+\\end{cases}
+```
+
+Built-in responses use nonnegative concentrations and positive half-saturations.
+
+"""
+struct CappedSum <: AbstractFormulation end
 
 """Differentiable Frank t-norm nutrient-combination formulation."""
 struct FrankTNorm <: AbstractFormulation end
@@ -260,13 +277,15 @@ authored_parameter_bindings(factor::Light) = factor.bindings
 
 """Multiplicative nutrient-rate factor for one element.
 
-Use `resource=:NO3` for one pool. For a `MultiSourceUptake` law, pass an ordered
-tuple such as `resources=(:NH4, :NO2, :NO3)`. Supply the same tuple under the
-element in `Growth.additional_resources` to route one demand across the pools.
+Use `resource=:NO3` for one pool. Within a `CappedSum`, `Wroblewski1977()`
+also accepts `resources=(:NO2, :NO3)` to share a saturation denominator
+across pools. Specify the inhibitor separately with `inhibitor`.
+
+For a `MultiSourceUptake` law, pass `resources` in the order expected by the law.
 Use that response directly in `Growth` or inside its `NutrientLimitation` factor.
 """
 struct NutrientResponse{
-    Formulation<:Union{Monod,InhibitedMonod,Parker1993,MultiSourceUptake},Inhibitor
+    Formulation<:Union{Monod,Wroblewski1977,Parker1993,MultiSourceUptake},Inhibitor
 } <: AbstractFactor
     formulation::Formulation
     resource::Union{Symbol,Tuple{Vararg{Symbol}}}
@@ -275,8 +294,15 @@ struct NutrientResponse{
 
     function NutrientResponse{F,I}(
         formulation, resource::Symbol, inhibitor, bindings
-    ) where {F<:Union{Monod,InhibitedMonod,Parker1993},I}
+    ) where {F<:Union{Monod,Wroblewski1977,Parker1993},I}
         return new{F,I}(formulation, resource, inhibitor, bindings)
+    end
+
+    function NutrientResponse{Wroblewski1977,Symbol}(
+        formulation::Wroblewski1977, resources::Tuple, inhibitor::Symbol, bindings
+    )
+        pools = _canonical_participants(:resources, resources)
+        return new{Wroblewski1977,Symbol}(formulation, pools, inhibitor, bindings)
     end
 
     function NutrientResponse{F,Nothing}(
@@ -308,7 +334,20 @@ function NutrientResponse(
 end
 
 function NutrientResponse(
-    formulation::Union{InhibitedMonod,Parker1993};
+    formulation::Wroblewski1977;
+    resource::Union{Nothing,Symbol}=nothing,
+    resources::Union{Nothing,Tuple}=nothing,
+    inhibitor::Symbol,
+    bindings::NamedTuple=NamedTuple(),
+)
+    isnothing(resource) == isnothing(resources) &&
+        throw(ArgumentError("choose exactly one of `resource` and `resources`"))
+    pools = isnothing(resource) ? resources : resource
+    return NutrientResponse(formulation, pools, inhibitor, _canonical_bindings(bindings))
+end
+
+function NutrientResponse(
+    formulation::Parker1993;
     resource::Symbol,
     inhibitor::Symbol,
     bindings::NamedTuple=NamedTuple(),
@@ -374,34 +413,39 @@ end
 
 External `NutrientResponse` subfactors read environmental resource Pools, while internal
 `QuotaResponse` subfactors read prognostic cellular states. Each `responses` key is the Element
-identity represented by that response (for example, `nitrogen=...`). External and internal
-responses can be combined in one factor. The process owns the material transfer.
-For alternative pools, `Growth` also uses the response to partition the demand.
+identity represented by that response for `Liebig()` and `FrankTNorm()` (for example,
+`nitrogen=...`). For an element with alternative pools, nest a
+`NutrientLimitation(CappedSum(); responses=...)` under its element key.
+Within `CappedSum()` the keys label source groups and `Growth` partitions the demand.
 """
-struct NutrientLimitation{Formulation<:Union{Liebig,FrankTNorm},Responses<:NamedTuple} <:
-       AbstractFactor
+struct NutrientLimitation{
+    Formulation<:Union{Liebig,FrankTNorm,CappedSum},Responses<:NamedTuple
+} <: AbstractFactor
     formulation::Formulation
     responses::Responses
     bindings::NamedTuple
 
     function NutrientLimitation(
         formulation::Formulation, responses::Responses, bindings::NamedTuple
-    ) where {Formulation<:Union{Liebig,FrankTNorm},Responses<:NamedTuple}
+    ) where {Formulation<:Union{Liebig,FrankTNorm,CappedSum},Responses<:NamedTuple}
         isempty(responses) && throw(ArgumentError("nutrient `responses` cannot be empty"))
-        all(
-            response -> response isa Union{NutrientResponse,QuotaResponse},
-            values(responses),
-        ) || throw(
-            ArgumentError(
-                "nutrient `responses` values must be NutrientResponse or QuotaResponse factors",
-            ),
-        )
+        if formulation isa CappedSum
+            all(r -> r isa NutrientResponse, values(responses)) ||
+                throw(ArgumentError("CappedSum requires NutrientResponse factors"))
+            _canonical_participants(:resources, _source_pools(responses))
+        else
+            all(r -> r isa ElementResponse, values(responses)) || throw(
+                ArgumentError(
+                    "expected NutrientResponse, QuotaResponse or a CappedSum nutrient limitation",
+                ),
+            )
+        end
         return new{Formulation,Responses}(formulation, responses, bindings)
     end
 end
 
 function NutrientLimitation(
-    formulation::Union{Liebig,FrankTNorm};
+    formulation::Union{Liebig,FrankTNorm,CappedSum};
     responses::NamedTuple,
     bindings::NamedTuple=NamedTuple(),
 )
@@ -411,6 +455,39 @@ function NutrientLimitation(
 end
 
 authored_parameter_bindings(factor::NutrientLimitation) = factor.bindings
+
+const ElementResponse = Union{NutrientResponse,QuotaResponse,NutrientLimitation{CappedSum}}
+const MultiSourceFactor = Union{
+    NutrientResponse{<:MultiSourceUptake},NutrientLimitation{CappedSum}
+}
+
+# Only consumed pools participate in routing. An inhibitor may also be a source
+# in a different group, so collecting all factor inputs would count it twice.
+_source_pools(response::NutrientResponse) = _resource_pools(response.resource)
+function _source_pools(responses::NamedTuple)
+    return Tuple(Iterators.flatten(map(_source_pools, values(responses))))
+end
+_source_pools(factor::NutrientLimitation{CappedSum}) = _source_pools(factor.responses)
+
+# Preserve the response's inputs and bindings while requesting raw contributions
+# instead of a scalar limitation. Only the law and pool count enter the rate.
+struct SourceInputs{Response<:NutrientResponse} <: AbstractFactor
+    response::Response
+end
+
+struct SourceGroup{N,Law} <: AbstractFormulation
+    law::Law
+end
+
+function formulation(group::SourceInputs)
+    response = group.response
+    return SourceGroup{length(_source_pools(response)),typeof(response.formulation)}(
+        response.formulation
+    )
+end
+function authored_parameter_bindings(group::SourceInputs)
+    return authored_parameter_bindings(group.response)
+end
 
 abstract type AbstractFactorInput end
 
@@ -463,14 +540,20 @@ factor_inputs(factor::NutrientResponse{<:Monod}) = (FactorComponent(factor.resou
 function factor_inputs(factor::NutrientResponse{<:MultiSourceUptake})
     return map(FactorComponent, factor.resource)
 end
-function factor_inputs(factor::NutrientResponse{<:Union{InhibitedMonod,Parker1993}})
-    return (FactorComponent(factor.resource), FactorComponent(factor.inhibitor))
+function factor_inputs(factor::NutrientResponse{<:Union{Wroblewski1977,Parker1993}})
+    return (
+        map(FactorComponent, _source_pools(factor))..., FactorComponent(factor.inhibitor)
+    )
 end
+factor_inputs(group::SourceInputs) = factor_inputs(group.response)
 factor_inputs(::QuotaResponse) = ()
 
 """Return the named factors contained in a composite factor."""
 factor_subfactors(::AbstractFactor) = NamedTuple()
 factor_subfactors(factor::NutrientLimitation) = factor.responses
+function factor_subfactors(factor::NutrientLimitation{CappedSum})
+    return map(SourceInputs, factor.responses)
+end
 
 factor_subfactor_path(path::Tuple, ::AbstractFactor, name::Symbol) = (path..., name)
 function factor_subfactor_path(path::Tuple, ::NutrientLimitation, name::Symbol)

@@ -111,22 +111,28 @@ process_facts(::AbstractProcess, ::Symbol, ::NamedTuple) = NamedTuple()
 # Resolve the response once, in the same canonical order used for factor compilation.
 function _growth_source_paths(id, resources, factors, paths=(;), path=())
     for (i, factor) in enumerate(values(factors))
-        if factor isa NutrientResponse{<:MultiSourceUptake}
+        if factor isa MultiSourceFactor
             isnothing(path) && throw(
                 ArgumentError(
                     "process :$id requires multi-source responses directly in Growth or NutrientLimitation",
                 ),
             )
-            target = findfirst(==(factor.resource), resources)
+            pools = _source_pools(factor)
+            target = findfirst(
+                supply ->
+                    supply isa Tuple &&
+                    length(supply) == length(pools) &&
+                    issetequal(supply, pools),
+                resources,
+            )
             isnothing(target) && throw(
-                ArgumentError(
-                    "process :$id must list $(factor.resource) in the same order in additional_resources",
-                ),
+                ArgumentError("process :$id must list $pools in additional_resources")
             )
             haskey(paths, target) && throw(
                 ArgumentError("process :$id has multiple uptake responses for :$target")
             )
-            paths = (; paths..., target => (path..., i))
+            paths = (; paths..., target => (; path=(path..., i), pools))
+            continue
         end
         nested = factor_subfactors(factor)
         isempty(nested) && continue
