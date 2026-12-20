@@ -1,13 +1,48 @@
-function _growth_rate(
-    named::CanonicalProcess, context::CompileContext, participant, scale_ref::Int
-)
+function _growth_rates(named::CanonicalProcess, context::CompileContext, participant)
     axis_positions = (plankton=participant.position,)
     rate_factors = _factor_ops(context, named, axis_positions)
     operands = (
         input_operand(context.layout, participant.tracer),
-        parameter_operand(scale_ref, context, axis_positions),
+        parameter_operand(named.binding_refs.process.maximum_rate, context, axis_positions),
     )
-    return RateOp(formulation(named.process), operands; factors=rate_factors)
+    return RateOp(formulation(named.process), operands; factors=rate_factors), nothing
+end
+
+function _growth_rates(
+    named::CanonicalProcess{<:Growth{<:Photoacclimation}},
+    context::CompileContext,
+    participant,
+)
+    light = formulation(named)
+    layout = context.layout
+    state = PlanktonStateRef(participant.component, light.chlorophyll_state)
+    chlorophyll = state_tracer(layout, state, participant.component_index)
+    positions = (plankton=participant.position,)
+    params = process_parameter_operands(named, context, positions)
+
+    # Factors modify capacity inside the light response. Applying them to the
+    # final rate would also suppress pigment relaxation during starvation.
+    operands = (
+        TupleOp(_factor_ops(context, named, positions)),
+        input_operand(layout, participant.tracer),
+        input_operand(layout, chlorophyll),
+        input_operand(layout, light.driver),
+        input_operand(layout, light.effective_driver),
+        params.maximum_rate,
+        (params[req.name] for req in parameter_requirements(light))...,
+    )
+    pigment = RateSpec(
+        RateOp(PhotoacclimationRate{:chlorophyll_tendency}(light.formulation), operands),
+        (; plankton=participant.tracer, inventory=chlorophyll),
+        (chlorophyll => Weight{1}(),),
+    )
+    return RateOp(PhotoacclimationRate{:carbon}(light.formulation), operands), pigment
+end
+
+# Expose the capacity factors once per class for diagnostic selectors.
+growth_factors(rate::RateOp) = rate.factors
+function growth_factors(rate::RateOp{<:PhotoacclimationRate{:carbon}})
+    return first(rate.operands).operands
 end
 
 function _growth_resource_routes(
@@ -28,18 +63,17 @@ function _growth_resource_routes(
     return Tuple(routes)
 end
 
-"""Derive factorized growth rates and their biomass-gain and resource-loss routes."""
+"""Route growth to biomass and resources, with an independent pigment tendency when present."""
 function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Growth}
     layout = context.layout
     participants = _realize_participants(named.semantic_facts.plankton_states, layout)
-    scale_ref = named.binding_refs.process.maximum_rate
     rates = RateSpec[]
 
     for participant in participants
         routes = Pair[]
-        rate = _growth_rate(named, context, participant, scale_ref)
+        rate, pigment = _growth_rates(named, context, participant)
         product_targets = named.semantic_facts.product_targets
         if isnothing(product_targets)
             push!(routes, participant.tracer => Weight{1}())
@@ -70,7 +104,12 @@ function process_rate_specs(
             end
         end
         append!(routes, _growth_resource_routes(named, context, participant))
-        push!(rates, RateSpec(rate, (; plankton=participant.tracer), Tuple(routes)))
+        roles = (; plankton=participant.tracer)
+        if !isnothing(pigment)
+            roles = (; roles..., inventory=participant.tracer)
+        end
+        push!(rates, RateSpec(rate, roles, Tuple(routes)))
+        isnothing(pigment) || push!(rates, pigment)
     end
     return Tuple(rates)
 end

@@ -41,10 +41,19 @@ function _collect_driver_identities!(identities::Vector{Symbol}, factor::Abstrac
     return nothing
 end
 
+_process_drivers(::AbstractProcess) = ()
+function _process_drivers(process::Growth{<:Photoacclimation})
+    light = formulation(process)
+    return (light.driver, light.effective_driver)
+end
+
 function _canonical_driver_identities(processes::NamedTuple)
     identities = Symbol[]
-    for process in values(processes), factor in values(factors(process))
-        _collect_driver_identities!(identities, factor)
+    for named in values(processes)
+        union!(identities, _process_drivers(named.process))
+        for factor in values(factors(named))
+            _collect_driver_identities!(identities, factor)
+        end
     end
     sort!(identities; by=String)
     return Tuple(identities)

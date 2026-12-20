@@ -9,8 +9,8 @@ struct Smith <: AbstractFormulation end
 
 """Geider light-response formulation.
 
-This factor regulates Growth rate using chlorophyll-to-carbon information; it does not itself
-synthesize a prognostic non-elemental state such as `:chlorophyll`.
+`Light(Geider(); driver=:PAR)` uses a fixed chlorophyll-to-carbon ratio.
+`Photoacclimation(Geider(); driver=:PAR)` evolves chlorophyll alongside carbon.
 """
 struct Geider <: AbstractFormulation end
 
@@ -56,6 +56,38 @@ Q10(axis::Symbol) = Q10{axis}()
 
 """Growth formulation with a base maximum rate and optional multiplicative factors."""
 struct FactorizedGrowth <: AbstractFormulation end
+
+"""
+    Photoacclimation(formulation; driver, effective_driver=driver, chlorophyll_state=:chlorophyll)
+
+Use `Growth(Photoacclimation(Geider(); driver=:PAR); ...)` to couple carbon production
+to a non-elemental chlorophyll state. Growth factors scale `maximum_rate` before
+light limitation. Only carbon production draws on growth resources. Pigment synthesis
+uses gross growth before any optional routing to products.
+
+`driver` supplies total irradiance. Set `effective_driver` for separate absorption-weighted
+irradiance. Geider uses the current chlorophyll-to-carbon ratio for photosynthesis.
+Chlorophyll relaxes towards its target even at or below the total light cutoff
+`minimum_par`. Bind `alpha` (chlorophyll-specific slope), `minimum_chlorophyll_ratio`,
+`maximum_chlorophyll_ratio` and `acclimation_rate` per class, and `minimum_par` as a scalar.
+
+For a new law, see [`photoacclimation_rates`](@ref Agate.Processes.photoacclimation_rates).
+"""
+struct Photoacclimation{F<:AbstractFormulation} <: AbstractFormulation
+    formulation::F
+    driver::Symbol
+    effective_driver::Symbol
+    chlorophyll_state::Symbol
+end
+
+function Photoacclimation(
+    formulation::AbstractFormulation;
+    driver::Symbol,
+    effective_driver::Symbol=driver,
+    chlorophyll_state::Symbol=:chlorophyll,
+)
+    return Photoacclimation(formulation, driver, effective_driver, chlorophyll_state)
+end
 
 """Abstract supertype for named multiplicative process-rate factors."""
 abstract type AbstractFactor end
@@ -202,6 +234,9 @@ end
 function Light(
     formulation::AbstractFormulation; driver::Symbol, bindings::NamedTuple=NamedTuple()
 )
+    formulation isa Photoacclimation && throw(
+        ArgumentError("pass Photoacclimation directly to Growth, without a Light factor"),
+    )
     return Light(formulation, driver, _canonical_bindings(bindings))
 end
 

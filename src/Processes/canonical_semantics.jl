@@ -131,6 +131,20 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
         "growth reference resource :$(process.reference_resource)",
     )
 
+    light = formulation(process)
+    if light isa Photoacclimation
+        for name in process.plankton
+            pigment = _resolve_plankton_state(
+                components, name, light.chlorophyll_state, id, "photoacclimation"
+            )
+            isnothing(_state_element(components, pigment)) || throw(
+                ArgumentError(
+                    "process :$id chlorophyll state :$name.$(pigment.state) must be non-elemental",
+                ),
+            )
+        end
+    end
+
     required = Set(keys(process.additional_resources))
     implicit = Set{Symbol}()
     for plankton_name in process.plankton

@@ -22,7 +22,11 @@ using ..Library.Predation:
     proportional_predation_loss,
     switching_predation_loss
 using ..Library.Photosynthesis:
-    exponential_light_limitation, geider_light_response, smith_light_limitation
+    exponential_light_limitation,
+    geider_light_response,
+    geider_target_chlorophyll_ratio,
+    geider_chlorophyll_synthesis,
+    smith_light_limitation
 using ..Library.Nutrients:
     frank_tnorm,
     inhibited_monod_limitation,
@@ -49,7 +53,7 @@ export Smith,
 export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
 export LinearMortality, QuadraticMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
-export Growth, NutrientResponse, QuotaResponse, NutrientUptake
+export Growth, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement

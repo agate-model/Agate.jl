@@ -1,11 +1,12 @@
 using Agate.Diagnostics:
-    GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
+    NPP, GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
 using Test
 
 using Agate.Components: Plankton, Pool
 using Agate.Parameters: Parameter
 using Agate.Processes:
     Consumption,
+    Geider,
     Growth,
     HeterotrophicConsumption,
     IvlevGrazing,
@@ -16,12 +17,33 @@ using Agate.Processes:
     ModelDefinition,
     NutrientResponse,
     Parker1993,
+    Photoacclimation,
     PreferentialGrazing,
     Products,
-    QuadraticMortality
+    Q10,
+    QuadraticMortality,
+    Temperature
 
 # Explicit singleton diameters for tests of size-independent process behaviour.
 singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
+
+# An external law with its own parameters uses the same growth and pigment routes.
+struct SaturatingPhotoacclimation <: Agate.Processes.AbstractFormulation end
+function Agate.Processes.parameter_requirements(
+    ::Photoacclimation{SaturatingPhotoacclimation}
+)
+    return (
+        Agate.Processes.ParameterRequirement(:light_scale; domain=:positive),
+        Agate.Processes.ParameterRequirement(:turnover, (:plankton,); domain=:nonnegative),
+    )
+end
+function Agate.Processes.photoacclimation_rates(
+    ::SaturatingPhotoacclimation, carbon, pigment, par, light, capacity, scale, turnover
+)
+    specific_growth = capacity * light / (light + scale)
+    chlorophyll_tendency = 0.1 * specific_growth * carbon - turnover * pigment
+    return (; specific_growth, chlorophyll_tendency)
+end
 
 @testset "Multi-state process semantics" begin
     @testset "growth factors are optional" begin
@@ -114,6 +136,125 @@ singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
             (P_1_carbon=2.0, P_1_chlorophyll=1.0, DIC=1.0),
             (P_1_carbon=0.5, P_1_chlorophyll=0.0, DIC=-0.5),
         )
+    end
+
+    @testset "Geider growth couples carbon and chlorophyll" begin
+        growth = Growth(
+            Photoacclimation(Geider(); driver=:PAR, effective_driver=:weighted_PAR);
+            plankton=:P,
+            reference_resource=:DIC,
+            additional_resources=(nitrogen=:DIN,),
+            factors=(
+                nutrient=NutrientResponse(Monod(); resource=:DIN),
+                temperature=Temperature(Q10()),
+            ),
+            bindings=(maximum_rate=:capacity,),
+        )
+        definition = ModelDefinition(;
+            components=(
+                P=singleton_plankton(;
+                    states=(carbon=:carbon, chlorophyll=nothing),
+                    reference_state=:carbon,
+                    composition=(nitrogen=:nitrogen_to_carbon,),
+                ),
+                DIC=Pool(:carbon),
+                DIN=Pool(:nitrogen),
+            ),
+            processes=(growth=growth,),
+            parameter_definitions=(
+                capacity=Parameter(4.0),
+                alpha=Parameter(1.0),
+                minimum_par=Parameter(0.1),
+                minimum_chlorophyll_ratio=Parameter(0.1),
+                maximum_chlorophyll_ratio=Parameter(0.5),
+                acclimation_rate=Parameter(0.2),
+                nitrogen_to_carbon=Parameter(0.25),
+                half_saturation=Parameter(1.0),
+                q10=Parameter(2.0),
+                reference_temperature=Parameter(20.0),
+            ),
+        )
+        model = Agate.Construction.construct(definition)
+        state = (P_1_carbon=2.0, P_1_chlorophyll=0.25, DIC=10.0, DIN=1.0)
+        auxiliary = (PAR=5.0, weighted_PAR=4.0, temperature=10.0)
+
+        # Both factors halve capacity before light saturation. Current Chl:C is
+        # 0.125 and its target is 0.25.
+        specific = 1 - exp(-0.5)
+        growth_rate = 2 * specific
+        pigment = specific^2 + 0.05
+        test_tendencies(
+            model,
+            state,
+            (
+                P_1_carbon=growth_rate,
+                P_1_chlorophyll=pigment,
+                DIC=-growth_rate,
+                DIN=-0.25 * growth_rate,
+            );
+            auxiliary,
+        )
+        @test only(diagnostic_at(model, state, NPP; auxiliary, specific=true)) ≈ specific
+        @test only(diagnostic_at(model, state, GrowthRelease; auxiliary)) == 0
+        @test only(diagnostic_at(model, state, NutrientResponse; auxiliary)) ≈ 0.5
+        @test only(
+            diagnostic_at(model, state, :growth; auxiliary, tracer=:P_1_chlorophyll)
+        ) ≈ pigment
+
+        # The cutoff uses total PAR. Pigment can still relax in either direction.
+        threshold = merge(auxiliary, (PAR=0.1,))
+        dark = merge(auxiliary, (PAR=0.0, weighted_PAR=0.0))
+        @test model_tendencies(model, state; auxiliary=threshold).P_1_carbon == 0
+        @test model_tendencies(model, state; auxiliary=dark).P_1_chlorophyll ≈ 0.15
+        starved = model_tendencies(model, merge(state, (DIN=0.0,)); auxiliary)
+        @test starved.P_1_carbon == starved.DIC == starved.DIN == 0
+        @test starved.P_1_chlorophyll ≈ -0.01
+        @test_throws ArgumentError Agate.Construction.construct(
+            definition; parameter_overrides=(minimum_chlorophyll_ratio=0.6,)
+        )
+        inactive = Agate.Construction.construct(definition; plankton_pfts=(P=0,))
+        @test isempty(Agate.Introspection.auxiliary_field_names(inactive))
+    end
+
+    @testset "External photoacclimation law with product release" begin
+        growth = Growth(
+            Photoacclimation(
+                SaturatingPhotoacclimation(); driver=:sun, chlorophyll_state=:pigment
+            );
+            plankton=:P,
+            reference_resource=:DIC,
+            products=:DOC,
+            bindings=(turnover=:pigment_loss,),
+        )
+        model = Agate.Construction.construct(
+            ModelDefinition(;
+                components=(
+                    P=singleton_plankton(;
+                        states=(carbon=:carbon, pigment=nothing), reference_state=:carbon
+                    ),
+                    DIC=Pool(:carbon),
+                    DOC=Pool(:carbon),
+                ),
+                processes=(growth=growth,),
+                parameter_definitions=(
+                    maximum_rate=Parameter(2.0),
+                    light_scale=Parameter(3.0),
+                    pigment_loss=Parameter(0.5),
+                    product_fraction=Parameter(0.25),
+                ),
+            ),
+        )
+        state = (P_1_carbon=2.0, P_1_pigment=0.25, DIC=10.0, DOC=0.0)
+        auxiliary = (sun=3.0,)
+        test_tendencies(
+            model, state, (P_1_carbon=1.5, P_1_pigment=0.075, DIC=-2.0, DOC=0.5); auxiliary
+        )
+        @test only(diagnostic_at(model, state, NPP; auxiliary)) == 2.0
+        @test only(diagnostic_at(model, state, NPP; auxiliary, specific=true)) == 1.0
+        @test only(diagnostic_at(model, state, GrowthRelease; auxiliary)) == 0.5
+        dark = model_tendencies(model, state; auxiliary=(sun=0.0,))
+        @test dark.P_1_carbon == dark.DIC == dark.DOC == 0
+        @test dark.P_1_pigment == -0.125
     end
 
     @testset "component composition drives elemental growth" begin
