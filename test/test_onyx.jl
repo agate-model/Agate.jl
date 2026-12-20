@@ -2,7 +2,7 @@ using Agate: Onyx
 using Agate.Introspection: interaction_matrix, plankton_diameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
 using Agate.Construction: export_recipe, import_recipe
-using Agate.Runtime: active_parameters, realize_parameters
+using Agate.Runtime: active_parameters, parameterized, realize_parameters
 using ForwardDiff
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry:
@@ -109,6 +109,39 @@ using Oceananigans.Units: day
         expected = [2 .* replayed.parameters.maximum_growth_rate; 0.4f0]
         @test realize_parameters(derived, Float32[1.0, 0.4]) ≈ expected
     end
+end
+
+@testset "Inspecting active Onyx parameters ($T)" for T in (Float32, Float64)
+    fixed = T(1e-5)
+    base = Onyx.construct(; scalar_type=T, parameters=(maximum_growth_rate=(P_2=fixed,),))
+    active = active_parameters(
+        base; palatability_matrix=((:Z_2, :P_1),), maximum_growth_rate=(exponent=true,)
+    )
+    p = realize_parameters(active, T[0.37, 0])
+    runtime = parameterized(base, p; active_parameters=active)
+
+    # A zero exponent gives the prefactor for P_1. P_2 has an explicit override.
+    growth = T[2 / day, fixed]
+    weights = copy(base.parameters.palatability_matrix)
+    weights[2, 1] = T(0.37)
+    parameters = (; maximum_growth_rate=growth, palatability_matrix=weights)
+    rebuilt = Onyx.construct(; scalar_type=T, parameters)
+
+    pal = interaction_matrix(runtime, :palatability_matrix)
+    @test (pal.rows[2], pal.columns[1]) == (:Z_2, :P_1)
+    A = pal.matrix
+    @test A[2] == A[CartesianIndex(2, 1)] == A[2, 1] == weights[2, 1]
+    @test all(A[i] == weights[i] for i in eachindex(A))
+    @test copy(A) == collect(A) == weights
+    rates = runtime.parameters.maximum_growth_rate
+    @test collect(rates) == [rates[1], rates[2]] == growth
+    @test Tuple(rates) == Tuple(growth)
+    @test runtime.parameters.nutrient_half_saturation ==
+        base.parameters.nutrient_half_saturation
+
+    state, auxiliary = npzd_state(T), (PAR=T(100),)
+    expected = model_tendencies(rebuilt, state; auxiliary)
+    test_tendencies(runtime, state, expected; auxiliary)
 end
 
 @testset "Bundled Onyx ForwardDiff" begin

@@ -5,30 +5,29 @@ import Adapt
 `base` is the stored parameter value and `p` is the external active parameter
 vector. `slots` encodes the selected indices and active-vector positions in a `Val`.
 """
-struct ActiveParameterArray{BaseArray,ActiveVector,Slots}
+struct ActiveParameterArray{BaseArray,ActiveVector,Slots,T,N} <: AbstractArray{T,N}
     base::BaseArray
     p::ActiveVector
     slots::Slots
 end
 
-@inline Base.length(a::ActiveParameterArray) = length(a.base)
-@inline Base.size(a::ActiveParameterArray) = size(a.base)
-@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
-@inline Base.eachindex(a::ActiveParameterArray) = eachindex(a.base)
-
-@inline function Base.eltype(
-    ::Type{<:ActiveParameterArray{BaseArray,ActiveVector}}
-) where {BaseArray,ActiveVector}
-    return promote_type(eltype(BaseArray), eltype(ActiveVector))
+@inline function ActiveParameterArray(base::B, p::P, slots::S) where {B,P,S}
+    T = promote_type(eltype(B), eltype(P))
+    return ActiveParameterArray{B,P,S,T,ndims(B)}(base, p, slots)
 end
 
+@inline Base.size(a::ActiveParameterArray) = size(a.base)
+@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
+
+# Julia converts linear indices to the same N coordinates used by the active slots.
 @inline function Base.getindex(
-    a::ActiveParameterArray{B,P,Val{Slots}}, indices::Vararg{Int,N}
-) where {B,P,Slots,N}
+    a::ActiveParameterArray{B,P,Val{Slots},T,N}, indices::Vararg{Int,N}
+) where {B,P,Slots,T,N}
+    @boundscheck checkbounds(a, indices...)
     @inbounds for (selected_indices, active_index) in Slots
         selected_indices == indices && return a.p[active_index]
     end
-    return a.base[indices...]
+    return @inbounds a.base[indices...]
 end
 
 @inline parameter_at(a, ::Val{Indices}) where {Indices} = @inbounds a[Indices...]
