@@ -11,7 +11,7 @@ using Agate.Library.Allometry:
     resolve_param
 using Agate.Library.Nutrients:
     frank_tnorm,
-    inhibited_monod_limitation,
+    wroblewski1977_limitation,
     liebig_minimum,
     monod_limitation,
     normalized_droop_limitation,
@@ -28,7 +28,10 @@ using Agate.Library.Predation: holling_type_ii
 @testset "Library" begin
     @test holling_type_ii(1.0, 1.0) == 0.5
     @test exponential_light_limitation(33.0, 33.0) ≈ 1 - exp(-1)
-    @test inhibited_monod_limitation(1.0, 2.0, 1.0, 0.5) ≈ 0.5 * exp(-1)
+    @test wroblewski1977_limitation(1.0, 2.0, 1.0, 0.5) ≈ 0.5 * exp(-1)
+    pooled = wroblewski1977_limitation((1.0, 2.0, 0.0), 2.0, 1.0, 0.5)
+    @test all(isapprox.(pooled, (0.25, 0.5, 0.0) .* exp(-1)))
+    @test wroblewski1977_limitation((0.0f0, 0.0f0), 1.0f0, 0.0f0, 1.0f0) === (0.0f0, 0.0f0)
 end
 
 @testset "Allometry accepts realized diameter tuples" begin
@@ -65,7 +68,7 @@ end
 
     @test Agate.Library.Allometry.allometric_scaling_power(T(1), T(-0.1), T(2)) isa T
     @test Agate.Library.Nutrients.monod_limitation(T(1), T(0.5)) isa T
-    @test inhibited_monod_limitation(T(1), T(0.5), T(0.5), T(2)) isa T
+    @test wroblewski1977_limitation(T(1), T(0.5), T(0.5), T(2)) isa T
     @test parker1993_limitation(T(1), T(0.5), T(0.5), T(0.25)) isa T
     @test frank_tnorm(T(0.2), T(0.4)) isa T
     @test frank_tnorm(T(0.2), T(0.4); sharpness=50.0) isa T

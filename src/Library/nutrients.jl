@@ -2,8 +2,8 @@
 
 module Nutrients
 
-export monod_limitation, inhibited_monod_limitation, liebig_minimum, frank_tnorm
-export parker1993_limitation, inhibited_nitrogen_weights
+export monod_limitation, wroblewski1977_limitation, liebig_minimum, frank_tnorm
+export parker1993_limitation
 export normalized_droop_limitation, quota_uptake_regulation
 
 """
@@ -26,72 +26,40 @@ The saturation response follows [Monod (1949)](@cite Monod1949).
 end
 
 """
-    inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition)
+    wroblewski1977_limitation(resource, inhibitor, half_saturation, inhibition)
+    wroblewski1977_limitation(resources::Tuple, inhibitor, half_saturation, inhibition)
 
-Return a Monod resource response multiplied by exponential inhibition:
+Return the nitrate response of [Wroblewski (1977)](@cite Wroblewski1977),
+a Monod response with exponential inhibition by ammonium.
 
 ```math
 M(R, I) = \\frac{R}{K_R + R}\\exp(-\\psi I).
 ```
 
-`R` is the resource concentration, `I` is the inhibitor concentration,
-`K_R` is the resource half-saturation concentration, and ``\\psi`` is the
-inhibition coefficient.
-
-The resource-saturation term follows [Monod (1949)](@cite Monod1949); exponential
-inhibition is an additional multiplicative response.
-"""
-@inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
-    monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
-
-"""
-    inhibited_nitrogen_weights(ammonium, nitrite, nitrate, ammonium_half_saturation,
-                               oxidised_half_saturation, inhibition)
-
-Return the dimensionless contributions of ammonium, nitrite and nitrate to
-nitrogen limitation, in that order. Ammonium follows Monod kinetics and
-exponentially inhibits uptake of both oxidised sources.
+For a tuple of resources sharing one saturation response, return one
+contribution per resource in input order. This extends the scalar response
+by partitioning it in proportion to each concentration.
 
 ```math
-\\begin{aligned}
-w_{\\mathrm{NH}_4} &= \\frac{\\mathrm{NH}_4}{\\mathrm{NH}_4 + K_A}, \\\\
-w_{\\mathrm{NO}_2} &= \\frac{\\mathrm{NO}_2}{\\mathrm{NO}_2 + \\mathrm{NO}_3 + K_{\\mathrm{ox}}}
-    \\exp(-\\sigma \\mathrm{NH}_4), \\\\
-w_{\\mathrm{NO}_3} &= \\frac{\\mathrm{NO}_3}{\\mathrm{NO}_2 + \\mathrm{NO}_3 + K_{\\mathrm{ox}}}
-    \\exp(-\\sigma \\mathrm{NH}_4).
-\\end{aligned}
+M_i = \\frac{R_i}{K_R + \\sum_j R_j}\\exp(-\\psi I).
 ```
 
-``K_A`` is `ammonium_half_saturation` and ``K_{\\mathrm{ox}}`` is the shared
-`oxidised_half_saturation`. Both must be positive. The inhibition coefficient
-``\\sigma`` is `inhibition` in inverse concentration units. Negative concentrations
-count as zero.
-
-The function returns the raw weights. For ``S = \\sum_i w_i``, `MultiSourceUptake`
-uses ``\\min(1, S)`` as the nitrogen limitation factor. `Growth` allocates total
-nitrogen demand ``U_N`` using the uncapped sum, so ``U_i = U_N w_i / S`` when
-``S > 0``. All withdrawals are zero when ``S = 0``.
-
+``I`` is the inhibitor concentration, ``K_R`` is the half-saturation concentration
+and ``\\psi`` is the inhibition coefficient. When both the total resource
+concentration and ``K_R`` are zero, each contribution is zero.
 """
-@inline function inhibited_nitrogen_weights(
-    ammonium,
-    nitrite,
-    nitrate,
-    ammonium_half_saturation,
-    oxidised_half_saturation,
-    inhibition,
+@inline wroblewski1977_limitation(resource, inhibitor, half_saturation, inhibition) =
+    monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
+
+@inline function wroblewski1977_limitation(
+    resources::Tuple, inhibitor, half_saturation, inhibition
 )
-    ammonium = max(zero(ammonium), ammonium)
-    nitrite = max(zero(nitrite), nitrite)
-    nitrate = max(zero(nitrate), nitrate)
-    ammonium_limitation = monod_limitation(ammonium, ammonium_half_saturation)
-    oxidised_nitrogen_scale =
-        exp(-inhibition * ammonium) / (nitrite + nitrate + oxidised_half_saturation)
-    return (
-        ammonium_limitation,
-        nitrite * oxidised_nitrogen_scale,
-        nitrate * oxidised_nitrogen_scale,
-    )
+    total = sum(resources)
+    half_saturation == zero(half_saturation) &&
+        total == zero(total) &&
+        return map(zero, resources)
+    scale = exp(-inhibition * inhibitor) / (half_saturation + total)
+    return map(resource -> resource * scale, resources)
 end
 
 """
