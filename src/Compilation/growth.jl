@@ -45,8 +45,15 @@ function growth_factors(rate::RateOp{<:PhotoacclimationRate{:carbon}})
     return first(rate.operands).operands
 end
 
+function _growth_source_response(named, rate, element)
+    path = named.semantic_facts.source_paths[element]
+    op = growth_factors(rate)[first(path)]
+    length(path) == 1 && return op
+    return compiled_subfactors(op, factors(named)[first(path)])[last(path)]
+end
+
 function _growth_resource_routes(
-    named::CanonicalProcess, context::CompileContext, participant
+    named::CanonicalProcess, context::CompileContext, participant, rate
 )
     process = named.process
     layout = context.layout
@@ -58,7 +65,18 @@ function _growth_resource_routes(
             context, participant.component, element, participant.position
         )
         isempty(operands) && continue
-        push!(routes, _scalar_component_target(layout, resource) => Weight{-1}(operands))
+        if resource isa Symbol
+            push!(
+                routes, _scalar_component_target(layout, resource) => Weight{-1}(operands)
+            )
+        else
+            response = _growth_source_response(named, rate, element)
+            for (i, pool) in enumerate(resource)
+                share = FactorOp(SourceShare{i}(response.formulation), response.operands)
+                target = _scalar_component_target(layout, pool)
+                push!(routes, target => Weight{-1}((operands..., share)))
+            end
+        end
     end
     return Tuple(routes)
 end
@@ -103,7 +121,7 @@ function process_rate_specs(
                 )
             end
         end
-        append!(routes, _growth_resource_routes(named, context, participant))
+        append!(routes, _growth_resource_routes(named, context, participant, rate))
         roles = (; plankton=participant.tracer)
         if !isnothing(pigment)
             roles = (; roles..., inventory=participant.tracer)

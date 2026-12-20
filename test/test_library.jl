@@ -122,6 +122,7 @@ end
 @testset "Frank t-norm" begin
     @test frank_tnorm(0.5, 1.0) ≈ 0.5
     @test frank_tnorm(0.0, 0.5) ≈ 0.0
+    @test iszero(frank_tnorm(0.0f0, 0.6f0; sharpness=10.0f0))
     @test frank_tnorm(1.0, 1.0) ≈ 1.0
     @test frank_tnorm(0.2, 0.8) ≈ frank_tnorm(0.8, 0.2)
     @test frank_tnorm((0.2, 1.0, 0.8)) ≈ frank_tnorm(0.2, 0.8)

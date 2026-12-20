@@ -88,6 +88,8 @@ Agate.Processes.Geider
 Agate.Processes.ExponentialSaturation
 Agate.Processes.Monod
 Agate.Processes.InhibitedMonod
+Agate.Processes.MultiSourceUptake
+Agate.Processes.InhibitedNitrogenUptake
 Agate.Processes.Parker1993
 Agate.Processes.NormalizedDroop
 Agate.Processes.QuotaRegulatedMonod
@@ -383,6 +385,7 @@ Agate.Processes.factor_inputs
 Agate.Processes.factor_subfactors
 Agate.Processes.factor_applicable
 Agate.Processes.factor_value
+Agate.Processes.source_weights
 Agate.Processes.photoacclimation_rates
 Agate.Compilation.CompileContext
 Agate.Compilation.process_rate_specs

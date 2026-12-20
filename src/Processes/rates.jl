@@ -26,6 +26,42 @@ function factor_value end
 @inline factor_value(::InhibitedMonod, resource, inhibitor, half_saturation, inhibition) =
     inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition)
 
+"""
+    source_weights(law::MultiSourceUptake{N}, args...)
+
+Return a tuple of `N` nonnegative, dimensionless contributions in pool order.
+Each unavailable source must contribute zero. Supply the raw contributions
+before capping or normalisation. The `N` concentrations are followed by the
+parameters in `parameter_requirements(law)` order.
+"""
+function source_weights end
+
+@inline source_weights(::InhibitedNitrogenUptake, args...) =
+    inhibited_nitrogen_weights(args...)
+
+@inline function _source_weights(law::MultiSourceUptake{N}, args...) where {N}
+    weights = source_weights(law, args...)
+    weights isa NTuple{N,Any} ||
+        throw(ArgumentError("source_weights must return one contribution per pool"))
+    return weights
+end
+
+@inline function factor_value(law::MultiSourceUptake, args...)
+    total = sum(_source_weights(law, args...))
+    return min(one(total), total)
+end
+
+struct SourceShare{I,F}
+    formulation::F
+end
+SourceShare{I}(law::F) where {I,F} = SourceShare{I,F}(law)
+
+@inline function factor_value(share::SourceShare{I}, args...) where {I}
+    weights = _source_weights(share.formulation, args...)
+    total = sum(weights)
+    return total > zero(total) ? weights[I] / total : zero(total)
+end
+
 @inline function factor_value(
     ::Parker1993, resource, inhibitor, half_saturation, inhibitor_half_saturation
 )

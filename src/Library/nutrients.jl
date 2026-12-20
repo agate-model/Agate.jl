@@ -3,7 +3,7 @@
 module Nutrients
 
 export monod_limitation, inhibited_monod_limitation, liebig_minimum, frank_tnorm
-export parker1993_limitation
+export parker1993_limitation, inhibited_nitrogen_weights
 export normalized_droop_limitation, quota_uptake_regulation
 
 """
@@ -43,6 +43,58 @@ inhibition is an additional multiplicative response.
 """
 @inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
+
+"""
+    inhibited_nitrogen_weights(ammonium, nitrite, nitrate, ammonium_half_saturation,
+                               oxidised_half_saturation, inhibition)
+
+Return the dimensionless contributions of ammonium, nitrite and nitrate to
+nitrogen limitation, in that order. Ammonium follows Monod kinetics and
+exponentially inhibits uptake of both oxidised sources.
+
+```math
+\\begin{aligned}
+w_{\\mathrm{NH}_4} &= \\frac{\\mathrm{NH}_4}{\\mathrm{NH}_4 + K_A}, \\\\
+w_{\\mathrm{NO}_2} &= \\frac{\\mathrm{NO}_2}{\\mathrm{NO}_2 + \\mathrm{NO}_3 + K_{\\mathrm{ox}}}
+    \\exp(-\\sigma \\mathrm{NH}_4), \\\\
+w_{\\mathrm{NO}_3} &= \\frac{\\mathrm{NO}_3}{\\mathrm{NO}_2 + \\mathrm{NO}_3 + K_{\\mathrm{ox}}}
+    \\exp(-\\sigma \\mathrm{NH}_4).
+\\end{aligned}
+```
+
+``K_A`` is `ammonium_half_saturation` and ``K_{\\mathrm{ox}}`` is the shared
+`oxidised_half_saturation`. Both must be positive. The inhibition coefficient
+``\\sigma`` is `inhibition` in inverse concentration units. Negative concentrations
+count as zero.
+
+The function returns the raw weights. For ``S = \\sum_i w_i``, `MultiSourceUptake`
+uses ``\\min(1, S)`` as the nitrogen limitation factor. `Growth` allocates total
+nitrogen demand ``U_N`` using the uncapped sum, so ``U_i = U_N w_i / S`` when
+``S > 0``. All withdrawals are zero when ``S = 0``.
+
+This is the [Darwin3 nitrogen response](https://darwin3.readthedocs.io/en/latest/phys_pkgs/darwin_uptake.html)
+without a nitrogen quota, with all three sources enabled and `combNO = 1`.
+"""
+@inline function inhibited_nitrogen_weights(
+    ammonium,
+    nitrite,
+    nitrate,
+    ammonium_half_saturation,
+    oxidised_half_saturation,
+    inhibition,
+)
+    ammonium = max(zero(ammonium), ammonium)
+    nitrite = max(zero(nitrite), nitrite)
+    nitrate = max(zero(nitrate), nitrate)
+    ammonium_limitation = monod_limitation(ammonium, ammonium_half_saturation)
+    oxidised_nitrogen_scale =
+        exp(-inhibition * ammonium) / (nitrite + nitrate + oxidised_half_saturation)
+    return (
+        ammonium_limitation,
+        nitrite * oxidised_nitrogen_scale,
+        nitrate * oxidised_nitrogen_scale,
+    )
+end
 
 """
     parker1993_limitation(resource, inhibitor, half_saturation, inhibitor_half_saturation)
@@ -104,7 +156,8 @@ const DEFAULT_FRANK_SHARPNESS = 50
     M = ifelse(a_is_min, b, a)
     one_m = one(m)
 
-    numerator = one_m + exp(-s * (M - m)) - exp(-s * M) - exp(-s * (one_m - m))
+    # Cancel equal terms first so exhausted sources give exactly zero growth.
+    numerator = one_m + (exp(-s * (M - m)) - exp(-s * M)) - exp(-s * (one_m - m))
     denominator = one_m - exp(-s)
     result = m - log(numerator / denominator) / s
 

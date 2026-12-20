@@ -142,6 +142,8 @@ light limitation and evolves chlorophyll alongside carbon.
 `additional_resources` supplies implicitly represented Elements declared by participating
 `Plankton.composition` mappings. Each plankton consumes only its own implicit Elements;
 the reference Element is supplied by `reference_resource`.
+For an implicit element, use one pool name or a tuple of pool names matching
+exactly one multi-source `NutrientResponse` in the growth factors.
 Explicit prognostic elemental states are updated by independent processes such as
 `NutrientUptake`. Products route gross uptake before biomass retention.
 """
@@ -169,8 +171,9 @@ function Growth(
     products=nothing,
     bindings::NamedTuple=NamedTuple(),
 )
-    all(resource -> resource isa Symbol, values(additional_resources)) ||
-        throw(ArgumentError("growth `additional_resources` values must be Pool Symbols"))
+    for resource in values(additional_resources)
+        _canonical_participants(:additional_resources, resource)
+    end
     return Growth(
         formulation,
         _canonical_participants(:plankton, plankton),
@@ -204,6 +207,11 @@ factor_applicable(::AbstractProcess, ::AbstractFactor) = true
 factor_applicable(::AbstractProcess, ::Union{Light,QuotaResponse}) = false
 factor_applicable(::Growth{FactorizedGrowth}, ::Light) = true
 factor_applicable(::Growth, ::QuotaResponse) = true
+function factor_applicable(
+    process::AbstractProcess, ::NutrientResponse{<:MultiSourceUptake}
+)
+    return process isa Growth
+end
 
 """Independent external nutrient uptake into one plankton inventory state.
 
@@ -364,9 +372,13 @@ process_products(process::Union{Growth,Consumption,Mortality}) = process.product
 product_path(::Union{Growth,Mortality}) = (:products,)
 product_path(::Consumption) = (:unassimilated_products,)
 
+_resource_pools(resource::Symbol) = (resource,)
+_resource_pools(resources::Tuple) = resources
+
 """Return canonical participant roles for an authored scientific process."""
 function participants(process::Growth)
-    resources = (process.reference_resource, Tuple(values(process.additional_resources))...)
+    pools = Iterators.flatten(map(_resource_pools, values(process.additional_resources)))
+    resources = (process.reference_resource, pools...)
     return (plankton=process.plankton, resource=resources)
 end
 function participants(process::NutrientUptake)

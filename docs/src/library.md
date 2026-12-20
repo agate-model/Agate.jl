@@ -23,6 +23,7 @@ implements photoinhibition and compares growth under different irradiances.
 ```@docs
 Agate.Library.Nutrients.monod_limitation
 Agate.Library.Nutrients.inhibited_monod_limitation
+Agate.Library.Nutrients.inhibited_nitrogen_weights
 Agate.Library.Nutrients.parker1993_limitation
 Agate.Library.Nutrients.normalized_droop_limitation
 Agate.Library.Nutrients.quota_uptake_regulation

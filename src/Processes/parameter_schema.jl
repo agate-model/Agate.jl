@@ -100,6 +100,13 @@ function parameter_requirements(::InhibitedMonod)
         ParameterRequirement(:inhibition; domain=:nonnegative),
     )
 end
+function parameter_requirements(::InhibitedNitrogenUptake)
+    return (
+        ParameterRequirement(:ammonium_half_saturation, (:plankton,); domain=:positive),
+        ParameterRequirement(:oxidised_half_saturation, (:plankton,); domain=:positive),
+        ParameterRequirement(:inhibition; domain=:nonnegative),
+    )
+end
 function parameter_requirements(::Parker1993)
     return (
         ParameterRequirement(:half_saturation, (:plankton,); domain=:positive),

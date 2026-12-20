@@ -23,6 +23,22 @@ struct Monod <: AbstractFormulation end
 """Monod resource limitation multiplied by exponential inhibition."""
 struct InhibitedMonod <: AbstractFormulation end
 
+"""Uptake from `N` alternative pools of one element.
+
+Define a subtype and implement [`source_weights`](@ref Agate.Processes.source_weights).
+Growth uses the sum of the contributions, capped at one, as the nutrient response.
+Each pool supplies its fraction of the uncapped sum. Zero supply gives zero
+limitation factor and zero withdrawals.
+"""
+abstract type MultiSourceUptake{N} <: AbstractFormulation end
+
+"""Ammonium uptake with exponential inhibition of shared nitrite and nitrate uptake.
+
+Supply pools in ammonium, nitrite, nitrate order. Bind `ammonium_half_saturation`
+and `oxidised_half_saturation` per plankton class and `inhibition` as a scalar.
+"""
+struct InhibitedNitrogenUptake <: MultiSourceUptake{3} end
+
 """Parker (1993) hyperbolically inhibited Monod nutrient limitation,
 ``R / (K_R + R) * K_I / (K_I + I)``.
 
@@ -242,16 +258,47 @@ end
 
 authored_parameter_bindings(factor::Light) = factor.bindings
 
-"""Single-resource multiplicative nutrient-rate factor.
+"""Multiplicative nutrient-rate factor for one element.
 
-The factor reads an environmental Pool but does not define process material transfer.
+Use `resource=:NO3` for one pool. For a `MultiSourceUptake` law, pass an ordered
+tuple such as `resources=(:NH4, :NO2, :NO3)`. Supply the same tuple under the
+element in `Growth.additional_resources` to route one demand across the pools.
+Use that response directly in `Growth` or inside its `NutrientLimitation` factor.
 """
-struct NutrientResponse{Formulation<:Union{Monod,InhibitedMonod,Parker1993},Inhibitor} <:
-       AbstractFactor
+struct NutrientResponse{
+    Formulation<:Union{Monod,InhibitedMonod,Parker1993,MultiSourceUptake},Inhibitor
+} <: AbstractFactor
     formulation::Formulation
-    resource::Symbol
+    resource::Union{Symbol,Tuple{Vararg{Symbol}}}
     inhibitor::Inhibitor
     bindings::NamedTuple
+
+    function NutrientResponse{F,I}(
+        formulation, resource::Symbol, inhibitor, bindings
+    ) where {F<:Union{Monod,InhibitedMonod,Parker1993},I}
+        return new{F,I}(formulation, resource, inhibitor, bindings)
+    end
+
+    function NutrientResponse{F,Nothing}(
+        formulation::F, resources::Tuple, ::Nothing, bindings
+    ) where {N,F<:MultiSourceUptake{N}}
+        pools = _canonical_participants(:resources, resources)
+        length(pools) == N ||
+            throw(ArgumentError("$(typeof(formulation)) requires $N resource pools"))
+        return new{F,Nothing}(formulation, pools, nothing, bindings)
+    end
+end
+
+function NutrientResponse(
+    formulation::F, resource, inhibitor::I, bindings::NamedTuple
+) where {F,I}
+    return NutrientResponse{F,I}(formulation, resource, inhibitor, bindings)
+end
+
+function NutrientResponse(
+    formulation::MultiSourceUptake; resources::Tuple, bindings::NamedTuple=NamedTuple()
+)
+    return NutrientResponse(formulation, resources, nothing, _canonical_bindings(bindings))
 end
 
 function NutrientResponse(
@@ -327,9 +374,9 @@ end
 
 External `NutrientResponse` subfactors read environmental resource Pools, while internal
 `QuotaResponse` subfactors read prognostic cellular states. Each `responses` key is the Element
-identity represented by that response (for example, `nitrogen=...`). Both modify process rate
-only; material transfer is owned by the process itself, so external and internal responses may
-be combined within one `NutrientLimitation` factor.
+identity represented by that response (for example, `nitrogen=...`). External and internal
+responses can be combined in one factor. The process owns the material transfer.
+For alternative pools, `Growth` also uses the response to partition the demand.
 """
 struct NutrientLimitation{Formulation<:Union{Liebig,FrankTNorm},Responses<:NamedTuple} <:
        AbstractFactor
@@ -413,6 +460,9 @@ function factor_inputs(factor::Temperature)
     end
 end
 factor_inputs(factor::NutrientResponse{<:Monod}) = (FactorComponent(factor.resource),)
+function factor_inputs(factor::NutrientResponse{<:MultiSourceUptake})
+    return map(FactorComponent, factor.resource)
+end
 function factor_inputs(factor::NutrientResponse{<:Union{InhibitedMonod,Parker1993}})
     return (FactorComponent(factor.resource), FactorComponent(factor.inhibitor))
 end

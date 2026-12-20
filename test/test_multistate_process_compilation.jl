@@ -9,12 +9,16 @@ using Agate.Processes:
     Geider,
     Growth,
     HeterotrophicConsumption,
+    InhibitedNitrogenUptake,
     IvlevGrazing,
+    Liebig,
     LinearGrazing,
     LinearMortality,
     Monod,
     Mortality,
     ModelDefinition,
+    MultiSourceUptake,
+    NutrientLimitation,
     NutrientResponse,
     Parker1993,
     Photoacclimation,
@@ -43,6 +47,13 @@ function Agate.Processes.photoacclimation_rates(
     specific_growth = capacity * light / (light + scale)
     chlorophyll_tendency = 0.1 * specific_growth * carbon - turnover * pigment
     return (; specific_growth, chlorophyll_tendency)
+end
+
+# An external law shares one saturation response between two phosphorus pools.
+struct SharedPhosphorus <: MultiSourceUptake{2} end
+function Agate.Processes.source_weights(::SharedPhosphorus, a, b)
+    denominator = 1 + a + b
+    return (a / denominator, b / denominator)
 end
 
 @testset "Multi-state process semantics" begin
@@ -101,6 +112,89 @@ end
         )
         @test_throws ArgumentError Agate.Runtime.parameterized(
             model, [0.0]; active_parameters=active
+        )
+    end
+
+    @testset "One growth demand per element across alternative sources" begin
+        nitrogen = (:NH4, :NO2, :NO3)
+        phosphorus = (:PO4, :DOP)
+        response = NutrientResponse(InhibitedNitrogenUptake(); resources=nitrogen)
+        nutrients = NutrientLimitation(
+            Liebig();
+            responses=(
+                phosphorus=NutrientResponse(SharedPhosphorus(); resources=phosphorus),
+                nitrogen=response,
+            ),
+        )
+        function definition(supply=nitrogen; factors=(; nutrients), nitrite=Pool(:nitrogen))
+            growth = Growth(;
+                plankton=:P,
+                reference_resource=:DIC,
+                additional_resources=(nitrogen=supply, phosphorus=phosphorus),
+                factors,
+            )
+            return ModelDefinition(;
+                components=(
+                    P=singleton_plankton(;
+                        states=(carbon=:carbon,),
+                        reference_state=:carbon,
+                        composition=(nitrogen=:nc, phosphorus=:pc),
+                    ),
+                    DIC=Pool(:carbon),
+                    NH4=Pool(:nitrogen),
+                    NO2=nitrite,
+                    NO3=Pool(:nitrogen),
+                    PO4=Pool(:phosphorus),
+                    DOP=Pool(:phosphorus),
+                ),
+                processes=(; growth),
+                parameter_definitions=(
+                    maximum_rate=Parameter(1.0),
+                    nc=Parameter(0.25),
+                    pc=Parameter(0.1),
+                    ammonium_half_saturation=Parameter(1.0),
+                    oxidised_half_saturation=Parameter(2.0),
+                    inhibition=Parameter(log(4 / 3)),
+                ),
+            )
+        end
+        model = Agate.Construction.construct(definition())
+        state = (P_1=2.0, DIC=10.0, NH4=1.0, NO2=2.0, NO3=6.0, PO4=1.0, DOP=3.0)
+        # N contributions sum to 1.1. Only limitation is capped. P limits growth to 0.8.
+        nitrogen_factor = NutrientResponse{InhibitedNitrogenUptake}
+        @test only(diagnostic_at(model, state, nitrogen_factor)) == 1
+        test_tendencies(
+            model,
+            state,
+            (
+                P_1=1.6,
+                DIC=-1.6,
+                NH4=-0.4 * 10 / 22,
+                NO2=-0.4 * 3 / 22,
+                NO3=-0.4 * 9 / 22,
+                PO4=-0.04,
+                DOP=-0.12,
+            ),
+        )
+        starved = merge(state, (NH4=0.0, NO2=0.0, NO3=0.0))
+        @test all(iszero, model_tendencies(model, starved))
+        nitrate = merge(starved, (NO3=2.0,))
+        test_tendencies(model, nitrate, (P_1=1.0, NH4=0.0, NO2=0.0, NO3=-0.25))
+
+        @test_throws ArgumentError NutrientResponse(
+            InhibitedNitrogenUptake(); resources=phosphorus
+        )
+        @test_throws ArgumentError NutrientResponse(
+            SharedPhosphorus(); resources=(:PO4, :PO4)
+        )
+        test_construction_error(definition(:NO3), "additional_resources")
+        test_construction_error(definition(reverse(nitrogen)), "additional_resources")
+        test_construction_error(definition(; factors=(;)), "multi-source response")
+        test_construction_error(
+            definition(; factors=(; nutrients, response)), "multiple uptake"
+        )
+        test_construction_error(
+            definition(; nitrite=Pool(:phosphorus)), ":NO2", ":nitrogen"
         )
     end
 

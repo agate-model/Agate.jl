@@ -15,6 +15,7 @@ using ..Processes:
     Growth,
     Photoacclimation,
     PhotoacclimationRate,
+    SourceShare,
     parameter_requirements,
     QuotaResponse,
     NutrientLimitation,

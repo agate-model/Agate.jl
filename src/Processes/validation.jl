@@ -63,7 +63,10 @@ function _factor_element(
     id::Symbol, process::AbstractProcess, factor::NutrientResponse, components, path::Tuple
 )
     resource = _resolve_pool(
-        components, factor.resource, id, "factor path $path nutrient resource"
+        components,
+        first(_resource_pools(factor.resource)),
+        id,
+        "factor path $path nutrient resource",
     )
     return element(resource)
 end
