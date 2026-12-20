@@ -13,7 +13,7 @@ using Agate.Processes:
     Geider,
     ExponentialSaturation,
     Monod,
-    InhibitedMonod,
+    Wroblewski1977,
     Parker1993,
     NormalizedDroop,
     QuotaRegulatedMonod,
@@ -136,7 +136,7 @@ end
 
     light = Light(Smith(); driver=:PAR)
     response = NutrientResponse(Monod(); resource=:N)
-    inhibited = NutrientResponse(InhibitedMonod(); resource=:N, inhibitor=:A)
+    inhibited = NutrientResponse(Wroblewski1977(); resource=:N, inhibitor=:A)
     parker = NutrientResponse(Parker1993(); resource=:N, inhibitor=:A)
     growth = Growth(;
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
@@ -146,7 +146,7 @@ end
     @test last(factor_inputs(Light(Geider(); driver=:PAR))).requirement_name ===
         :maximum_rate
     @test formulation(response) isa Monod
-    @test formulation(inhibited) isa InhibitedMonod
+    @test formulation(inhibited) isa Wroblewski1977
     @test formulation(parker) isa Parker1993
     @test map(input -> input.component, factor_inputs(parker)) == (:N, :A)
     @test Agate.Processes.factor_value(Parker1993(), 0.5, 0.25, 0.5, 0.25) ≈ 0.25
@@ -387,7 +387,7 @@ end
         Geider(),
         ExponentialSaturation(),
         Monod(),
-        InhibitedMonod(),
+        Wroblewski1977(),
         Parker1993(),
         NormalizedDroop(),
         QuotaRegulatedMonod(),

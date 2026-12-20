@@ -60,10 +60,21 @@ function _resolve_pool(components, name::Symbol, id::Symbol, label::AbstractStri
 end
 
 function _factor_element(
-    id::Symbol, process::AbstractProcess, factor::NutrientResponse, components, path::Tuple
+    id::Symbol,
+    process::AbstractProcess,
+    factor::Union{NutrientResponse,NutrientLimitation{CappedSum}},
+    components,
+    path::Tuple,
 )
+    if factor isa NutrientResponse{Wroblewski1977} && factor.resource isa Tuple
+        throw(
+            ArgumentError(
+                "process :$id factor path $path requires CappedSum for grouped resources"
+            ),
+        )
+    end
     resource = _resolve_pool(
-        components, factor.resource, id, "factor path $path nutrient resource"
+        components, first(_source_pools(factor)), id, "factor path $path nutrient resource"
     )
     return element(resource)
 end
@@ -133,7 +144,7 @@ function _validate_factor_for_process(
         )
     end
     subfactors = _resolve_factor_subfactors(factor)
-    if factor isa Union{NutrientResponse,QuotaResponse}
+    if factor isa ElementResponse
         factor_element = _factor_element(id, process, factor, components, path)
         isnothing(expected_element) || _validate_element(
             factor_element, expected_element, id, "factor path $path response element"
@@ -146,7 +157,11 @@ function _validate_factor_for_process(
             subfactor,
             components,
             factor_subfactor_path(path, factor, name);
-            expected_element=factor isa NutrientLimitation ? name : nothing,
+            expected_element=if factor isa NutrientLimitation{<:Union{Liebig,FrankTNorm}}
+                name
+            else
+                nothing
+            end,
         )
     end
     return nothing

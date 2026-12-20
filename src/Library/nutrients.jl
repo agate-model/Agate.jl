@@ -2,7 +2,7 @@
 
 module Nutrients
 
-export monod_limitation, inhibited_monod_limitation, liebig_minimum, frank_tnorm
+export monod_limitation, wroblewski1977_limitation, liebig_minimum, frank_tnorm
 export parker1993_limitation
 export normalized_droop_limitation, quota_uptake_regulation
 
@@ -26,23 +26,41 @@ The saturation response follows [Monod (1949)](@cite Monod1949).
 end
 
 """
-    inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition)
+    wroblewski1977_limitation(resource, inhibitor, half_saturation, inhibition)
+    wroblewski1977_limitation(resources::Tuple, inhibitor, half_saturation, inhibition)
 
-Return a Monod resource response multiplied by exponential inhibition:
+Return the nitrate response of [Wroblewski (1977)](@cite Wroblewski1977),
+a Monod response with exponential inhibition by ammonium.
 
 ```math
 M(R, I) = \\frac{R}{K_R + R}\\exp(-\\psi I).
 ```
 
-`R` is the resource concentration, `I` is the inhibitor concentration,
-`K_R` is the resource half-saturation concentration, and ``\\psi`` is the
-inhibition coefficient.
+For a tuple of resources sharing one saturation response, return one
+contribution per resource in input order. This extends the scalar response
+by partitioning it in proportion to each concentration.
 
-The resource-saturation term follows [Monod (1949)](@cite Monod1949); exponential
-inhibition is an additional multiplicative response.
+```math
+M_i = \\frac{R_i}{K_R + \\sum_j R_j}\\exp(-\\psi I).
+```
+
+``I`` is the inhibitor concentration, ``K_R`` is the half-saturation concentration
+and ``\\psi`` is the inhibition coefficient. When both the total resource
+concentration and ``K_R`` are zero, each contribution is zero.
 """
-@inline inhibited_monod_limitation(resource, inhibitor, half_saturation, inhibition) =
+@inline wroblewski1977_limitation(resource, inhibitor, half_saturation, inhibition) =
     monod_limitation(resource, half_saturation) * exp(-inhibition * inhibitor)
+
+@inline function wroblewski1977_limitation(
+    resources::Tuple, inhibitor, half_saturation, inhibition
+)
+    total = sum(resources)
+    half_saturation == zero(half_saturation) &&
+        total == zero(total) &&
+        return map(zero, resources)
+    scale = exp(-inhibition * inhibitor) / (half_saturation + total)
+    return map(resource -> resource * scale, resources)
+end
 
 """
     parker1993_limitation(resource, inhibitor, half_saturation, inhibitor_half_saturation)
@@ -104,7 +122,8 @@ const DEFAULT_FRANK_SHARPNESS = 50
     M = ifelse(a_is_min, b, a)
     one_m = one(m)
 
-    numerator = one_m + exp(-s * (M - m)) - exp(-s * M) - exp(-s * (one_m - m))
+    # Cancel equal terms first so exhausted sources give exactly zero growth.
+    numerator = one_m + (exp(-s * (M - m)) - exp(-s * M)) - exp(-s * (one_m - m))
     denominator = one_m - exp(-s)
     result = m - log(numerator / denominator) / s
 

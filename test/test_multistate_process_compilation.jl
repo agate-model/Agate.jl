@@ -5,16 +5,20 @@ using Test
 using Agate.Components: Plankton, Pool
 using Agate.Parameters: Parameter
 using Agate.Processes:
+    CappedSum,
     Consumption,
     Geider,
     Growth,
     HeterotrophicConsumption,
     IvlevGrazing,
+    Liebig,
     LinearGrazing,
     LinearMortality,
     Monod,
     Mortality,
     ModelDefinition,
+    MultiSourceUptake,
+    NutrientLimitation,
     NutrientResponse,
     Parker1993,
     Photoacclimation,
@@ -22,7 +26,8 @@ using Agate.Processes:
     Products,
     Q10,
     QuadraticMortality,
-    Temperature
+    Temperature,
+    Wroblewski1977
 
 # Explicit singleton diameters for tests of size-independent process behaviour.
 singleton_plankton(; kwargs...) = Plankton(; size_structure=[1.0], kwargs...)
@@ -43,6 +48,13 @@ function Agate.Processes.photoacclimation_rates(
     specific_growth = capacity * light / (light + scale)
     chlorophyll_tendency = 0.1 * specific_growth * carbon - turnover * pigment
     return (; specific_growth, chlorophyll_tendency)
+end
+
+# An external law shares one saturation response between two phosphorus pools.
+struct SharedPhosphorus <: MultiSourceUptake{2} end
+function Agate.Processes.source_limitations(::SharedPhosphorus, a, b)
+    denominator = 1 + a + b
+    return (a / denominator, b / denominator)
 end
 
 @testset "Multi-state process semantics" begin
@@ -101,6 +113,110 @@ end
         )
         @test_throws ArgumentError Agate.Runtime.parameterized(
             model, [0.0]; active_parameters=active
+        )
+    end
+
+    @testset "One growth demand per element across alternative sources" begin
+        nitrogen = (:NH4, :NO2, :NO3)
+        phosphorus = (:PO4, :DOP)
+        reduced = NutrientResponse(
+            Monod(); resource=:NH4, bindings=(half_saturation=:ammonium_half_saturation,)
+        )
+        oxidised = NutrientResponse(
+            Wroblewski1977();
+            resources=(:NO2, :NO3),
+            inhibitor=:NH4,
+            bindings=(half_saturation=:oxidised_half_saturation,),
+        )
+        response = NutrientLimitation(CappedSum(); responses=(; reduced, oxidised))
+        nutrients = NutrientLimitation(
+            Liebig();
+            responses=(
+                phosphorus=NutrientResponse(SharedPhosphorus(); resources=phosphorus),
+                nitrogen=response,
+            ),
+        )
+        function definition(supply=nitrogen; factors=(; nutrients), nitrite=Pool(:nitrogen))
+            growth = Growth(;
+                plankton=:P,
+                reference_resource=:DIC,
+                additional_resources=(nitrogen=supply, phosphorus=phosphorus),
+                factors,
+            )
+            return ModelDefinition(;
+                components=(
+                    P=singleton_plankton(;
+                        states=(carbon=:carbon,),
+                        reference_state=:carbon,
+                        composition=(nitrogen=:nc, phosphorus=:pc),
+                    ),
+                    DIC=Pool(:carbon),
+                    NH4=Pool(:nitrogen),
+                    NO2=nitrite,
+                    NO3=Pool(:nitrogen),
+                    PO4=Pool(:phosphorus),
+                    DOP=Pool(:phosphorus),
+                ),
+                processes=(; growth),
+                parameter_definitions=(
+                    maximum_rate=Parameter(1.0),
+                    nc=Parameter(0.25),
+                    pc=Parameter(0.1),
+                    ammonium_half_saturation=Parameter(1.0),
+                    oxidised_half_saturation=Parameter(2.0),
+                    inhibition=Parameter(log(4 / 3)),
+                ),
+            )
+        end
+        model = Agate.Construction.construct(definition())
+        state = (P_1=2.0, DIC=10.0, NH4=1.0, NO2=2.0, NO3=6.0, PO4=1.0, DOP=3.0)
+        # N contributions sum to 1.1. Only limitation is capped. P limits growth to 0.8.
+        @test only(diagnostic_at(model, state, NutrientLimitation{CappedSum})) == 1
+        @test only(diagnostic_at(model, state, NutrientLimitation{Liebig})) ≈ 0.8
+        factors = diagnostic_at(model, state, Agate.Processes.AbstractFactor)
+        @test all(value -> value isa Number, values(factors))
+        test_tendencies(
+            model,
+            state,
+            (
+                P_1=1.6,
+                DIC=-1.6,
+                NH4=-0.4 * 10 / 22,
+                NO2=-0.4 * 3 / 22,
+                NO3=-0.4 * 9 / 22,
+                PO4=-0.04,
+                DOP=-0.12,
+            ),
+        )
+        reordered = Agate.Construction.construct(definition(reverse(nitrogen)))
+        test_tendencies(reordered, state, model_tendencies(model, state))
+        starved = merge(state, (NH4=0.0, NO2=0.0, NO3=0.0))
+        @test all(iszero, model_tendencies(model, starved))
+        ammonium = merge(starved, (NH4=1.0,))
+        test_tendencies(model, ammonium, (P_1=1.0, NH4=-0.25, NO2=0.0, NO3=0.0))
+        nitrate = merge(starved, (NO3=2.0,))
+        test_tendencies(model, nitrate, (P_1=1.0, NH4=0.0, NO2=0.0, NO3=-0.25))
+
+        @test_throws ArgumentError NutrientLimitation(
+            CappedSum(); responses=(first=reduced, second=reduced)
+        )
+        @test_throws ArgumentError NutrientLimitation(CappedSum(); responses=(; response))
+        @test_throws ArgumentError NutrientResponse(
+            SharedPhosphorus(); resources=(:PO4, :PO4)
+        )
+        mislabeled = NutrientLimitation(
+            Liebig(); responses=(iron=response, phosphorus=nutrients.responses.phosphorus)
+        )
+        test_construction_error(definition(; factors=(; mislabeled)), "expected :iron")
+        test_construction_error(definition(; factors=(; nutrients, oxidised)), "CappedSum")
+        test_construction_error(definition(:NO3), "additional_resources")
+        test_construction_error(definition((:NH4, :NO3)), "additional_resources")
+        test_construction_error(definition(; factors=(;)), "multi-source response")
+        test_construction_error(
+            definition(; factors=(; nutrients, response)), "multiple uptake"
+        )
+        test_construction_error(
+            definition(; nitrite=Pool(:phosphorus)), ":NO2", ":nitrogen"
         )
     end
 

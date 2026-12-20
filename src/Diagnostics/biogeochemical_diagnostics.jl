@@ -252,6 +252,8 @@ function _factor_terms!(
             push!(labels, Symbol(join((process, tracer, factor_path...), "_")))
             push!(terms, (op,))
         end
+        # The source groups return tuples of contributions, not scalar diagnostics.
+        definition isa NutrientLimitation{CappedSum} && continue
         subfactors = factor_subfactors(definition)
         isempty(subfactors) || _factor_terms!(
             labels,

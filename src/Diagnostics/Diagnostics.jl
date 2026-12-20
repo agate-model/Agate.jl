@@ -25,7 +25,8 @@ using ..Processes:
     Consumption,
     NutrientUptake,
     Remineralization
-using ..Processes: Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
+using ..Processes:
+    CappedSum, Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
 using ..Construction: AgateBGC
 using ..Integrations: NPDPlankton
 using ..Runtime: ParameterizedBGC, ode_auxiliary_source, ode_auxiliary_values
