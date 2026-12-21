@@ -2,7 +2,7 @@ using Agate: Onyx
 using Agate.Introspection: interaction_matrix, plankton_diameters
 using Agate.Library.Allometry: AllometricParam, PowerLaw, SplitPowerLaw
 using Agate.Construction: export_recipe, import_recipe
-using Agate.Runtime: active_parameters, realize_parameters
+using Agate.Runtime: active_parameters, parameterized, realize_parameters
 using ForwardDiff
 using OceanBioME: BoxModelGrid
 using Oceananigans.Biogeochemistry:
@@ -109,6 +109,96 @@ using Oceananigans.Units: day
         expected = [2 .* replayed.parameters.maximum_growth_rate; 0.4f0]
         @test realize_parameters(derived, Float32[1.0, 0.4]) ≈ expected
     end
+end
+
+@testset "Reusing a predator-prey map across Onyx models" begin
+    select_ratio(bgc) = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+    active = select_ratio(Onyx.construct())
+    p = realize_parameters(active, [8.0])
+    equivalent = Onyx.construct()
+    runtime = parameterized(equivalent, p; active_parameters=active)
+    @test runtime.parameters.palatability_matrix !=
+        equivalent.parameters.palatability_matrix
+    protected = Onyx.construct(; parameters=(protection=(P_1=0.5,),))
+    @test_throws ArgumentError parameterized(protected, p; active_parameters=active)
+
+    size_structure = (phytoplankton=(P=[4.0, 12.0],),)
+    target = Onyx.construct(; size_structure)
+    state, auxiliary = npzd_state(), (PAR=100.0,)
+    @test_throws ArgumentError parameterized(target, p; active_parameters=active)
+    @test_throws ArgumentError Agate.Runtime.ode_problem(
+        target, state, day; p, active_parameters=active, auxiliary
+    )
+    updated = select_ratio(target)
+    realized = realize_parameters(updated, [8.0])
+    fresh = Onyx.construct(;
+        size_structure, parameters=(optimum_predator_prey_ratio=(Z_1=8.0,),)
+    )
+    expected = model_tendencies(fresh, state; auxiliary)
+    runtime = parameterized(target, realized; active_parameters=updated)
+    test_tendencies(runtime, state, expected; auxiliary)
+    problem = Agate.Runtime.ode_problem(
+        target, state, day; p=realized, active_parameters=updated, auxiliary
+    )
+    @test initial_rhs(problem) ≈ collect(values(expected))
+end
+
+@testset "Shared predator-prey ratio" begin
+    # With zero exponent the prefactor sets the ratio for every predator size.
+    law = AllometricParam(PowerLaw(); prefactor=10.0, exponent=0.0)
+    bgc = Onyx.construct(; parameters=(optimum_predator_prey_ratio=law,))
+    shared = active_parameters(bgc; optimum_predator_prey_ratio=(prefactor=true,))
+    independent = active_parameters(bgc; optimum_predator_prey_ratio=true)
+    @test shared.labels == ("optimum_predator_prey_ratio.prefactor",)
+    @test independent.values == [10.0, 10.0]
+    @test realize_parameters(shared, [8.0]) == realize_parameters(independent, [8.0, 8.0])
+
+    total(ratios) = sum(independent.parameter_map(ratios))
+    partials = ForwardDiff.gradient(total, [8.0, 8.0])
+    derivative = ForwardDiff.derivative(x -> sum(shared.parameter_map([x])), 8.0)
+    @test all(!iszero, partials)
+    @test derivative ≈ sum(partials)
+    h = 1e-5
+    @test derivative ≈ (total(fill(8 + h, 2)) - total(fill(8 - h, 2))) / (2h)
+end
+
+@testset "Inspecting active Onyx parameters ($T)" for T in (Float32, Float64)
+    fixed = T(1e-5)
+    base = Onyx.construct(; scalar_type=T, parameters=(maximum_growth_rate=(P_2=fixed,),))
+    active = active_parameters(
+        base; palatability_matrix=((:Z_2, :P_1),), maximum_growth_rate=(exponent=true,)
+    )
+    p = realize_parameters(active, T[0.37, 0])
+    runtime = parameterized(base, p; active_parameters=active)
+
+    # A zero exponent gives the prefactor for P_1. P_2 has an explicit override.
+    growth = T[2 / day, fixed]
+    weights = copy(base.parameters.palatability_matrix)
+    weights[2, 1] = T(0.37)
+    parameters = (; maximum_growth_rate=growth, palatability_matrix=weights)
+    rebuilt = Onyx.construct(; scalar_type=T, parameters)
+
+    pal = interaction_matrix(runtime, :palatability_matrix)
+    @test (pal.rows[2], pal.columns[1]) == (:Z_2, :P_1)
+    A = pal.matrix
+    @test A[2] == weights[2, 1]
+    @test A[CartesianIndex(2, 1)] == A[2, 1] == weights[2, 1]
+    @test all(A[i] == weights[i] for i in eachindex(A))
+    @test collect(A) == weights
+    rates = runtime.parameters.maximum_growth_rate
+    @test collect(rates) == [rates[1], rates[2]] == growth
+    @test Tuple(rates) == Tuple(growth)
+    @test runtime.parameters.nutrient_half_saturation ==
+        base.parameters.nutrient_half_saturation
+
+    state, auxiliary = npzd_state(T), (PAR=T(100),)
+    expected = model_tendencies(rebuilt, state; auxiliary)
+    test_tendencies(runtime, state, expected; auxiliary)
+
+    snapshot = copy(A)
+    p .*= T(0.5)
+    @test A[2] == weights[2] / 2
+    @test snapshot == weights
 end
 
 @testset "Bundled Onyx ForwardDiff" begin

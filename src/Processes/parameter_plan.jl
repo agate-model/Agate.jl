@@ -265,17 +265,20 @@ function runtime_parameter_values(plan::ParameterPlan, values::NamedTuple)
 end
 
 """Compact host metadata used by introspection and active-parameter selection."""
-function parameter_plan_metadata(definition::CanonicalModelDefinition, plan::ParameterPlan)
+function parameter_plan_metadata(
+    definition::CanonicalModelDefinition, plan::ParameterPlan, live_derivations
+)
     names = keys(plan.parameters)
-    runtime_parameter_names = _runtime_parameter_names(plan)
+    outputs = Tuple(
+        name for
+        name in live_derivations if getproperty(plan.parameters, name).runtime_bound
+    )
     return NamedTuple{names}(
         ntuple(length(names)) do i
             parameter = getproperty(plan.parameters, names[i])
             derived_runtime_parameters = Tuple(
-                target for target in runtime_parameter_names if begin
-                    default = getproperty(plan.parameters, target).definition.default
-                    default isa DerivedDefault && names[i] in default.deps
-                end
+                target for target in outputs if parameter.name in
+                getproperty(plan.parameters, target).definition.default.deps
             )
             domains = Tuple(
                 unique([

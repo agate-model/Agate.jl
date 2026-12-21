@@ -232,7 +232,9 @@ function _construct_process_definition(
     metadata = merge(
         model_metadata(
             layout;
-            parameter_axes=parameter_plan_metadata(canonical, parameter_plan),
+            parameter_axes=parameter_plan_metadata(
+                canonical, parameter_plan, keys(prepared.derivations)
+            ),
             parameter_constraints=constraints,
         ),
         (;

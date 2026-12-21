@@ -59,7 +59,7 @@ function _growth_resource_routes(
     routes = Pair[_scalar_component_target(layout, process.reference_resource) => Weight{
         -1
     }()]
-    for (element, resource) in pairs(process.additional_resources)
+    for (element, resource) in pairs(named.semantic_facts.withdrawals)
         operands = _material_ratio_operand(
             context, participant.component, element, participant.position
         )
@@ -69,10 +69,11 @@ function _growth_resource_routes(
                 routes, _scalar_component_target(layout, resource) => Weight{-1}(operands)
             )
         else
-            source = named.semantic_facts.source_paths[element]
-            response = _growth_source_response(named, rate, source.path)
-            for (i, pool) in enumerate(source.pools)
-                share = FactorOp(SourceShare{i}(response.formulation), response.operands)
+            response = _growth_source_response(named, rate, resource.path)
+            for (source_index, pool) in resource.sources
+                share = FactorOp(
+                    SourceShare{source_index}(response.formulation), response.operands
+                )
                 target = _scalar_component_target(layout, pool)
                 push!(routes, target => Weight{-1}((operands..., share)))
             end

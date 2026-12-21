@@ -127,13 +127,23 @@ end
     du_fast = initial_rhs(problem, [2mu])
     @test all(isapprox.(du_fast, values(model_tendencies(fast, state; auxiliary))))
     @test du_fast[indices.P_1] != du[indices.P_1]
+    @test_throws DimensionMismatch problem.f(du, [problem.u0; 0.0], p, 0.0)
 
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
     fixed = Agate.Runtime.ode_problem(
-        bgc, state, day; p, active_parameters=growth, auxiliary, fixed_tracers=(:N,)
+        bgc,
+        state,
+        day;
+        p,
+        active_parameters=growth,
+        auxiliary,
+        fixed_tracers=(:N,),
+        diagnostics=rates,
     )
-    du_fixed = initial_rhs(fixed)
+    du_fixed = initial_rhs(fixed, [2mu])
     @test iszero(du_fixed[indices.N])
-    @test du_fixed[indices.P_1] == du[indices.P_1]
+    @test du_fixed[indices.P_1] == du_fast[indices.P_1]
+    @test du_fixed[end] ≈ only(diagnostic_at(fast, state, NPP; tracer=:P_1, auxiliary))
 
     # Rebuild from scientific overrides so the two paths cannot share a bad active index.
     matrix = copy(bgc.parameters.palatability_matrix)
@@ -214,6 +224,11 @@ end
     @test_throws ArgumentError Agate.Runtime.realize_parameters(direct, Float64[])
     @test_throws ArgumentError Agate.Runtime.parameterized(
         base_bgc, derived.values; active_parameters=derived
+    )
+    matrix = copy(base_bgc.parameters.palatability_matrix)
+    fixed = npzd_model(; parameters=(palatability_matrix=matrix,))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        fixed, p; active_parameters=derived
     )
     for active in (direct, derived)
         @test active isa Agate.Runtime.ActiveParameterSet
@@ -337,6 +352,12 @@ end
 
     named_to_flat = (N=:N, D=:D, diat_1=:P_1, dino_1=:P_2, microzoo_1=:Z_1, mesozoo_1=:Z_2)
     flat_state = (; npzd_state()..., P_2=0.03, Z_2=0.02)
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        flat_bgc, p; active_parameters=named_active
+    )
+    @test_throws ArgumentError Agate.Runtime.ode_problem(
+        flat_bgc, flat_state, day; p, active_parameters=named_active, auxiliary=(PAR=100.0,)
+    )
     named_state = map(name -> flat_state[name], named_to_flat)
     function rhs(bgc, active, state)
         auxiliary = (PAR=100.0,)

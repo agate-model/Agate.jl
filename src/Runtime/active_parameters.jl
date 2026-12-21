@@ -5,30 +5,32 @@ import Adapt
 `base` is the stored parameter value and `p` is the external active parameter
 vector. `slots` encodes the selected indices and active-vector positions in a `Val`.
 """
-struct ActiveParameterArray{BaseArray,ActiveVector,Slots}
+struct ActiveParameterArray{BaseArray,ActiveVector,Slots,T,N} <: AbstractArray{T,N}
     base::BaseArray
     p::ActiveVector
     slots::Slots
 end
 
-@inline Base.length(a::ActiveParameterArray) = length(a.base)
-@inline Base.size(a::ActiveParameterArray) = size(a.base)
-@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
-@inline Base.eachindex(a::ActiveParameterArray) = eachindex(a.base)
-
-@inline function Base.eltype(
-    ::Type{<:ActiveParameterArray{BaseArray,ActiveVector}}
-) where {BaseArray,ActiveVector}
-    return promote_type(eltype(BaseArray), eltype(ActiveVector))
+@inline function ActiveParameterArray(
+    base::BaseArray, p::ActiveVector, slots::Slots
+) where {BaseArray,ActiveVector,Slots}
+    T = promote_type(eltype(BaseArray), eltype(ActiveVector))
+    N = ndims(BaseArray)
+    return ActiveParameterArray{BaseArray,ActiveVector,Slots,T,N}(base, p, slots)
 end
 
+@inline Base.size(a::ActiveParameterArray) = size(a.base)
+@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
+
+# Julia converts linear indices to the same N coordinates used by the active slots.
 @inline function Base.getindex(
-    a::ActiveParameterArray{B,P,Val{Slots}}, indices::Vararg{Int,N}
-) where {B,P,Slots,N}
+    a::ActiveParameterArray{BaseArray,ActiveVector,Val{Slots},T,N}, indices::Vararg{Int,N}
+) where {BaseArray,ActiveVector,Slots,T,N}
+    @boundscheck checkbounds(a, indices...)
     @inbounds for (selected_indices, active_index) in Slots
         selected_indices == indices && return a.p[active_index]
     end
-    return a.base[indices...]
+    return @inbounds a.base[indices...]
 end
 
 @inline parameter_at(a, ::Val{Indices}) where {Indices} = @inbounds a[Indices...]
@@ -36,8 +38,8 @@ end
 # Compiled operands already carry their indices in their types. Resolve the
 # active slot at specialization time, leaving only a numerical load in the RHS.
 @inline @generated function parameter_at(
-    a::ActiveParameterArray{B,P,Val{Slots}}, ::Val{Indices}
-) where {B,P,Slots,Indices}
+    a::ActiveParameterArray{BaseArray,ActiveVector,Val{Slots}}, ::Val{Indices}
+) where {BaseArray,ActiveVector,Slots,Indices}
     for (selected_indices, active_index) in Slots
         selected_indices == Indices && return :(@inbounds a.p[$active_index])
     end
@@ -117,11 +119,12 @@ end
 end
 
 # Runtime vector layout and validation metadata, prepared on the host.
-struct RuntimeParameterSet{Map,Values,Domains,StaticMap}
+struct RuntimeParameterSet{Map,Values,Axes,Baseline,StaticMap}
     map::Map
     labels::Tuple{Vararg{String}}
     values::Values
-    domains::Domains
+    axes::Axes
+    baseline::Baseline
     static_map::StaticMap
 end
 
@@ -130,11 +133,11 @@ function static_active_selection(slots::Tuple)
     return Val(Tuple((slot.indices, slot.active_index) for slot in slots))
 end
 
-function RuntimeParameterSet(map, labels, values, domains)
+function RuntimeParameterSet(map, labels, values, axes, baseline)
     # Retain the ordinary map for validation and runtime vector gathering.
     # The static map has no runtime index payload and is prepared outside AD.
     static_map = Base.map(static_active_selection, map)
-    return RuntimeParameterSet(map, labels, values, domains, static_map)
+    return RuntimeParameterSet(map, labels, values, axes, baseline, static_map)
 end
 
 Base.length(runtime::RuntimeParameterSet) = length(runtime.values)
@@ -233,25 +236,24 @@ parameter map for derived inputs are prepared on the original CPU model;
 transport settings remain fixed. Treat the configured model as the baseline and
 copy the selected values before perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
 """
-active_parameters(bgc; kwargs...) = _direct_active_parameters(bgc, (; kwargs...))
+function active_parameters end
 
 function _direct_active_parameters(bgc, selections)
     indices = map(keys(selections), values(selections)) do name, selector
         metadata = _parameter_metadata(bgc, name)
-        validate_runtime_active_parameter(name, metadata)
         return _parameter_indices(name, metadata, selector)
     end
     runtime = _runtime_parameter_set(bgc, NamedTuple{keys(selections)}(indices))
     return ActiveParameterSet(runtime)
 end
 
-function _runtime_parameter_set(bgc, indices)
+function _runtime_parameter_set(bgc, indices, baseline=nothing)
     labels = String[]
     selected_values = Any[]
     names = keys(indices)
+    axes = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name), names))
     active_map = NamedTuple{names}(
-        map(names, values(indices)) do name, selected
-            metadata = _parameter_metadata(bgc, name)
+        map(names, values(indices), values(axes)) do name, selected, metadata
             return _active_parameter_entry!(
                 labels,
                 selected_values,
@@ -264,8 +266,9 @@ function _runtime_parameter_set(bgc, indices)
     )
     baseline_runtime_values =
         isempty(selected_values) ? Float64[] : collect(promote(selected_values...))
-    domains = NamedTuple{names}(map(name -> _parameter_metadata(bgc, name).domains, names))
-    return RuntimeParameterSet(active_map, Tuple(labels), baseline_runtime_values, domains)
+    return RuntimeParameterSet(
+        active_map, Tuple(labels), baseline_runtime_values, axes, baseline
+    )
 end
 
 """
@@ -281,10 +284,8 @@ and supply the realized runtime vector in `p`. Use [`realize_parameters`](@ref)
 when the selected inputs require realization.
 """
 function parameterized(bgc, p; active_parameters=nothing)
-    runtime_parameters = _runtime_selection(active_parameters)
-    validate_runtime_values(bgc, p, runtime_parameters)
+    active_map = _validated_active_map(bgc, p, active_parameters)
     bgc = _runtime_bgc(bgc)
-    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
     return ParameterizedBGC(bgc, parameters)
 end
@@ -292,19 +293,58 @@ end
 # Construction specializes this hook to discard setup-only parameter provenance.
 _runtime_bgc(bgc) = bgc
 
-function _validate_runtime_domains(checked, runtime_parameters, parameter_domains)
-    for (name, selection) in pairs(runtime_parameters.map)
-        domains = getproperty(parameter_domains, name)
-        indices = if selection isa Integer
-            (selection,)
-        else
-            Tuple(slot.active_index for slot in selection)
+function _compatible_selection(source, target, selection)
+    source === target && return true
+    target.runtime_bound && source.axes == target.axes || return false
+    source.derived_runtime_parameters == target.derived_runtime_parameters || return false
+    selection isa Integer && return true
+    same_edges = source.applicability === target.applicability
+    same_edges && source.labels === target.labels && return true
+    for slot in selection
+        labels = map(getindex, source.labels, slot.indices)
+        for (axis, index, label) in zip(target.labels, slot.indices, labels)
+            get(axis, index, nothing) == label || return false
         end
-        for index in indices, domain in domains
+        !same_edges && labels ∉ target.applicability && return false
+    end
+    return true
+end
+
+function _validate_runtime_selection(bgc, checked, runtime)
+    if !isnothing(runtime.baseline)
+        metadata = bgc.metadata
+        baseline = if hasproperty(metadata, :parameter_inputs)
+            metadata.parameter_inputs.baseline
+        else
+            nothing
+        end
+        if runtime.baseline !== baseline && !isequal(runtime.baseline, baseline)
+            throw(
+                ArgumentError(
+                    "parameter map does not match this model; rebuild active_parameters " *
+                    "on its CPU baseline and call realize_parameters again",
+                ),
+            )
+        end
+    end
+    for (name, selection) in pairs(runtime.map)
+        source = getproperty(runtime.axes, name)
+        target = _parameter_metadata(bgc, name)
+        if !_compatible_selection(source, target, selection)
+            throw(ArgumentError("reselect active parameter :$name on the target model"))
+        end
+        slots = selection isa Integer ? ((; active_index=selection),) : selection
+        domains = if source.domains == target.domains
+            source.domains
+        else
+            (source.domains..., target.domains...)
+        end
+        for slot in slots, domain in domains
+            index = slot.active_index
             parameter_domain_valid(checked[index], domain) && continue
             throw(
                 ArgumentError(
-                    "runtime parameter $(runtime_parameters.labels[index]) must satisfy " *
+                    "runtime parameter $(runtime.labels[index]) must satisfy " *
                     "domain :$domain; got $(checked[index])",
                 ),
             )
@@ -313,16 +353,18 @@ function _validate_runtime_domains(checked, runtime_parameters, parameter_domain
     return nothing
 end
 
-function validate_runtime_values(bgc, p, runtime_parameters)
+function _validated_active_map(bgc, p, active_parameters)
+    runtime_parameters = _runtime_selection(active_parameters)
     expected_length = runtime_parameters === nothing ? 0 : length(runtime_parameters)
 
+    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     if p === nothing
         expected_length == 0 || throw(
             ArgumentError(
                 "`p` must be provided when `active_parameters` selects $expected_length parameter$(expected_length == 1 ? "" : "s").",
             ),
         )
-        return nothing
+        return active_map
     end
 
     p isa AbstractVector ||
@@ -339,25 +381,16 @@ function validate_runtime_values(bgc, p, runtime_parameters)
         )
     end
 
-    isnothing(runtime_parameters) && return nothing
+    isnothing(runtime_parameters) && return active_map
     checked = p isa Array ? p : collect(p)
-    domains = runtime_parameters.domains
-    _validate_runtime_domains(checked, runtime_parameters, domains)
+    _validate_runtime_selection(bgc, checked, runtime_parameters)
 
-    # A selection prepared on another model may have weaker requirements.
     metadata = getproperty(bgc, :metadata)
-    if hasproperty(metadata, :parameter_axes)
-        selected = NamedTuple{keys(domains)}(metadata.parameter_axes)
-        required = map(parameter -> parameter.domains, selected)
-        domains == required ||
-            _validate_runtime_domains(checked, runtime_parameters, required)
-    end
-
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
-    parameters = ActiveParameters(bgc.parameters, checked, runtime_parameters.static_map)
-    validate_parameter_constraints(parameters, constraints)
-    return nothing
+    parameters = ActiveParameters(bgc.parameters, checked, active_map)
+    validate_parameter_constraints(parameters, constraints, runtime_parameters.map)
+    return active_map
 end
 
 # Resolve labels against the realized storage once, before preparing numerical maps.
@@ -435,24 +468,4 @@ function _parameter_metadata(bgc, name::Symbol)
     axes = metadata.parameter_axes
     hasproperty(axes, name) || throw(ArgumentError("Unknown active parameter path: $name."))
     return getproperty(axes, name)
-end
-
-function validate_runtime_active_parameter(name, metadata)
-    metadata.runtime_bound && return nothing
-
-    targets = metadata.derived_runtime_parameters
-    detail = if isempty(targets)
-        ""
-    else
-        " It is used to derive runtime parameter" *
-        (length(targets) == 1 ? " " : "s ") *
-        join(":" .* string.(targets), ", ") *
-        "."
-    end
-    return throw(
-        ArgumentError(
-            "Active parameter :$name is construction-only and is not stored in the runtime BGC." *
-            detail,
-        ),
-    )
 end

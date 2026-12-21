@@ -43,9 +43,7 @@ function ode_problem(
     diagnostics=(),
     fixed_tracers=(),
 )
-    runtime_parameters = _runtime_selection(active_parameters)
-    validate_runtime_values(bgc, p, runtime_parameters)
-    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
+    active_map = _validated_active_map(bgc, p, active_parameters)
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)
@@ -70,42 +68,19 @@ function ode_problem(
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
     runtime_bgc = _runtime_bgc(bgc)
 
-    if isempty(active_map)
-        parameterized_bgc = ParameterizedBGC(runtime_bgc, runtime_bgc.parameters)
-
-        rhs! = function (du, u, runtime_values, t)
-            aux_values = ode_auxiliary_values(aux_source, t)
-            ode_tendencies!(
-                du,
-                parameterized_bgc,
-                tracer_tags,
-                coordinates,
-                u,
-                aux_values,
-                t,
-                selected_diagnostics,
-            )
-            zero_fixed_tendencies!(du, fixed_indices)
-            return nothing
-        end
-    else
-        rhs! = function (du, u, runtime_values, t)
+    function rhs!(du, u, runtime_values, t)
+        model = if isempty(active_map)
+            runtime_bgc
+        else
             parameters = ActiveParameters(runtime_bgc.parameters, runtime_values, active_map)
-            parameterized_bgc = ParameterizedBGC(runtime_bgc, parameters)
-            aux_values = ode_auxiliary_values(aux_source, t)
-            ode_tendencies!(
-                du,
-                parameterized_bgc,
-                tracer_tags,
-                coordinates,
-                u,
-                aux_values,
-                t,
-                selected_diagnostics,
-            )
-            zero_fixed_tendencies!(du, fixed_indices)
-            return nothing
+            ParameterizedBGC(runtime_bgc, parameters)
         end
+        aux_values = ode_auxiliary_values(aux_source, t)
+        ode_tendencies!(
+            du, model, tracer_tags, coordinates, u, aux_values, t, selected_diagnostics
+        )
+        zero_fixed_tendencies!(du, fixed_indices)
+        return nothing
     end
 
     state_names = [tracer_names..., keys(selected_diagnostics)...]
@@ -150,19 +125,19 @@ diagnostic_initial_state(u0, ::Tuple{}) = u0
 diagnostic_initial_state(u0, diagnostics) = vcat(u0, zeros(eltype(u0), length(diagnostics)))
 
 @inline function ode_tendencies!(
-    du, bgc, tracer_tags, coordinates, u, aux_values, t, ::Tuple{}
-)
-    return ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)
-end
-
-@inline function ode_tendencies!(
     du, bgc, tracer_tags, coordinates, u, aux_values, t, diagnostics
 )
     expected = length(tracer_tags) + length(diagnostics)
     length(u) == length(du) == expected ||
-        throw(DimensionMismatch("Expected $expected augmented ODE state values."))
+        throw(DimensionMismatch("Expected $expected ODE state values."))
+
+    # Only the tracer prefix of the state enters the equations and diagnostics.
     state = ntuple(i -> u[i], Val(length(tracer_tags)))
-    ode_tendencies!(du, bgc, tracer_tags, coordinates, state, aux_values, t)
+    x, y, z = coordinates
+    args = (x, y, z, t, state..., aux_values...)
+    ode_tracer_tendencies!(du, bgc, tracer_tags, 1, args)
+
+    diagnostics === () && return nothing
     rates = values(diagnostics(bgc, state, aux_values))
     return ode_diagnostic_tendencies!(du, rates, length(tracer_tags) + 1)
 end
@@ -171,12 +146,6 @@ end
 @inline function ode_diagnostic_tendencies!(du, rates::Tuple, n)
     du[n] = first(rates)
     return ode_diagnostic_tendencies!(du, Base.tail(rates), n + 1)
-end
-
-@inline function ode_tendencies!(du, bgc, tracer_tags, coordinates, u, aux_values, t)
-    x, y, z = coordinates
-    args = (x, y, z, t, u..., aux_values...)
-    return ode_tracer_tendencies!(du, bgc, tracer_tags, 1, args)
 end
 
 @inline ode_tracer_tendencies!(du, bgc, ::Tuple{}, n, args) = nothing

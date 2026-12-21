@@ -1,4 +1,6 @@
 using ..Parameters:
+    AllometricPalatability,
+    BroadcastConsumerAcrossResources,
     ConstantDefault,
     DerivedDefault,
     NoDefault,
@@ -343,7 +345,8 @@ function _checked_parameter_values(
     ordered = NamedTuple{required}(resolved)
     reject_missing_parameter_values(ordered)
     validate_parameter_storage(plan, ordered, T; derived=keys(derivations))
-    validate_realized_parameters(bindings, ordered, constraints)
+    # A selected parameter can be constrained by a fixed value outside the update.
+    validate_realized_parameters(bindings, resolved, constraints)
     return ordered
 end
 
@@ -365,6 +368,8 @@ function _prepare_parameter_realization(
     )
     return (;
         scalar_type=T,
+        layout,
+        derivation_owner,
         bindings,
         plan,
         constraints,
@@ -375,12 +380,36 @@ function _prepare_parameter_realization(
 end
 
 # Host-only provenance for selecting independent inputs after construction.
-# Runtime values already live in bgc.parameters; retain only construction values,
-# live derivations and the effective allometric laws (not arbitrary overrides).
+# Keep the inputs of live derivations on the host, including any runtime
+# dependencies. Their values can then be checked without reading device arrays.
 function _parameter_input_metadata(prepared, overrides, arch)
     plan = prepared.plan
-    names = Tuple(name for (name, p) in pairs(plan.parameters) if !p.runtime_bound)
-    construction_values = NamedTuple{names}(prepared.values)
+    outputs = NamedTuple{keys(prepared.derivations)}(plan.parameters)
+    names = Tuple(
+        name for (name, p) in pairs(plan.parameters) if
+        !p.runtime_bound || any(output -> name in output.definition.default.deps, outputs)
+    )
+    input_values = NamedTuple{names}(prepared.values)
+    input_axes = map(NamedTuple{names}(plan.parameters)) do input
+        return (; input.axes, input.storage_labels, input.runtime_bound)
+    end
+    # Built-in derivations use labelled axes and diameters. External providers
+    # can also use the owner and the full layout passed to prepare_default.
+    external = any(outputs) do output
+        deriver = output.definition.default.deriver
+        return !(
+            deriver isa AllometricPalatability ||
+            deriver isa BroadcastConsumerAcrossResources
+        )
+    end
+    layout = prepared.layout
+    context = if external
+        # Enzyme cannot shadow the type-valued scalar_type field of ModelLayout.
+        fields = map(name -> getproperty(layout, name), propertynames(layout))
+        (prepared.derivation_owner, fields)
+    else
+        (; layout.size_classes, layout.size_class_diameters)
+    end
     law_names = Tuple(
         name for (name, p) in pairs(plan.parameters) if
         p.definition.default isa DiameterIndexedVectorDefault
@@ -396,15 +425,15 @@ function _parameter_input_metadata(prepared, overrides, arch)
         value isa AllometricParam || return nothing
         return _diameter_indexed_input(p, override)
     end
-    return (;
-        plan,
+    baseline = (;
         prepared.scalar_type,
-        prepared.bindings,
-        construction_values,
-        prepared.derivations,
+        context,
+        outputs,
+        input_axes,
+        input_values,
         laws=NamedTuple{law_names}(laws),
-        cpu=arch isa CPU,
     )
+    return (; plan, prepared.bindings, prepared.derivations, baseline, cpu=arch isa CPU)
 end
 
 _copy_parameter_value(x) = x isa AbstractArray ? copy(x) : x

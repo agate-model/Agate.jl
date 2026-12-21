@@ -215,8 +215,18 @@ end
             other=definition.parameter_definitions.other,
         ),
     )
-    active = active_parameters(construct(direct_input); base=true)
+    live = construct(direct_input)
+    active = active_parameters(live; base=true)
     @test realize_parameters(active, [4.0]) == [4.0, 5.0]
+    @test_throws r":base.*nonnegative" realize_parameters(active, [-0.5])
+    wrapped = Agate.Runtime.parameterized(live, nothing)
+    @test_throws "original constructed model" active_parameters(wrapped; base=true)
+    @test active_parameters(wrapped; other=true).values == [live.parameters.other]
+    fixed = construct(direct_input; parameter_overrides=(other=live.parameters.other,))
+    direct = active_parameters(fixed; base=true)
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        live, [4.0]; active_parameters=direct
+    )
 end
 
 @testset "Active named SizeClass traits" begin
@@ -554,6 +564,9 @@ end
         active = active_parameters(partial; maximum_growth_rate=(; exponent=true))
         @test active.runtime_parameters.labels == ("maximum_growth_rate.P_2",)
         @test active.parameter_map([0.0]) == realize_parameters(active, [0.0]) == [0.5]
+        @test_throws ArgumentError Agate.Runtime.parameterized(
+            construct(model), [0.5]; active_parameters=active
+        )
         @test_throws DimensionMismatch active.parameter_map([0.0, 0.0])
         @test_throws ArgumentError realize_parameters(active, [NaN])
 

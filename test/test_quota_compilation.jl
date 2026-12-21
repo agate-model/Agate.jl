@@ -237,6 +237,17 @@ end
     @test_throws ArgumentError Agate.Runtime.parameterized(
         bgc, [0.4]; active_parameters=lower_only
     )
+    tighter = construct(definition; parameter_overrides=(; valid..., maximum_P2=[0.34]))
+    @test_throws r"P2_1.*maximum_P2" Agate.Runtime.parameterized(
+        tighter, [0.35]; active_parameters=lower_only
+    )
+    @test_throws r"P2_1.*maximum_P2" Agate.Runtime.ode_problem(
+        tighter,
+        zeros(length(tighter.equations)),
+        1.0;
+        p=[0.35],
+        active_parameters=lower_only,
+    )
     active = Agate.Runtime.active_parameters(
         bgc; minimum_quota=(:P2_1,), maximum_P2=(:P2_1,)
     )

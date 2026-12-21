@@ -1,5 +1,6 @@
 using ..Library.Allometry: cast_paramdef
 using ..Parameters: _parameter_scalar_type
+using ..Processes: ParameterPlan, constraint_is_active
 import ..Runtime: active_parameters, _realize_parameters
 using ..Runtime: ActiveParameterSet, _direct_active_parameters
 using ..Runtime:
@@ -160,13 +161,9 @@ end
 
 # Only construction-only inputs need dependency-specific applicability; runtime
 # parameters already have process-derived storage axes.
-function _construction_input_applicability(prepared, parameter, derived_outputs)
-    outputs = Tuple(
-        output for
-        output in values(prepared.plan.parameters) if output.name in derived_outputs &&
-            output.runtime_bound &&
-            parameter.name in output.definition.default.deps
-    )
+function _construction_input_applicability(plan, parameter, metadata)
+    parameter.runtime_bound && return nothing
+    outputs = metadata.derived_runtime_parameters
     isempty(outputs) && throw(
         ArgumentError(
             "construction input :$(parameter.name) has no live derived runtime output (check explicit output overrides)",
@@ -177,7 +174,8 @@ function _construction_input_applicability(prepared, parameter, derived_outputs)
     axis = only(parameter.axes)
     axis === :plankton && return labels
     applicable = Set{Symbol}()
-    for output in outputs
+    for name in outputs
+        output = planned_parameter(plan, name)
         dimension = findfirst(==(axis), output.axes)
         isnothing(dimension) && return labels
         union!(applicable, output.storage_labels[dimension])
@@ -202,18 +200,14 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
         )
         baseline = getproperty(prepared.values, name)
         _validate_parameter_input(baseline, name)
-        applicable = if parameter.runtime_bound
-            nothing
-        else
-            _construction_input_applicability(prepared, parameter, derived_outputs)
-        end
+        metadata = _parameter_metadata(bgc, name)
+        applicable = _construction_input_applicability(prepared.plan, parameter, metadata)
         if selector isa NamedTuple
             update = _allometric_coefficient_map!(
                 input_values, labels, prepared, parameter, selector; applicable
             )
             return (; update, indices=Tuple((i,) for i in update.indices))
         end
-        metadata = _parameter_metadata(bgc, name)
         indices = _parameter_indices(name, metadata, selector; applicable)
         isempty(indices) && throw(ArgumentError("select at least one entry of :$name"))
         slots = _active_parameter_entry!(
@@ -259,7 +253,7 @@ function _mapped_active_parameters(bgc, prepared, selection)
         bgc, prepared, selection, derived_outputs
     )
     runtime_indices = _mapped_runtime_indices(bgc, prepared, indices, derived_outputs)
-    runtime_parameters = _runtime_parameter_set(bgc, runtime_indices)
+    runtime_parameters = _runtime_parameter_set(bgc, runtime_indices, prepared.baseline)
     prepared_map = _prepare_parameter_realization(
         prepared, derived_outputs, runtime_parameters
     )
@@ -276,8 +270,15 @@ function _mapped_active_parameters(bgc, prepared, selection)
         length(input_values),
         length(runtime_parameters),
     )
+    # Recheck each changed input and every entry of each recomputed output.
+    names = (keys(input_map)..., derived_outputs...)
     validation = (;
-        prepared.plan, prepared.scalar_type, prepared.bindings, prepared.constraints
+        plan=ParameterPlan(NamedTuple{names}(prepared.plan.parameters)),
+        prepared.scalar_type,
+        bindings=filter(binding -> binding.parameter in names, prepared.bindings),
+        constraints=filter(
+            c -> constraint_is_active(c, runtime_parameters.map), prepared.constraints
+        ),
     )
     # A single law emits its unfixed entries in runtime order. Only host
     # validation needs to restore the other entries and check coupled constraints.
@@ -295,31 +296,27 @@ end
 
 # Direct runtime selections use the identity map. Only coefficients and
 # inputs to live derivations require a prepared parameter map.
-function active_parameters(bgc::AgateBGC; kwargs...)
+function active_parameters(bgc; kwargs...)
     selection = (; kwargs...)
-    parameter_metadata =
-        isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :parameter_inputs, nothing)
     requires_parameter_map = any(keys(selection)) do name
         metadata = _parameter_metadata(bgc, name)
-        derived =
-            !isnothing(parameter_metadata) && any(
-                target -> hasproperty(parameter_metadata.derivations, target),
-                metadata.derived_runtime_parameters,
-            )
         return !metadata.runtime_bound ||
                getproperty(selection, name) isa NamedTuple ||
-               derived
+               !isempty(metadata.derived_runtime_parameters)
     end
     requires_parameter_map || return _direct_active_parameters(bgc, selection)
+
+    parameter_metadata = get(bgc.metadata, :parameter_inputs, nothing)
     !isnothing(parameter_metadata) ||
         throw(ArgumentError("select parameter inputs on the original constructed model"))
     parameter_metadata.cpu ||
         throw(ArgumentError("parameter input selection requires a CPU model"))
     resolved = NamedTuple{keys(parameter_metadata.plan.parameters)}(
-        merge(parameter_metadata.construction_values, bgc.parameters)
+        merge(parameter_metadata.baseline.input_values, bgc.parameters)
     )
     prepared = merge(
         parameter_metadata,
+        parameter_metadata.baseline,
         (; values=resolved, constraints=bgc.metadata.parameter_constraints),
     )
     return _mapped_active_parameters(bgc, prepared, selection)

@@ -131,7 +131,9 @@ function _growth_source_paths(id, resources, factors, paths=(;), path=())
             haskey(paths, target) && throw(
                 ArgumentError("process :$id has multiple uptake responses for :$target")
             )
-            paths = (; paths..., target => (; path=(path..., i), pools))
+            # Source shares follow the response order, independent of the declared pool order.
+            sources = Tuple(enumerate(pools))
+            paths = (; paths..., target => (; path=(path..., i), sources))
             continue
         end
         nested = factor_subfactors(factor)
@@ -192,6 +194,7 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
         ),
     )
     source_paths = _growth_source_paths(id, process.additional_resources, process.factors)
+    withdrawals = (;)
     for (target_element, supply) in pairs(process.additional_resources)
         if supply isa Tuple && !haskey(source_paths, target_element)
             throw(
@@ -200,7 +203,11 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
                 ),
             )
         end
-        for resource_name in _resource_pools(supply)
+        pools = _resource_pools(supply)
+        isempty(pools) && continue
+        withdrawal = get(source_paths, target_element, supply)
+        withdrawals = (; withdrawals..., target_element => withdrawal)
+        for resource_name in pools
             resource = _resolve_pool(
                 components, resource_name, id, "growth additional resource :$target_element"
             )
@@ -228,7 +235,7 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
         targets
     end
 
-    return (; plankton_states, reference_element, product_targets, source_paths)
+    return (; plankton_states, reference_element, product_targets, withdrawals)
 end
 
 function process_facts(process::NutrientUptake, id::Symbol, components::NamedTuple)

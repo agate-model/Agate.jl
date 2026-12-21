@@ -200,6 +200,16 @@ end
         "palatability_shared[Z2_1, P1_1]",
     )
     @test active.values == [0.1, 0.4, 0.0]
+    # The same rows and columns can represent a different set of interactions.
+    sparse = construct(ModelDefinition(; components, processes, parameter_definitions))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        sparse, active.values; active_parameters=active
+    )
+    common_edge = Agate.Runtime.active_parameters(
+        bgc; palatability_shared=((:Z2_1, :P2_1),)
+    )
+    updated = Agate.Runtime.parameterized(sparse, [0.3]; active_parameters=common_edge)
+    @test updated.parameters.palatability_shared[2, 2] == 0.3
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         bgc; palatability_shared=((:Z1_1, :P2_1),)
     )
@@ -335,6 +345,9 @@ end
     @test_throws r"share.*unit_interval" Agate.Runtime.parameterized(
         target, [1.2]; active_parameters=active
     )
+    @test_throws r"share.*unit_interval" Agate.Runtime.ode_problem(
+        target, zeros(length(target.equations)), 1.0; p=[1.2], active_parameters=active
+    )
 end
 
 struct ProductFractionDefault end
@@ -381,10 +394,8 @@ end
         XOM_fraction=Parameter(DerivedDefault(ProductFractionDefault(); deps=(:share,))),
         nitrogen_to_carbon=Parameter(ConstantDefault(0.2)),
     )
-    bgc = construct(
-        ModelDefinition(; components, processes, parameter_definitions);
-        grid=dummy_grid(Float64),
-    )
+    definition = ModelDefinition(; components, processes, parameter_definitions)
+    bgc = construct(definition; grid=dummy_grid(Float64))
 
     state = (P_1=1.0, DOC=0.0, POC=0.0, XOC=0.0, DON=0.0, PON=0.0, XON=0.0)
     expected = (
@@ -401,8 +412,7 @@ end
     @test isapprox(t.P_1 + t.DOC + t.POC + t.XOC, 0; atol=1e-18)
     @test isapprox(0.2 * t.P_1 + t.DON + t.PON + t.XON, 0; atol=1e-18)
     @test_throws ArgumentError construct(
-        ModelDefinition(; components, processes, parameter_definitions);
-        parameter_overrides=(POM_fraction=0.8, XOM_fraction=0.8),
+        definition; parameter_overrides=(POM_fraction=0.8, XOM_fraction=0.8)
     )
 
     active = Agate.Runtime.active_parameters(bgc; POM_fraction=true, XOM_fraction=true)
@@ -415,4 +425,9 @@ end
         "product fractions",
         argument_error_message(() -> Agate.Runtime.realize_parameters(derived, [0.8])),
     )
+
+    fixed = construct(definition; parameter_overrides=(POM_fraction=0.25,))
+    partial = Agate.Runtime.active_parameters(fixed; share=true)
+    @test Agate.Runtime.realize_parameters(partial, [0.75]) == [0.75]
+    @test_throws r"product fractions" Agate.Runtime.realize_parameters(partial, [0.8])
 end
