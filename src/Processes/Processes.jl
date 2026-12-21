@@ -55,7 +55,8 @@ export Smith,
 export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
 export LinearMortality, QuadraticMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
-export Growth, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
+export Growth,
+    ExternalSource, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement

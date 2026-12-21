@@ -109,6 +109,7 @@ Agate.Processes.LinearRemineralization
 Agate.Processes.AbstractProcess
 Agate.Processes.AbstractFactor
 Agate.Processes.Growth
+Agate.Processes.ExternalSource
 Agate.Processes.Photoacclimation
 Agate.Processes.Light
 Agate.Processes.NutrientResponse

@@ -7,6 +7,7 @@ using Agate.Parameters: Parameter
 using Agate.Processes:
     CappedSum,
     Consumption,
+    ExternalSource,
     Geider,
     Growth,
     HeterotrophicConsumption,
@@ -136,11 +137,16 @@ end
                 nitrogen=response,
             ),
         )
-        function definition(supply=nitrogen; factors=(; nutrients), nitrite=Pool(:nitrogen))
+        function definition(
+            supply=nitrogen,
+            phosphorus_supply=phosphorus;
+            factors=(; nutrients),
+            nitrite=Pool(:nitrogen),
+        )
             growth = Growth(;
                 plankton=:P,
                 reference_resource=:DIC,
-                additional_resources=(nitrogen=supply, phosphorus=phosphorus),
+                additional_resources=(nitrogen=supply, phosphorus=phosphorus_supply),
                 factors,
             )
             return ModelDefinition(;
@@ -197,6 +203,25 @@ end
         nitrate = merge(starved, (NO3=2.0,))
         test_tendencies(model, nitrate, (P_1=1.0, NH4=0.0, NO2=0.0, NO3=-0.25))
 
+        # External phosphorus leaves all three nitrogen shares in response order.
+        external = Agate.Construction.construct(
+            definition(reverse(nitrogen), ExternalSource(); factors=(nitrogen=response,))
+        )
+        test_tendencies(
+            external,
+            state,
+            (
+                P_1=2.0,
+                DIC=-2.0,
+                NH4=-0.5 * 10 / 22,
+                NO2=-0.5 * 3 / 22,
+                NO3=-0.5 * 9 / 22,
+                PO4=0.0,
+                DOP=0.0,
+            ),
+        )
+        @test all(iszero, model_tendencies(external, starved))
+
         @test_throws ArgumentError NutrientLimitation(
             CappedSum(); responses=(first=reduced, second=reduced)
         )
@@ -209,6 +234,8 @@ end
         )
         test_construction_error(definition(; factors=(; mislabeled)), "expected :iron")
         test_construction_error(definition(; factors=(; nutrients, oxidised)), "CappedSum")
+        @test_throws ArgumentError definition((:NH4, ExternalSource()))
+        test_construction_error(definition(ExternalSource()), "additional_resources")
         test_construction_error(definition(:NO3), "additional_resources")
         test_construction_error(definition((:NH4, :NO3)), "additional_resources")
         test_construction_error(definition(; factors=(;)), "multi-source response")
@@ -429,10 +456,10 @@ end
             DOC=Pool(:carbon),
             DON=Pool(:nitrogen),
         )
-        growth(products) = Growth(;
+        growth(products, additional_resources) = Growth(;
             plankton=:P,
             reference_resource=:DIC,
-            additional_resources=(nitrogen=:DIN,),
+            additional_resources,
             products,
             bindings=(
                 maximum_rate=:maximum_growth_rate, product_fraction=:exudation_fraction
@@ -445,11 +472,12 @@ end
         )
 
         products = Products((exudate=(carbon=:DOC, nitrogen=:DON),))
-        model = Agate.Construction.construct(
-            ModelDefinition(;
-                components, processes=(growth=growth(products),), parameter_definitions
-            ),
+        definition(products, resources=(nitrogen=:DIN,)) = ModelDefinition(;
+            components,
+            processes=(growth=growth(products, resources),),
+            parameter_definitions,
         )
+        model = Agate.Construction.construct(definition(products))
         state = (P_1=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
         expected = (P_1=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
         test_tendencies(model, state, expected)
@@ -466,12 +494,16 @@ end
             ),
         ) ≈ 0.4
 
+        external = Agate.Construction.construct(
+            definition(products, (nitrogen=ExternalSource(),))
+        )
+        for DIN in (0.0, state.DIN)
+            test_tendencies(external, merge(state, (; DIN)), merge(expected, (DIN=0.0,)))
+        end
+        test_construction_error(definition(products, (;)), "implicit composition")
+
         for invalid in (Products(:DOC), Products((exudate=(carbon=:DOC,),)))
-            @test_throws ArgumentError Agate.Construction.construct(
-                ModelDefinition(;
-                    components, processes=(growth=growth(invalid),), parameter_definitions
-                ),
-            )
+            @test_throws ArgumentError Agate.Construction.construct(definition(invalid))
         end
     end
 

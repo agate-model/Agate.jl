@@ -133,6 +133,17 @@ end
 
 # Scientific processes
 
+"""
+    ExternalSource()
+
+Supply an implicit element of `Growth` entirely from outside the model.
+With `additional_resources=(nitrogen=ExternalSource(), phosphorus=:PO4)`,
+growth draws phosphorus from `PO4` without withdrawing nitrogen from a modeled pool.
+The external input equals gross growth times the elemental ratio, including
+the share released in products. Growth factors still determine limitation.
+"""
+struct ExternalSource end
+
 """Plankton growth with elemental resources and optional multiplicative factors.
 
 `Growth(; ...)` multiplies the maximum rate by each factor.
@@ -144,6 +155,7 @@ light limitation and evolves chlorophyll alongside carbon.
 the reference Element is supplied by `reference_resource`.
 For an implicit element, use one pool name or a tuple of pool names matching
 exactly one `CappedSum` or multi-source `NutrientResponse` in the growth factors.
+Use `ExternalSource()` when the entire supply comes from outside the model.
 Explicit prognostic elemental states are updated by independent processes such as
 `NutrientUptake`. Products route gross uptake before biomass retention.
 """
@@ -172,6 +184,7 @@ function Growth(
     bindings::NamedTuple=NamedTuple(),
 )
     for resource in values(additional_resources)
+        resource isa ExternalSource && continue
         _canonical_participants(:additional_resources, resource)
     end
     return Growth(
@@ -368,6 +381,7 @@ process_products(process::Union{Growth,Consumption,Mortality}) = process.product
 product_path(::Union{Growth,Mortality}) = (:products,)
 product_path(::Consumption) = (:unassimilated_products,)
 
+_resource_pools(::ExternalSource) = ()
 _resource_pools(resource::Symbol) = (resource,)
 _resource_pools(resources::Tuple) = resources
 
