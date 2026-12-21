@@ -294,7 +294,6 @@ end
 _runtime_bgc(bgc) = bgc
 
 function _compatible_selection(source, target, selection)
-    source === target && return true
     target.runtime_bound && source.axes == target.axes || return false
     source.derived_runtime_parameters == target.derived_runtime_parameters || return false
     selection isa Integer && return true
@@ -330,7 +329,7 @@ function _validate_runtime_selection(bgc, checked, runtime)
     for (name, selection) in pairs(runtime.map)
         source = getproperty(runtime.axes, name)
         target = _parameter_metadata(bgc, name)
-        if !_compatible_selection(source, target, selection)
+        if source !== target && !_compatible_selection(source, target, selection)
             throw(ArgumentError("reselect active parameter :$name on the target model"))
         end
         slots = selection isa Integer ? ((; active_index=selection),) : selection
