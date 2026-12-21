@@ -252,7 +252,7 @@ function _canonical_participants(role::Symbol, values)
     return values
 end
 
-"""Light-dependent multiplicative Growth factor.
+"""Light-dependent multiplicative process factor.
 
 Accepts any `AbstractFormulation` with `parameter_requirements` and `factor_value` methods.
 `driver` identifies the environmental irradiance field; `bindings` maps formulation

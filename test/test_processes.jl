@@ -532,10 +532,14 @@ end
     )
 
     function remineralization(
-        rate; parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2))
+        rate; factors=(;), parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2))
     )
         process = Agate.Processes.Remineralization(
-            LinearRemineralization(); sources=(:D, :E), destination=:R, bindings=(; rate)
+            LinearRemineralization();
+            sources=(:D, :E),
+            destination=:R,
+            factors,
+            bindings=(; rate),
         )
         return ModelDefinition(;
             components=(D=components.D, E=components.E, R=components.R),
@@ -546,6 +550,31 @@ end
     qualified = (D=:D_rate, E=:E_rate)
     qualified_model = construct(remineralization(qualified))
     test_tendencies(qualified_model, (D=2.0, E=3.0, R=0.0), (D=-0.2, E=-0.6, R=0.8))
+
+    @testset "Temperature-dependent pool transfers" begin
+        temperature = Temperature(
+            Q10(:source); bindings=(q10=:q10, reference_temperature=:reference_temperature)
+        )
+        parameters = (
+            D_rate=Parameter(0.1),
+            E_rate=Parameter(0.2),
+            q10=Parameter([2.0, 3.0]),
+            reference_temperature=Parameter(10.0),
+        )
+        model = construct(remineralization(qualified; factors=(; temperature), parameters))
+        auxiliary = (temperature=20.0,)
+        test_tendencies(model, (D=2.0, E=3.0, R=0.0), (D=-0.4, E=-1.8, R=2.2); auxiliary)
+        specific = diagnostic_at(
+            model,
+            (D=0.0, E=3.0, R=0.0),
+            :remineralization;
+            tracer=:D,
+            specific=true,
+            auxiliary,
+        )
+        @test only(specific) ≈ -0.2
+    end
+
     test_construction_error(remineralization((D=:D_rate,)), "no entry for qualifier :E")
     test_construction_error(
         remineralization((; qualified..., extra=:D_rate)), "unused qualifier", ":extra"
