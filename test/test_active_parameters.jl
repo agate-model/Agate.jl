@@ -127,13 +127,23 @@ end
     du_fast = initial_rhs(problem, [2mu])
     @test all(isapprox.(du_fast, values(model_tendencies(fast, state; auxiliary))))
     @test du_fast[indices.P_1] != du[indices.P_1]
+    @test_throws DimensionMismatch problem.f(du, [problem.u0; 0.0], p, 0.0)
 
+    rates = biogeochemical_diagnostics(bgc, NPP; tracer=:P_1)
     fixed = Agate.Runtime.ode_problem(
-        bgc, state, day; p, active_parameters=growth, auxiliary, fixed_tracers=(:N,)
+        bgc,
+        state,
+        day;
+        p,
+        active_parameters=growth,
+        auxiliary,
+        fixed_tracers=(:N,),
+        diagnostics=rates,
     )
-    du_fixed = initial_rhs(fixed)
+    du_fixed = initial_rhs(fixed, [2mu])
     @test iszero(du_fixed[indices.N])
-    @test du_fixed[indices.P_1] == du[indices.P_1]
+    @test du_fixed[indices.P_1] == du_fast[indices.P_1]
+    @test du_fixed[end] ≈ only(diagnostic_at(fast, state, NPP; tracer=:P_1, auxiliary))
 
     # Rebuild from scientific overrides so the two paths cannot share a bad active index.
     matrix = copy(bgc.parameters.palatability_matrix)
