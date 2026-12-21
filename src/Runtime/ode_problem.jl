@@ -43,9 +43,7 @@ function ode_problem(
     diagnostics=(),
     fixed_tracers=(),
 )
-    runtime_parameters = _runtime_selection(active_parameters)
-    validate_runtime_values(bgc, p, runtime_parameters)
-    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
+    active_map = _validated_active_map(bgc, p, active_parameters)
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)

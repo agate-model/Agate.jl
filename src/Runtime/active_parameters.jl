@@ -285,10 +285,8 @@ and supply the realized runtime vector in `p`. Use [`realize_parameters`](@ref)
 when the selected inputs require realization.
 """
 function parameterized(bgc, p; active_parameters=nothing)
-    runtime_parameters = _runtime_selection(active_parameters)
-    validate_runtime_values(bgc, p, runtime_parameters)
+    active_map = _validated_active_map(bgc, p, active_parameters)
     bgc = _runtime_bgc(bgc)
-    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     parameters = ActiveParameters(bgc.parameters, p, active_map)
     return ParameterizedBGC(bgc, parameters)
 end
@@ -356,16 +354,18 @@ function _validate_runtime_selection(bgc, checked, runtime)
     return nothing
 end
 
-function validate_runtime_values(bgc, p, runtime_parameters)
+function _validated_active_map(bgc, p, active_parameters)
+    runtime_parameters = _runtime_selection(active_parameters)
     expected_length = runtime_parameters === nothing ? 0 : length(runtime_parameters)
 
+    active_map = runtime_parameters === nothing ? (;) : runtime_parameters.static_map
     if p === nothing
         expected_length == 0 || throw(
             ArgumentError(
                 "`p` must be provided when `active_parameters` selects $expected_length parameter$(expected_length == 1 ? "" : "s").",
             ),
         )
-        return nothing
+        return active_map
     end
 
     p isa AbstractVector ||
@@ -382,16 +382,16 @@ function validate_runtime_values(bgc, p, runtime_parameters)
         )
     end
 
-    isnothing(runtime_parameters) && return nothing
+    isnothing(runtime_parameters) && return active_map
     checked = p isa Array ? p : collect(p)
     _validate_runtime_selection(bgc, checked, runtime_parameters)
 
     metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
-    parameters = ActiveParameters(bgc.parameters, checked, runtime_parameters.static_map)
-    validate_parameter_constraints(parameters, constraints)
-    return nothing
+    parameters = ActiveParameters(bgc.parameters, checked, active_map)
+    validate_parameter_constraints(parameters, constraints, runtime_parameters.map)
+    return active_map
 end
 
 # Resolve labels against the realized storage once, before preparing numerical maps.

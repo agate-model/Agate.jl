@@ -345,7 +345,8 @@ function _checked_parameter_values(
     ordered = NamedTuple{required}(resolved)
     reject_missing_parameter_values(ordered)
     validate_parameter_storage(plan, ordered, T; derived=keys(derivations))
-    validate_realized_parameters(bindings, ordered, constraints)
+    # A selected parameter can be constrained by a fixed value outside the update.
+    validate_realized_parameters(bindings, resolved, constraints)
     return ordered
 end
 

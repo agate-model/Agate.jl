@@ -116,9 +116,22 @@ function _validate_parameter_constraint(
     )
 end
 
+_constraint_references(c::OrderedParameterConstraint) = (c.lower, c.upper)
+_constraint_references(c::ProductFractionConstraint) = c.terms
+_constraint_references(c::MatchingCompositionConstraint) = (c.prey, c.consumer)
+
+# A change to either side requires checking the complete constraint.
+function constraint_is_active(constraint, selection)
+    return any(_constraint_references(constraint)) do reference
+        slots = get(selection, _parameter_name(reference), ())
+        return slots isa Integer || any(slot -> slot.indices == reference.indices, slots)
+    end
+end
+
 """Validate coupled formulation constraints against any runtime-compatible parameter container."""
-function validate_parameter_constraints(parameters, constraints::Tuple)
+function validate_parameter_constraints(parameters, constraints::Tuple, selection=nothing)
     for constraint in constraints
+        isnothing(selection) || constraint_is_active(constraint, selection) || continue
         _validate_parameter_constraint(parameters, constraint)
     end
     return nothing
