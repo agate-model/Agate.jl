@@ -116,6 +116,13 @@ using .DiagnosticMetrics
         @test all(isfinite, Array(interior(model.tracers.P_2)))
         @test all(Array(interior(model.tracers.Z_1)) .> 0.05f0)
 
+        # A map prepared on the CPU also applies to the matching device model.
+        ratio = Agate.Runtime.active_parameters(reference; optimum_predator_prey_ratio=true)
+        weights = Agate.Runtime.realize_parameters(ratio, Float32[8])
+        @test_nowarn Agate.Runtime.parameterized(
+            direct, CuArray(weights); active_parameters=ratio
+        )
+
         # Reuse one device field after changing a single prey preference.
         active = Agate.Runtime.active_parameters(
             reference; palatability_matrix=((:Z_1, :P_2),)

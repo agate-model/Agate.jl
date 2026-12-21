@@ -215,6 +215,11 @@ end
     @test_throws ArgumentError Agate.Runtime.parameterized(
         base_bgc, derived.values; active_parameters=derived
     )
+    matrix = copy(base_bgc.parameters.palatability_matrix)
+    fixed = npzd_model(; parameters=(palatability_matrix=matrix,))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        fixed, p; active_parameters=derived
+    )
     for active in (direct, derived)
         @test active isa Agate.Runtime.ActiveParameterSet
         runtime = Agate.Runtime.parameterized(base_bgc, p; active_parameters=active)
@@ -337,6 +342,12 @@ end
 
     named_to_flat = (N=:N, D=:D, diat_1=:P_1, dino_1=:P_2, microzoo_1=:Z_1, mesozoo_1=:Z_2)
     flat_state = (; npzd_state()..., P_2=0.03, Z_2=0.02)
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        flat_bgc, p; active_parameters=named_active
+    )
+    @test_throws ArgumentError Agate.Runtime.ode_problem(
+        flat_bgc, flat_state, day; p, active_parameters=named_active, auxiliary=(PAR=100.0,)
+    )
     named_state = map(name -> flat_state[name], named_to_flat)
     function rhs(bgc, active, state)
         auxiliary = (PAR=100.0,)

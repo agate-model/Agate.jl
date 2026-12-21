@@ -111,6 +111,38 @@ using Oceananigans.Units: day
     end
 end
 
+@testset "Reusing a predator-prey map across Onyx models" begin
+    select_ratio(bgc) = active_parameters(bgc; optimum_predator_prey_ratio=(:Z_1,))
+    active = select_ratio(Onyx.construct())
+    p = realize_parameters(active, [8.0])
+    equivalent = Onyx.construct()
+    runtime = parameterized(equivalent, p; active_parameters=active)
+    @test runtime.parameters.palatability_matrix !=
+        equivalent.parameters.palatability_matrix
+    protected = Onyx.construct(; parameters=(protection=(P_1=0.5,),))
+    @test_throws ArgumentError parameterized(protected, p; active_parameters=active)
+
+    size_structure = (phytoplankton=(P=[4.0, 12.0],),)
+    target = Onyx.construct(; size_structure)
+    state, auxiliary = npzd_state(), (PAR=100.0,)
+    @test_throws ArgumentError parameterized(target, p; active_parameters=active)
+    @test_throws ArgumentError Agate.Runtime.ode_problem(
+        target, state, day; p, active_parameters=active, auxiliary
+    )
+    updated = select_ratio(target)
+    realized = realize_parameters(updated, [8.0])
+    fresh = Onyx.construct(;
+        size_structure, parameters=(optimum_predator_prey_ratio=(Z_1=8.0,),)
+    )
+    expected = model_tendencies(fresh, state; auxiliary)
+    runtime = parameterized(target, realized; active_parameters=updated)
+    test_tendencies(runtime, state, expected; auxiliary)
+    problem = Agate.Runtime.ode_problem(
+        target, state, day; p=realized, active_parameters=updated, auxiliary
+    )
+    @test initial_rhs(problem) ≈ collect(values(expected))
+end
+
 @testset "Inspecting active Onyx parameters ($T)" for T in (Float32, Float64)
     fixed = T(1e-5)
     base = Onyx.construct(; scalar_type=T, parameters=(maximum_growth_rate=(P_2=fixed,),))

@@ -259,7 +259,7 @@ function _mapped_active_parameters(bgc, prepared, selection)
         bgc, prepared, selection, derived_outputs
     )
     runtime_indices = _mapped_runtime_indices(bgc, prepared, indices, derived_outputs)
-    runtime_parameters = _runtime_parameter_set(bgc, runtime_indices)
+    runtime_parameters = _runtime_parameter_set(bgc, runtime_indices, prepared.baseline)
     prepared_map = _prepare_parameter_realization(
         prepared, derived_outputs, runtime_parameters
     )
@@ -301,14 +301,9 @@ function active_parameters(bgc::AgateBGC; kwargs...)
         isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :parameter_inputs, nothing)
     requires_parameter_map = any(keys(selection)) do name
         metadata = _parameter_metadata(bgc, name)
-        derived =
-            !isnothing(parameter_metadata) && any(
-                target -> hasproperty(parameter_metadata.derivations, target),
-                metadata.derived_runtime_parameters,
-            )
         return !metadata.runtime_bound ||
                getproperty(selection, name) isa NamedTuple ||
-               derived
+               !isempty(metadata.derived_runtime_parameters)
     end
     requires_parameter_map || return _direct_active_parameters(bgc, selection)
     !isnothing(parameter_metadata) ||
@@ -316,10 +311,11 @@ function active_parameters(bgc::AgateBGC; kwargs...)
     parameter_metadata.cpu ||
         throw(ArgumentError("parameter input selection requires a CPU model"))
     resolved = NamedTuple{keys(parameter_metadata.plan.parameters)}(
-        merge(parameter_metadata.construction_values, bgc.parameters)
+        merge(parameter_metadata.baseline.input_values, bgc.parameters)
     )
     prepared = merge(
         parameter_metadata,
+        parameter_metadata.baseline,
         (; values=resolved, constraints=bgc.metadata.parameter_constraints),
     )
     return _mapped_active_parameters(bgc, prepared, selection)

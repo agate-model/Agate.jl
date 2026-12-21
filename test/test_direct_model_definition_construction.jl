@@ -200,6 +200,16 @@ end
         "palatability_shared[Z2_1, P1_1]",
     )
     @test active.values == [0.1, 0.4, 0.0]
+    # The same rows and columns can represent a different set of interactions.
+    sparse = construct(ModelDefinition(; components, processes, parameter_definitions))
+    @test_throws ArgumentError Agate.Runtime.parameterized(
+        sparse, active.values; active_parameters=active
+    )
+    common_edge = Agate.Runtime.active_parameters(
+        bgc; palatability_shared=((:Z2_1, :P2_1),)
+    )
+    updated = Agate.Runtime.parameterized(sparse, [0.3]; active_parameters=common_edge)
+    @test updated.parameters.palatability_shared[2, 2] == 0.3
     @test_throws ArgumentError Agate.Runtime.active_parameters(
         bgc; palatability_shared=((:Z1_1, :P2_1),)
     )
@@ -334,6 +344,9 @@ end
     active = Agate.Runtime.active_parameters(source; share=(:P_1,))
     @test_throws r"share.*unit_interval" Agate.Runtime.parameterized(
         target, [1.2]; active_parameters=active
+    )
+    @test_throws r"share.*unit_interval" Agate.Runtime.ode_problem(
+        target, zeros(length(target.equations)), 1.0; p=[1.2], active_parameters=active
     )
 end
 
