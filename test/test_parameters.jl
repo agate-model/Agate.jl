@@ -219,6 +219,9 @@ end
     active = active_parameters(live; base=true)
     @test realize_parameters(active, [4.0]) == [4.0, 5.0]
     @test_throws r":base.*nonnegative" realize_parameters(active, [-0.5])
+    wrapped = Agate.Runtime.parameterized(live, nothing)
+    @test_throws "original constructed model" active_parameters(wrapped; base=true)
+    @test active_parameters(wrapped; other=true).values == [live.parameters.other]
     fixed = construct(direct_input; parameter_overrides=(other=live.parameters.other,))
     direct = active_parameters(fixed; base=true)
     @test_throws ArgumentError Agate.Runtime.parameterized(

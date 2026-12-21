@@ -296,10 +296,8 @@ end
 
 # Direct runtime selections use the identity map. Only coefficients and
 # inputs to live derivations require a prepared parameter map.
-function active_parameters(bgc::AgateBGC; kwargs...)
+function active_parameters(bgc; kwargs...)
     selection = (; kwargs...)
-    parameter_metadata =
-        isnothing(bgc.metadata) ? nothing : get(bgc.metadata, :parameter_inputs, nothing)
     requires_parameter_map = any(keys(selection)) do name
         metadata = _parameter_metadata(bgc, name)
         return !metadata.runtime_bound ||
@@ -307,6 +305,8 @@ function active_parameters(bgc::AgateBGC; kwargs...)
                !isempty(metadata.derived_runtime_parameters)
     end
     requires_parameter_map || return _direct_active_parameters(bgc, selection)
+
+    parameter_metadata = get(bgc.metadata, :parameter_inputs, nothing)
     !isnothing(parameter_metadata) ||
         throw(ArgumentError("select parameter inputs on the original constructed model"))
     parameter_metadata.cpu ||

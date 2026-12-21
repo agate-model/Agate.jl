@@ -143,6 +143,25 @@ end
     @test initial_rhs(problem) ≈ collect(values(expected))
 end
 
+@testset "Shared predator-prey ratio" begin
+    # With zero exponent the prefactor sets the ratio for every predator size.
+    law = AllometricParam(PowerLaw(); prefactor=10.0, exponent=0.0)
+    bgc = Onyx.construct(; parameters=(optimum_predator_prey_ratio=law,))
+    shared = active_parameters(bgc; optimum_predator_prey_ratio=(prefactor=true,))
+    independent = active_parameters(bgc; optimum_predator_prey_ratio=true)
+    @test shared.labels == ("optimum_predator_prey_ratio.prefactor",)
+    @test independent.values == [10.0, 10.0]
+    @test realize_parameters(shared, [8.0]) == realize_parameters(independent, [8.0, 8.0])
+
+    total(ratios) = sum(independent.parameter_map(ratios))
+    partials = ForwardDiff.gradient(total, [8.0, 8.0])
+    derivative = ForwardDiff.derivative(x -> sum(shared.parameter_map([x])), 8.0)
+    @test all(!iszero, partials)
+    @test derivative ≈ sum(partials)
+    h = 1e-5
+    @test derivative ≈ (total(fill(8 + h, 2)) - total(fill(8 - h, 2))) / (2h)
+end
+
 @testset "Inspecting active Onyx parameters ($T)" for T in (Float32, Float64)
     fixed = T(1e-5)
     base = Onyx.construct(; scalar_type=T, parameters=(maximum_growth_rate=(P_2=fixed,),))

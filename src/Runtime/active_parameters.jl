@@ -236,12 +236,11 @@ parameter map for derived inputs are prepared on the original CPU model;
 transport settings remain fixed. Treat the configured model as the baseline and
 copy the selected values before perturbing them. See [`realize_parameters`](@ref) and the spatial AD tutorials.
 """
-active_parameters(bgc; kwargs...) = _direct_active_parameters(bgc, (; kwargs...))
+function active_parameters end
 
 function _direct_active_parameters(bgc, selections)
     indices = map(keys(selections), values(selections)) do name, selector
         metadata = _parameter_metadata(bgc, name)
-        validate_runtime_active_parameter(name, metadata)
         return _parameter_indices(name, metadata, selector)
     end
     runtime = _runtime_parameter_set(bgc, NamedTuple{keys(selections)}(indices))
@@ -469,24 +468,4 @@ function _parameter_metadata(bgc, name::Symbol)
     axes = metadata.parameter_axes
     hasproperty(axes, name) || throw(ArgumentError("Unknown active parameter path: $name."))
     return getproperty(axes, name)
-end
-
-function validate_runtime_active_parameter(name, metadata)
-    metadata.runtime_bound && return nothing
-
-    targets = metadata.derived_runtime_parameters
-    detail = if isempty(targets)
-        ""
-    else
-        " It is used to derive runtime parameter" *
-        (length(targets) == 1 ? " " : "s ") *
-        join(":" .* string.(targets), ", ") *
-        "."
-    end
-    return throw(
-        ArgumentError(
-            "Active parameter :$name is construction-only and is not stored in the runtime BGC." *
-            detail,
-        ),
-    )
 end
