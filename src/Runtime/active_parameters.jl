@@ -5,30 +5,32 @@ import Adapt
 `base` is the stored parameter value and `p` is the external active parameter
 vector. `slots` encodes the selected indices and active-vector positions in a `Val`.
 """
-struct ActiveParameterArray{BaseArray,ActiveVector,Slots}
+struct ActiveParameterArray{BaseArray,ActiveVector,Slots,T,N} <: AbstractArray{T,N}
     base::BaseArray
     p::ActiveVector
     slots::Slots
 end
 
-@inline Base.length(a::ActiveParameterArray) = length(a.base)
-@inline Base.size(a::ActiveParameterArray) = size(a.base)
-@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
-@inline Base.eachindex(a::ActiveParameterArray) = eachindex(a.base)
-
-@inline function Base.eltype(
-    ::Type{<:ActiveParameterArray{BaseArray,ActiveVector}}
-) where {BaseArray,ActiveVector}
-    return promote_type(eltype(BaseArray), eltype(ActiveVector))
+@inline function ActiveParameterArray(
+    base::BaseArray, p::ActiveVector, slots::Slots
+) where {BaseArray,ActiveVector,Slots}
+    T = promote_type(eltype(BaseArray), eltype(ActiveVector))
+    N = ndims(BaseArray)
+    return ActiveParameterArray{BaseArray,ActiveVector,Slots,T,N}(base, p, slots)
 end
 
+@inline Base.size(a::ActiveParameterArray) = size(a.base)
+@inline Base.axes(a::ActiveParameterArray) = axes(a.base)
+
+# Julia converts linear indices to the same N coordinates used by the active slots.
 @inline function Base.getindex(
-    a::ActiveParameterArray{B,P,Val{Slots}}, indices::Vararg{Int,N}
-) where {B,P,Slots,N}
+    a::ActiveParameterArray{BaseArray,ActiveVector,Val{Slots},T,N}, indices::Vararg{Int,N}
+) where {BaseArray,ActiveVector,Slots,T,N}
+    @boundscheck checkbounds(a, indices...)
     @inbounds for (selected_indices, active_index) in Slots
         selected_indices == indices && return a.p[active_index]
     end
-    return a.base[indices...]
+    return @inbounds a.base[indices...]
 end
 
 @inline parameter_at(a, ::Val{Indices}) where {Indices} = @inbounds a[Indices...]
@@ -36,8 +38,8 @@ end
 # Compiled operands already carry their indices in their types. Resolve the
 # active slot at specialization time, leaving only a numerical load in the RHS.
 @inline @generated function parameter_at(
-    a::ActiveParameterArray{B,P,Val{Slots}}, ::Val{Indices}
-) where {B,P,Slots,Indices}
+    a::ActiveParameterArray{BaseArray,ActiveVector,Val{Slots}}, ::Val{Indices}
+) where {BaseArray,ActiveVector,Slots,Indices}
     for (selected_indices, active_index) in Slots
         selected_indices == Indices && return :(@inbounds a.p[$active_index])
     end
