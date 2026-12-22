@@ -119,6 +119,17 @@ function process_parameter_operands(
     )
 end
 
+# One selected group of process requirements, in declaration order.
+function _qualified_rate(named, context, positions, refs, tracers)
+    inputs = map(tracer -> input_operand(context.layout, tracer), tracers)
+    parameters = map(ref -> parameter_operand(ref, context, positions), values(refs))
+    return RateOp(
+        formulation(named),
+        (inputs..., parameters...);
+        factors=_factor_ops(context, named, positions),
+    )
+end
+
 function _scalar_component_target(layout::ModelLayout, component::Symbol)
     tracers = getproperty(layout.component_tracers, component)
     length(tracers) == 1 || throw(

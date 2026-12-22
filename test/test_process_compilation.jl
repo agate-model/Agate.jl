@@ -179,6 +179,45 @@ end
     )
 end
 
+struct BoundedMortality <: Agate.Processes.AbstractFormulation end
+function Agate.Processes.parameter_requirements(::BoundedMortality)
+    return map((:lower, :upper)) do name
+        return Agate.Processes.ParameterRequirement(
+            name, (:plankton,); qualify=:plankton, domain=:nonnegative
+        )
+    end
+end
+Agate.Processes.parameter_order_constraints(::BoundedMortality) = (:lower => :upper,)
+function Agate.Processes.process_rate(
+    ::BoundedMortality, inventory, reference, lower, upper
+)
+    return inventory * (lower + upper * reference) / (1 + reference)
+end
+
+@testset "Mortality bounds by plankton and size class" begin
+    # Author bindings in reverse order to distinguish lookup from rate argument order.
+    mortality = Agate.Processes.Mortality(
+        BoundedMortality();
+        plankton=(:P, :Z),
+        bindings=(upper=(Z=:z_max, P=:p_max), lower=(Z=:z_min, P=:p_min)),
+    )
+    definition = ModelDefinition(;
+        components=(P=nitrogen_plankton([1.0]), Z=nitrogen_plankton([2.0, 3.0])),
+        processes=(; mortality),
+        parameter_definitions=(
+            p_min=Parameter(0.25),
+            p_max=Parameter(0.75),
+            z_min=Parameter([0.5, 1.0]),
+            z_max=Parameter([1.0, 3.0]),
+        ),
+    )
+    bgc = Agate.Construction.construct(definition)
+    test_tendencies(bgc, (P_1=3.0, Z_1=1.0, Z_2=3.0), (P_1=-1.875, Z_1=-0.75, Z_2=-7.5))
+    test_construction_error(
+        definition, ":Z_2", ":z_max", ":z_min"; parameter_overrides=(z_max=(Z_2=0.5,),)
+    )
+end
+
 @testset "Growth product routing" begin
     components = (
         N=Agate.Components.Pool(:nitrogen),

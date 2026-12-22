@@ -1,22 +1,3 @@
-function _mortality_rate(
-    named::CanonicalProcess,
-    binding_refs::NamedTuple,
-    context::CompileContext,
-    participant,
-    tracer::Symbol,
-    axis_positions::NamedTuple,
-)
-    operands = (
-        input_operand(context.layout, tracer),
-        input_operand(context.layout, participant.tracer),
-        (
-            parameter_operand(ref, context, axis_positions) for ref in values(binding_refs)
-        )...,
-    )
-    rate_factors = _factor_ops(context, named, axis_positions)
-    return RateOp(formulation(named), operands; factors=rate_factors)
-end
-
 function process_rate_specs(
     named::CanonicalProcess{Process}, context::CompileContext
 ) where {Process<:Mortality}
@@ -31,8 +12,12 @@ function process_rate_specs(
             axis_positions = (plankton=participant.position,)
             for state_ref in state_refs
                 tracer = state_tracer(layout, state_ref, participant.component_index)
-                rate = _mortality_rate(
-                    named, binding_refs, context, participant, tracer, axis_positions
+                rate = _qualified_rate(
+                    named,
+                    context,
+                    axis_positions,
+                    binding_refs,
+                    (tracer, participant.tracer),
                 )
                 participants = (; plankton=participant.tracer, inventory=tracer)
                 routes = Pair[tracer => Weight{-1}()]

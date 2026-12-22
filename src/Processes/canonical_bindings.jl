@@ -156,30 +156,27 @@ function _collect_product_binding_refs!(
     return (; fractions)
 end
 
+# Parameter groups follow logical participants, independently of storage axes.
+_binding_role(::AbstractProcess) = nothing
+_binding_role(::Mortality) = :plankton
+_binding_role(::Remineralization) = :source
+
 function _collect_process_binding_refs!(
     uses::Vector{Any}, seen::Set{Any}, named::CanonicalProcess
 )
     process = named.process
-    process_refs = if process isa Mortality
-        names = process.plankton
-        NamedTuple{names}(
-            Tuple(
-                _append_parameter_uses!(
-                    uses, seen, named, (), process; context=(plankton=plankton,)
-                ) for plankton in names
-            ),
-        )
-    elseif process isa Remineralization
-        names = process.sources
-        NamedTuple{names}(
-            Tuple(
-                _append_parameter_uses!(
-                    uses, seen, named, (), process; context=(source=source,)
-                ) for source in names
-            ),
-        )
-    else
+    role = _binding_role(process)
+    process_refs = if isnothing(role)
         _append_parameter_uses!(uses, seen, named, (), process)
+    else
+        names = getproperty(participants(named), role)
+        NamedTuple{names}(
+            Tuple(
+                _append_parameter_uses!(
+                    uses, seen, named, (), process; context=NamedTuple{(role,)}((name,))
+                ) for name in names
+            ),
+        )
     end
 
     process_factors = factors(process)
