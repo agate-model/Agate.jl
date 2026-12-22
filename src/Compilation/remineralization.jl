@@ -3,19 +3,22 @@ function process_rate_specs(
 ) where {Process<:Remineralization}
     process = named.process
     layout = context.layout
-    destination = _scalar_component_target(layout, process.destination)
+    destination = only(_realize_participants((process.destination,), layout))
     rates = RateSpec[]
 
-    for source_component in process.sources
-        binding_refs = getproperty(named.binding_refs.process, source_component)
-        source = _scalar_component_target(layout, source_component)
-        rate_ref = binding_refs.rate
+    for source in _realize_participants(process.sources, layout)
+        binding_refs = getproperty(named.binding_refs.process, source.component)
+        positions = (source=source.position, destination=destination.position)
         rate = RateOp(
             process.formulation,
-            (input_operand(layout, source), parameter_operand(rate_ref, context)),
+            (
+                input_operand(layout, source.tracer),
+                parameter_operand(binding_refs.rate, context),
+            );
+            factors=_factor_ops(context, named, positions),
         )
-        routes = (source => Weight{-1}(), destination => Weight{1}())
-        push!(rates, RateSpec(rate, (; source), routes))
+        routes = (source.tracer => Weight{-1}(), destination.tracer => Weight{1}())
+        push!(rates, RateSpec(rate, (source=source.tracer,), routes))
     end
     return Tuple(rates)
 end

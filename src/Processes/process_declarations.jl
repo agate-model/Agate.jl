@@ -344,11 +344,18 @@ end
 
 authored_parameter_bindings(process::Mortality) = process.bindings
 
-"""Source-to-destination remineralization process."""
-struct Remineralization{Formulation<:LinearRemineralization} <: AbstractProcess
+"""Transfer material from one or more source pools to a destination of the same element.
+
+Optional multiplicative `factors` scale each source flux before it is subtracted from
+the source and added to the destination. For example, `Temperature(Q10())` shares a
+temperature response across sources and `Temperature(Q10(:source))` uses one Q₁₀ per source.
+"""
+struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple} <:
+       AbstractProcess
     formulation::Formulation
     sources::Tuple
     destination::Symbol
+    factors::Factors
     bindings::NamedTuple
 end
 
@@ -356,16 +363,32 @@ function Remineralization(
     formulation::LinearRemineralization;
     sources,
     destination,
+    factors::NamedTuple=NamedTuple(),
     bindings::NamedTuple=NamedTuple(),
 )
     source_refs = _canonical_participants(:sources, sources)
     destination isa Symbol ||
         throw(ArgumentError("remineralization `destination` must be a Symbol"))
     return Remineralization(
-        formulation, source_refs, destination, _canonical_bindings(bindings)
+        formulation,
+        source_refs,
+        destination,
+        _canonical_factors(factors),
+        _canonical_bindings(bindings),
     )
 end
 
+# Preserve the original positional constructor for factor-free transfers.
+function Remineralization(
+    formulation::LinearRemineralization,
+    sources::Tuple,
+    destination::Symbol,
+    bindings::NamedTuple,
+)
+    return Remineralization(formulation, sources, destination, NamedTuple(), bindings)
+end
+
+factor_applicable(::Remineralization, ::Light) = true
 authored_parameter_bindings(process::Remineralization) = process.bindings
 
 """Return the scientific formulation carried by a process or factor."""
@@ -374,7 +397,7 @@ formulation(factor::AbstractFactor) = factor.formulation
 
 """Return the named multiplicative factors attached to a process."""
 factors(::AbstractProcess) = NamedTuple()
-factors(process::Union{Growth,Consumption,Mortality}) = process.factors
+factors(process::Union{Growth,Consumption,Mortality,Remineralization}) = process.factors
 
 process_products(::AbstractProcess) = nothing
 process_products(process::Union{Growth,Consumption,Mortality}) = process.products
