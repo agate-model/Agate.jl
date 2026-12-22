@@ -1,7 +1,8 @@
 using Adapt
 
 using ..Runtime: ParameterizedBGC, evaluate_tendency
-import ..Runtime: _runtime_bgc
+import ..Runtime: _runtime_bgc, prepare_ode_tracers
+using ..Compilation: box_tracers
 using Oceananigans.Biogeochemistry: AbstractContinuousFormBiogeochemistry
 using Oceananigans.Fields: ZeroField
 
@@ -61,6 +62,13 @@ end
         NamedTuple{names}(bgc.metadata),
     )
 end
+
+function prepare_ode_tracers(bgc::AgateBGC, names)
+    hasproperty(bgc.metadata, :rate_specs_by_process) || return map(Val, names)
+    return box_tracers(bgc.metadata.rate_specs_by_process, bgc.equations)
+end
+
+prepare_ode_tracers(bgc::ParameterizedBGC, names) = prepare_ode_tracers(bgc.bgc, names)
 
 @inline required_biogeochemical_tracers(bgc::AgateBGC) = keys(bgc.equations)
 

@@ -4,18 +4,22 @@ using Agate.Parameters: Parameter
 using Agate.Components: component_tracers
 using Agate.Diagnostics: Tendency
 
+mutable struct ExtensionTransferRate <: Agate.Processes.AbstractFormulation
+    calls::Int
+end
+
 struct ExtensionTransfer <: Agate.Processes.AbstractProcess
     source::Symbol
     destination::Symbol
     bindings::NamedTuple
+    law::ExtensionTransferRate
 end
-struct ExtensionTransferRate <: Agate.Processes.AbstractFormulation end
 
 function ExtensionTransfer(source::Symbol, destination::Symbol; bindings::NamedTuple)
-    return ExtensionTransfer(source, destination, bindings)
+    return ExtensionTransfer(source, destination, bindings, ExtensionTransferRate(0))
 end
 
-Agate.Processes.formulation(::ExtensionTransfer) = ExtensionTransferRate()
+Agate.Processes.formulation(process::ExtensionTransfer) = process.law
 Agate.Processes.authored_parameter_bindings(process::ExtensionTransfer) = process.bindings
 function Agate.Processes.parameter_requirements(::ExtensionTransferRate)
     return (Agate.Processes.ParameterRequirement(:rate; domain=:positive),)
@@ -26,7 +30,10 @@ end
 function Agate.Processes.process_facts(process::ExtensionTransfer, ::Symbol, ::NamedTuple)
     return (; source=process.source, destination=process.destination)
 end
-Agate.Processes.process_rate(::ExtensionTransferRate, source, rate) = source * rate
+function Agate.Processes.process_rate(law::ExtensionTransferRate, source, rate)
+    law.calls += 1
+    return source * rate
+end
 Agate.Processes.specific_rate_roles(::ExtensionTransferRate) = (:source,)
 function Agate.Processes.process_specific_rate(
     ::ExtensionTransferRate, ::Val{:source}, source, rate
@@ -45,7 +52,7 @@ function Agate.Compilation.process_rate_specs(
     end
     parameter_operands = process_parameter_operands(named, context)
     rate = Agate.Compilation.RateOp(
-        ExtensionTransferRate(),
+        Agate.Processes.formulation(named),
         (input_operand(context.layout, source), parameter_operands.rate),
     )
     routes = (
@@ -97,6 +104,14 @@ end
         test_tendencies(duplicate, state, (source=-2.0, sink=2.0); rtol=0)
         @test diagnostic_at(duplicate, state, Tendency) ==
             (Tendency_source=-2.0, Tendency_sink=2.0)
+
+        problem = Agate.Runtime.ode_problem(duplicate, state, 1.0)
+        transfer.law.calls = 0
+        @test initial_rhs(problem) == [-2.0, 2.0]
+        if kind === ExtensionTransfer
+            # Each independent event feeds both tracers with one evaluation.
+            @test transfer.law.calls == 2
+        end
     end
     @test diagnostic_at(bgc, state, ExtensionTransfer) ==
         (ExtensionTransfer_source=-1.0, ExtensionTransfer_sink=1.0)
