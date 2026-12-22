@@ -17,7 +17,6 @@ using Documenter, Literate
 using DocumenterCitations
 using Agate
 using Agate: Onyx
-using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans

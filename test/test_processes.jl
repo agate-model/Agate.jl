@@ -12,6 +12,7 @@ using Agate.Processes:
     Smith,
     Geider,
     ExponentialSaturation,
+    LinearInhibition,
     Monod,
     Wroblewski1977,
     Parker1993,
@@ -386,6 +387,7 @@ end
         Smith(),
         Geider(),
         ExponentialSaturation(),
+        LinearInhibition(),
         Monod(),
         Wroblewski1977(),
         Parker1993(),
@@ -573,6 +575,14 @@ end
             auxiliary,
         )
         @test only(specific) ≈ -0.2
+    end
+
+    @testset "Light-inhibited pool transfers" begin
+        light = Light(LinearInhibition(); driver=:PAR, bindings=(light_threshold=:cutoff,))
+        parameters = (D_rate=Parameter(0.1), E_rate=Parameter(0.2), cutoff=Parameter(10.0))
+        model = construct(remineralization(qualified; factors=(; light), parameters))
+        auxiliary = (PAR=2.5,)
+        test_tendencies(model, (D=2.0, E=3.0, R=0.0), (D=-0.15, E=-0.45, R=0.6); auxiliary)
     end
 
     test_construction_error(remineralization((D=:D_rate,)), "no entry for qualifier :E")

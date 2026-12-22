@@ -21,11 +21,12 @@ using ..Library.Predation:
     _ivlev_saturation_ratio,
     proportional_predation_loss,
     switching_predation_loss
-using ..Library.Photosynthesis:
+using ..Library.Light:
     exponential_light_limitation,
     geider_light_response,
     geider_target_chlorophyll_ratio,
     geider_chlorophyll_synthesis,
+    linear_light_inhibition,
     smith_light_limitation
 using ..Library.Nutrients:
     frank_tnorm,
@@ -42,6 +43,7 @@ export AbstractProcess, AbstractFormulation, AbstractFactor
 export Smith,
     Geider,
     ExponentialSaturation,
+    LinearInhibition,
     Monod,
     Wroblewski1977,
     MultiSourceUptake,

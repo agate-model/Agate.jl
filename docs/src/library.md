@@ -8,11 +8,12 @@ using these formulations in a scientific model.
 ## Light responses
 
 ```@docs
-Agate.Library.Photosynthesis.smith_light_limitation
-Agate.Library.Photosynthesis.exponential_light_limitation
-Agate.Library.Photosynthesis.geider_light_response
-Agate.Library.Photosynthesis.geider_target_chlorophyll_ratio
-Agate.Library.Photosynthesis.geider_chlorophyll_synthesis
+Agate.Library.Light.linear_light_inhibition
+Agate.Library.Light.smith_light_limitation
+Agate.Library.Light.exponential_light_limitation
+Agate.Library.Light.geider_light_response
+Agate.Library.Light.geider_target_chlorophyll_ratio
+Agate.Library.Light.geider_chlorophyll_synthesis
 ```
 
 The [custom light-response tutorial](@ref custom_photoinhibition_example)
@@ -68,14 +69,4 @@ Agate.Library.Remineralization.linear_remineralization
 Agate.Library.Allometry.PowerLaw
 Agate.Library.Allometry.SplitPowerLaw
 Agate.Library.Allometry.allometric_palatability_unimodal_protection
-```
-
-## Light forcing
-
-The functions below provide an idealized time-varying PAR field, including
-attenuation with depth. In gridded Oceananigans simulations, light fields can
-also be supplied through OceanBioME.
-
-```@docs
-Agate.Library.Light.cyclical_par_at_depth
 ```

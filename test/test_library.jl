@@ -17,17 +17,22 @@ using Agate.Library.Nutrients:
     normalized_droop_limitation,
     parker1993_limitation,
     quota_uptake_regulation
-using Agate.Library.Photosynthesis:
+using Agate.Library.Light:
     exponential_light_limitation,
     geider_chlorophyll_synthesis,
     geider_light_response,
     geider_target_chlorophyll_ratio,
+    linear_light_inhibition,
     smith_light_limitation
 using Agate.Library.Predation: holling_type_ii
 
 @testset "Library" begin
     @test holling_type_ii(1.0, 1.0) == 0.5
     @test exponential_light_limitation(33.0, 33.0) ≈ 1 - exp(-1)
+    @test linear_light_inhibition(0.0, 10.0) == 1
+    @test linear_light_inhibition(10.0, 10.0) == 0
+    @test linear_light_inhibition(15.0, 10.0) == 0
+    @test linear_light_inhibition(15.0f0, 0.0f0) === 1.0f0
     @test wroblewski1977_limitation(1.0, 2.0, 1.0, 0.5) ≈ 0.5 * exp(-1)
     pooled = wroblewski1977_limitation((1.0, 2.0, 0.0), 2.0, 1.0, 0.5)
     @test all(isapprox.(pooled, (0.25, 0.5, 0.0) .* exp(-1)))

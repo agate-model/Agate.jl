@@ -5,7 +5,6 @@ using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans
 using Oceananigans.Units
-using Agate.Library.Photosynthesis
 using Oceananigans.Fields: FunctionField, ConstantField
 using CairoMakie
 

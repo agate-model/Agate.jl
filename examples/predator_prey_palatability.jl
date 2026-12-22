@@ -19,7 +19,6 @@ using Agate
 using Agate: Onyx
 
 using Agate.Introspection: interaction_matrix, tracer_names
-using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans
@@ -28,6 +27,11 @@ using Oceananigans.Units
 using CairoMakie
 
 # ## Loading documentation helper functions
+
+# The light helper prescribes seasonal PAR at a fixed depth.
+
+include(pkgdir(Agate, "examples", "light_helpers.jl"))
+using .AgateExampleLight: CyclicalPAR
 
 # The [documentation plotting helpers](@ref plotting_helpers) load and plot
 # saved tracer time series.

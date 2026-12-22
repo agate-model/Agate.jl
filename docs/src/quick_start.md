@@ -26,7 +26,6 @@ For a standalone ODE without OceanBioME, see
 using Agate
 using Agate: Onyx
 using Agate.Introspection: tracer_names
-using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans
@@ -74,9 +73,12 @@ You can explore other size structures and interaction parameters through
 [Configuring existing models](@ref configuring_models_guide).
 
 Prescribe seasonal photosynthetically active radiation (PAR) at 10 m depth
-using Agate's light helper and OceanBioME's light interface:
+using the example light helper and OceanBioME's light interface.
 
 ```@example quickstart
+include(pkgdir(Agate, "examples", "light_helpers.jl"))
+using .AgateExampleLight: CyclicalPAR
+
 grid = BoxModelGrid()
 clock = Clock(; time=zero(grid))
 PAR = FunctionField{Center,Center,Center}(CyclicalPAR(-10), grid; clock)
