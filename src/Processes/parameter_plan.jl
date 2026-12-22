@@ -18,7 +18,7 @@ struct ParameterPlan{Parameters}
     parameters::Parameters
 end
 
-function _parameter_axis_entities(bindings::Tuple, binding_entities::Tuple, name::Symbol)
+function _parameter_axis_entities(bindings::Vector, binding_entities::Vector, name::Symbol)
     return Tuple(
         entities for
         (binding, entities) in zip(bindings, binding_entities) if binding.parameter === name
@@ -268,34 +268,29 @@ end
 function parameter_plan_metadata(
     definition::CanonicalModelDefinition, plan::ParameterPlan, live_derivations
 )
-    names = keys(plan.parameters)
-    outputs = Tuple(
-        name for
-        name in live_derivations if getproperty(plan.parameters, name).runtime_bound
-    )
-    return NamedTuple{names}(
-        ntuple(length(names)) do i
-            parameter = getproperty(plan.parameters, names[i])
-            derived_runtime_parameters = Tuple(
-                target for target in outputs if parameter.name in
-                getproperty(plan.parameters, target).definition.default.deps
-            )
-            domains = Tuple(
-                unique([
-                    binding.domain for binding in definition.parameter_bindings if
-                    binding.parameter === names[i]
-                ]),
-            )
-            return (;
-                naxes=parameter.naxes,
-                axes=parameter.axes,
-                shape=parameter.storage_shape,
-                labels=parameter.storage_labels,
-                applicability=parameter.applicability,
-                domains,
-                runtime_bound=parameter.runtime_bound,
-                derived_runtime_parameters,
-            )
-        end,
-    )
+    bindings = definition.parameter_bindings
+    outputs = PlannedParameter[]
+    for name in live_derivations
+        parameter = planned_parameter(plan, name)
+        parameter.runtime_bound && push!(outputs, parameter)
+    end
+    return map(plan.parameters) do parameter
+        name = parameter.name
+        derived_runtime_parameters = Tuple(
+            output.name for output in outputs if name in output.definition.default.deps
+        )
+        domains = Tuple(
+            unique([binding.domain for binding in bindings if binding.parameter === name])
+        )
+        return (;
+            naxes=parameter.naxes,
+            axes=parameter.axes,
+            shape=parameter.storage_shape,
+            labels=parameter.storage_labels,
+            applicability=parameter.applicability,
+            domains,
+            runtime_bound=parameter.runtime_bound,
+            derived_runtime_parameters,
+        )
+    end
 end

@@ -114,7 +114,7 @@ function _collect_process_parameter_uses(processes::NamedTuple)
             _collect_process_binding_refs!(uses, seen, named) for named in values(processes)
         ),
     )
-    return Tuple(uses), refs
+    return uses, refs
 end
 
 function _resolve_parameter_definitions(definitions)
@@ -173,7 +173,7 @@ function _parameter_binding(use)
 end
 
 function _resolve_parameter_bindings(
-    uses::Tuple, definitions, dependency_names::Set{Symbol}
+    uses::Vector, definitions, dependency_names::Set{Symbol}
 )
     for use in uses
         isnothing(use.binding_qualifiers) && continue
@@ -192,8 +192,7 @@ function _resolve_parameter_bindings(
     end
 
     if isnothing(definitions)
-        bindings = Tuple(_parameter_binding(use) for use in uses)
-        return bindings
+        return ParameterBinding[_parameter_binding(use) for use in uses]
     end
 
     definition_names = Set(keys(definitions))
@@ -268,7 +267,7 @@ function _resolve_parameter_bindings(
         end
     end
 
-    return Tuple(_parameter_binding(use) for use in uses)
+    return ParameterBinding[_parameter_binding(use) for use in uses]
 end
 
 function _attach_binding_refs(processes::NamedTuple, refs::NamedTuple)
@@ -287,8 +286,7 @@ end
 
 # Each implicit element is bound exactly once, independently of processes. Reuse the
 # same parameter plan as process-owned requirements, including its plankton/size-class axis.
-function _component_composition_uses(components::NamedTuple, offset::Int)
-    uses = Any[]
+function _append_component_composition_uses!(uses::Vector{Any}, components::NamedTuple)
     names = keys(components)
     refs = NamedTuple{names}(
         Tuple(
@@ -313,14 +311,14 @@ function _component_composition_uses(components::NamedTuple, offset::Int)
                                     binding_qualifiers=nothing,
                                 ),
                             )
-                            offset + length(uses)
+                            length(uses)
                         end for (element, parameter) in pairs(ratios)
                     ),
                 )
             end for name in names
         ),
     )
-    return Tuple(uses), refs
+    return refs
 end
 
 # Complete model canonicalization
@@ -340,12 +338,8 @@ function canonicalize_model(definition::ModelDefinition)
         definition.parameter_definitions
     )
     uses, binding_refs = _collect_process_parameter_uses(canonical_processes)
-    component_uses, composition_refs = _component_composition_uses(
-        definition.components, length(uses)
-    )
-    bindings = _resolve_parameter_bindings(
-        (uses..., component_uses...), parameter_definitions, dependency_names
-    )
+    composition_refs = _append_component_composition_uses!(uses, definition.components)
+    bindings = _resolve_parameter_bindings(uses, parameter_definitions, dependency_names)
     bound_processes = _attach_binding_refs(canonical_processes, binding_refs)
     return CanonicalModelDefinition(
         definition.components,
