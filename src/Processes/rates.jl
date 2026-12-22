@@ -20,6 +20,9 @@ function factor_value end
 @inline factor_value(::ExponentialSaturation, light, light_scale) =
     exponential_light_limitation(light, light_scale)
 
+@inline factor_value(::LinearInhibition, light, light_threshold) =
+    linear_light_inhibition(light, light_threshold)
+
 @inline factor_value(::Monod, resource, half_saturation) =
     monod_limitation(resource, half_saturation)
 

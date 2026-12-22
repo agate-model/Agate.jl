@@ -17,6 +17,9 @@ struct Geider <: AbstractFormulation end
 """Saturating-exponential light limitation, ``1 - exp(-I / K_I)``."""
 struct ExponentialSaturation <: AbstractFormulation end
 
+"""Linear light inhibition with a scalar `light_threshold`. Zero disables inhibition."""
+struct LinearInhibition <: AbstractFormulation end
+
 """Monod saturation formulation, ``x / (K + x)``."""
 struct Monod <: AbstractFormulation end
 

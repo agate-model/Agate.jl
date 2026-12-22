@@ -8,7 +8,6 @@
 using Agate
 using Agate: Onyx
 using Agate.Runtime: active_parameters, realize_parameters
-using Agate.Library.Light: CyclicalPAR
 using ADTypes: AutoEnzyme
 using CairoMakie
 import DifferentiationInterface
@@ -18,6 +17,9 @@ using SciMLBase: remake, successful_retcode
 using SciMLSensitivity
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
+
+include(pkgdir(Agate, "examples", "light_helpers.jl"))
+using .AgateExampleLight: CyclicalPAR
 
 # ## Choose the parameters
 

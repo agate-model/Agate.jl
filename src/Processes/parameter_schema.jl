@@ -91,6 +91,9 @@ end
 function parameter_requirements(::ExponentialSaturation)
     return (ParameterRequirement(:light_scale, (:plankton,); domain=:positive),)
 end
+function parameter_requirements(::LinearInhibition)
+    return (ParameterRequirement(:light_threshold; domain=:nonnegative),)
+end
 function _saturation_requirements(::Monod, domain)
     return (ParameterRequirement(:half_saturation, (:plankton,); domain),)
 end
