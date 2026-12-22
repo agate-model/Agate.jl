@@ -74,16 +74,16 @@ shallower_filename = run_growth_experiment(
 )
 
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (2.012 seconds)
+[ Info:     ... simulation initialization complete (2.608 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (583.167 ms).
-[ Info: Simulation is stopping after running for 2.706 seconds.
+[ Info:     ... initial time step complete (818.110 ms).
+[ Info: Simulation is stopping after running for 3.583 seconds.
 [ Info: Simulation time 3 days equals or exceeds stop time 3 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (8.203 ms)
+[ Info:     ... simulation initialization complete (11.068 ms)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (1.104 ms).
-[ Info: Simulation is stopping after running for 81.961 ms.
+[ Info:     ... initial time step complete (1.550 ms).
+[ Info: Simulation is stopping after running for 144.349 ms.
 [ Info: Simulation time 3 days equals or exceeds stop time 3 days.
 </code></pre><h4 id="Load-the-results"><a class="docs-heading-anchor" href="#Load-the-results">Load the results</a><a id="Load-the-results-1"></a><a class="docs-heading-anchor-permalink" href="#Load-the-results" title="Permalink"></a></h4><p>Read the phytoplankton biomass from each simulation.</p><pre><code class="language-julia hljs">times, default_series = load_box_timeseries(default_filename, phytoplankton_tracers)
 _, shallower_series = load_box_timeseries(shallower_filename, phytoplankton_tracers)</code></pre><h4 id="Plot-the-comparison"><a class="docs-heading-anchor" href="#Plot-the-comparison">Plot the comparison</a><a id="Plot-the-comparison-1"></a><a class="docs-heading-anchor-permalink" href="#Plot-the-comparison" title="Permalink"></a></h4><p>Finally, plot each phytoplankton SizeClass so the effect of the changed allometric slope can be compared through time.</p><pre><code class="language-julia hljs">slope_box_fig = plot_tracer_timeseries(
@@ -155,10 +155,10 @@ ward_fig</code></pre><p><img src="../allometric_relationships-43.png" alt/></p><
 )
 
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (1.864 seconds)
+[ Info:     ... simulation initialization complete (2.357 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (630.320 ms).
-[ Info: Simulation is stopping after running for 2.565 seconds.
+[ Info:     ... initial time step complete (830.983 ms).
+[ Info: Simulation is stopping after running for 3.359 seconds.
 [ Info: Simulation time 3 days equals or exceeds stop time 3 days.
 </code></pre><h4 id="Load-the-results-2"><a class="docs-heading-anchor" href="#Load-the-results-2">Load the results</a><a class="docs-heading-anchor-permalink" href="#Load-the-results-2" title="Permalink"></a></h4><pre><code class="language-julia hljs">_, ward_series = load_box_timeseries(ward_filename, phytoplankton_tracers)
 </code></pre><h4 id="Plot-the-comparison-2"><a class="docs-heading-anchor" href="#Plot-the-comparison-2">Plot the comparison</a><a class="docs-heading-anchor-permalink" href="#Plot-the-comparison-2" title="Permalink"></a></h4><pre><code class="language-julia hljs">ward_box_fig = plot_tracer_timeseries(
@@ -177,4 +177,4 @@ ward_fig</code></pre><p><img src="../allometric_relationships-43.png" alt/></p><
     fontsize=13,
 )
 
-ward_box_fig</code></pre><p><img src="../allometric_relationships-51.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../named_pfts/">« Comparing phytoplankton light strategies</a><a class="docs-footer-nextpage" href="../export_model_recipe/">Saving and replaying model configurations »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Tuesday 22 December 2026 19:56">Tuesday 22 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+ward_box_fig</code></pre><p><img src="../allometric_relationships-51.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../named_pfts/">« Comparing phytoplankton light strategies</a><a class="docs-footer-nextpage" href="../export_model_recipe/">Saving and replaying model configurations »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Tuesday 22 December 2026 23:16">Tuesday 22 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
