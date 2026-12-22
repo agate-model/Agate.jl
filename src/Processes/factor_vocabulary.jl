@@ -20,6 +20,9 @@ struct ExponentialSaturation <: AbstractFormulation end
 """Linear light inhibition with a scalar `light_threshold`. Zero disables inhibition."""
 struct LinearInhibition <: AbstractFormulation end
 
+"""Linear light response reaching one at the positive scalar `light_threshold`."""
+struct LinearSaturation <: AbstractFormulation end
+
 """Monod saturation formulation, ``x / (K + x)``."""
 struct Monod <: AbstractFormulation end
 
@@ -204,6 +207,27 @@ L_i = q B_{\\mathrm{ref}} B_i.
 its quadratic mortality coefficient.
 """
 struct QuadraticMortality <: AbstractFormulation end
+
+"""
+    ThresholdMortality(formulation)
+
+Apply `LinearMortality()` or `QuadraticMortality()` to biomass above a threshold.
+Bind `rate` and `minimum_biomass` per plankton class. The threshold is in the
+same units as the reference biomass ``B``.
+
+For ``E = \\max(0, B - B_{\\min})``, each inventory ``B_i`` loses the same fraction
+as the reference state. At positive biomass the linear and quadratic losses are
+
+```math
+L_i = m E \\frac{B_i}{B}, \\qquad L_i = q E^2 \\frac{B_i}{B}.
+```
+
+Losses are zero at or below the threshold.
+"""
+struct ThresholdMortality{Formulation<:Union{LinearMortality,QuadraticMortality}} <:
+       AbstractFormulation
+    formulation::Formulation
+end
 
 """Linear source-to-destination remineralization formulation."""
 struct LinearRemineralization <: AbstractFormulation end

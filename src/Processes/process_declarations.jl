@@ -1,5 +1,65 @@
 # Product routing
 
+"""
+    CoupledProduct(pool; divert_to=nothing, fraction=nothing, gains=(;), losses=(;))
+
+Use one elemental product flux to drive simultaneous changes in other pools.
+Use in place of a pool symbol in `Products` or as a `Remineralization` destination.
+For incoming flux ``J``, optionally divert ``fJ`` to a second pool of the same
+element and deliver ``(1-f)J`` to `pool`. Bind `fraction` to a scalar parameter
+in [0, 1]. Each entry in `gains` or `losses` maps another pool to a nonnegative
+scalar ratio parameter. The signed change is the ratio times the diverted
+flux, or times all of ``J`` without diversion. The caller specifies the
+elemental balance of these additional changes.
+
+For example, `CoupledProduct(:P; divert_to=:bound_P, fraction=:bound_fraction,
+losses=(C=:carbon_per_phosphorus,))` binds carbon when phosphorus is stored.
+Use `CoupledProduct(:P; gains=(C=:carbon_per_phosphorus,))` for its release.
+"""
+struct CoupledProduct
+    pool::Symbol
+    divert_to::Union{Nothing,Symbol}
+    fraction::Union{Nothing,Symbol}
+    gains::NamedTuple
+    losses::NamedTuple
+
+    function CoupledProduct(
+        pool::Symbol;
+        divert_to::Union{Nothing,Symbol}=nothing,
+        fraction::Union{Nothing,Symbol}=nothing,
+        gains::NamedTuple=(;),
+        losses::NamedTuple=(;),
+    )
+        isnothing(divert_to) == isnothing(fraction) ||
+            throw(ArgumentError("specify both divert_to and fraction or neither"))
+        allunique((pool, divert_to, keys(gains)..., keys(losses)...)) ||
+            throw(ArgumentError("coupled product pools must be distinct"))
+        all(x -> x isa Symbol, (values(gains)..., values(losses)...)) ||
+            throw(ArgumentError("coupled product ratios must be parameter Symbols"))
+        return new(
+            pool,
+            divert_to,
+            fraction,
+            _canonical_namedtuple(gains),
+            _canonical_namedtuple(losses),
+        )
+    end
+end
+
+const ProductTarget = Union{Symbol,CoupledProduct}
+_product_pool(target::Symbol) = target
+_product_pool(target::CoupledProduct) = target.pool
+
+function authored_parameter_bindings(target::CoupledProduct)
+    ratios = (;
+        (
+            Symbol(:ratio_, pool) => ratio for
+            (pool, ratio) in pairs((; target.gains..., target.losses...))
+        )...
+    )
+    return isnothing(target.fraction) ? ratios : (; fraction=target.fraction, ratios...)
+end
+
 """Conservative allocation of one process flux among named destinations.
 
 An element-to-pool mapping routes each represented Element from a plankton component.
@@ -25,17 +85,17 @@ struct Products{Destinations,Fractions,FractionAxes}
 end
 
 function _canonical_product_destination(destination)
-    destination isa Symbol && return destination
+    destination isa ProductTarget && return destination
     destination isa NamedTuple || throw(
         ArgumentError(
-            "product destinations must be component Symbols or element-to-component mappings",
+            "product destinations must be pool Symbols, CoupledProducts or element mappings",
         ),
     )
     isempty(destination) &&
         throw(ArgumentError("multi-element product destinations cannot be empty"))
-    all(component -> component isa Symbol, values(destination)) || throw(
+    all(component -> component isa ProductTarget, values(destination)) || throw(
         ArgumentError(
-            "multi-element product destinations must map elements to component Symbols"
+            "multi-element product destinations must map elements to pool Symbols or CoupledProducts",
         ),
     )
     names = sort!(collect(keys(destination)); by=String)
@@ -115,7 +175,7 @@ end
 function Products(destinations::NamedTuple, fractions::NamedTuple)
     return Products(destinations; fractions)
 end
-Products(destination::Symbol) = Products((product=destination,))
+Products(destination::ProductTarget) = Products((product=destination,))
 
 function authored_parameter_bindings(products::Products)
     return isempty(products.fractions) ? NamedTuple() : (fraction=products.fractions,)
@@ -123,7 +183,7 @@ end
 
 _canonical_products(::Nothing) = nothing
 _canonical_products(products::Products) = products
-_canonical_products(destination::Symbol) = Products(destination)
+_canonical_products(destination::ProductTarget) = Products(destination)
 
 function _canonical_factors(factors::NamedTuple)
     all(factor -> factor isa AbstractFactor, values(factors)) ||
@@ -354,7 +414,7 @@ struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple}
        AbstractProcess
     formulation::Formulation
     sources::Tuple
-    destination::Symbol
+    destination::ProductTarget
     factors::Factors
     bindings::NamedTuple
 end
@@ -367,8 +427,9 @@ function Remineralization(
     bindings::NamedTuple=NamedTuple(),
 )
     source_refs = _canonical_participants(:sources, sources)
-    destination isa Symbol ||
-        throw(ArgumentError("remineralization `destination` must be a Symbol"))
+    destination isa ProductTarget || throw(
+        ArgumentError("remineralization `destination` must be a Symbol or CoupledProduct"),
+    )
     return Remineralization(
         formulation,
         source_refs,
@@ -422,7 +483,7 @@ function participants(process::Consumption)
 end
 participants(process::Mortality) = (plankton=process.plankton,)
 function participants(process::Remineralization)
-    return (source=process.sources, destination=(process.destination,))
+    return (source=process.sources, destination=(_product_pool(process.destination),))
 end
 
 # Model definition

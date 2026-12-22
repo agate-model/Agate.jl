@@ -1,7 +1,8 @@
 """Light responses and chlorophyll photoacclimation."""
 module Light
 
-export linear_light_inhibition, smith_light_limitation, exponential_light_limitation
+export linear_light_inhibition, linear_light_saturation
+export smith_light_limitation, exponential_light_limitation
 export geider_light_response, geider_target_chlorophyll_ratio, geider_chlorophyll_synthesis
 
 """
@@ -24,6 +25,22 @@ Setting the threshold to zero disables inhibition.
     iszero(light_threshold) && return one(PAR + light_threshold)
     ratio = PAR / light_threshold
     return max(zero(ratio), one(ratio) - ratio)
+end
+
+"""
+    linear_light_saturation(PAR, light_threshold)
+
+Return a linearly increasing light response capped at one.
+
+```math
+L(I) = \\min(1, I/I_*).
+```
+
+``I`` is nonnegative local `PAR` and ``I_* > 0`` is `light_threshold` in the same units.
+"""
+@inline function linear_light_saturation(PAR, light_threshold)
+    ratio = PAR / light_threshold
+    return min(one(ratio), ratio)
 end
 
 """

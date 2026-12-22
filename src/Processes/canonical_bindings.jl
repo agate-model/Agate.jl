@@ -153,7 +153,19 @@ function _collect_product_binding_refs!(
         ),
     )
 
-    return (; fractions)
+    targets = named.semantic_facts.product_targets
+    couplings = map(keys(targets)) do product
+        destinations = targets[product]
+        refs = map(keys(destinations)) do element
+            target = destinations[element]
+            target isa CoupledProduct || return nothing
+            return _append_parameter_uses!(
+                uses, seen, named, (path..., product, element), target
+            )
+        end
+        return NamedTuple{keys(destinations)}(refs)
+    end
+    return (; fractions, couplings=NamedTuple{keys(targets)}(couplings))
 end
 
 # Parameter groups follow logical participants, independently of storage axes.
@@ -189,7 +201,9 @@ function _collect_process_binding_refs!(
     )
 
     products = process_products(process)
-    product_refs = if isnothing(products)
+    product_refs = if process isa Remineralization && process.destination isa CoupledProduct
+        _append_parameter_uses!(uses, seen, named, (:destination,), process.destination)
+    elseif isnothing(products)
         nothing
     else
         _collect_product_binding_refs!(uses, seen, named, product_path(process), products)

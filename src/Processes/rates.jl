@@ -3,6 +3,14 @@
     linear_loss(inventory, coefficient)
 @inline process_rate(::QuadraticMortality, inventory, reference, coefficient) =
     coefficient * reference * inventory
+@inline function process_rate(
+    f::ThresholdMortality, inventory, reference, coefficient, minimum_biomass
+)
+    excess = reference - minimum_biomass
+    excess > zero(excess) || return zero(inventory * coefficient * excess)
+    available = inventory * (excess / reference)
+    return process_rate(f.formulation, available, excess, coefficient)
+end
 
 """Evaluate a factor from its authoritative semantic operand order.
 
@@ -22,6 +30,9 @@ function factor_value end
 
 @inline factor_value(::LinearInhibition, light, light_threshold) =
     linear_light_inhibition(light, light_threshold)
+
+@inline factor_value(::LinearSaturation, light, light_threshold) =
+    linear_light_saturation(light, light_threshold)
 
 @inline factor_value(::Monod, resource, half_saturation) =
     monod_limitation(resource, half_saturation)

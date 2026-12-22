@@ -9,6 +9,7 @@ using these formulations in a scientific model.
 
 ```@docs
 Agate.Library.Light.linear_light_inhibition
+Agate.Library.Light.linear_light_saturation
 Agate.Library.Light.smith_light_limitation
 Agate.Library.Light.exponential_light_limitation
 Agate.Library.Light.geider_light_response

@@ -87,6 +87,7 @@ Agate.Processes.Smith
 Agate.Processes.Geider
 Agate.Processes.ExponentialSaturation
 Agate.Processes.LinearInhibition
+Agate.Processes.LinearSaturation
 Agate.Processes.Monod
 Agate.Processes.Wroblewski1977
 Agate.Processes.MultiSourceUptake
@@ -101,6 +102,7 @@ Agate.Processes.PreferentialGrazing
 Agate.Processes.IvlevGrazing
 Agate.Processes.LinearGrazing
 Agate.Processes.LinearMortality
+Agate.Processes.ThresholdMortality
 Agate.Processes.LinearRemineralization
 ```
 
@@ -122,6 +124,7 @@ Agate.Processes.Consumption
 Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
+Agate.Processes.CoupledProduct
 Agate.Processes.Remineralization
 Agate.Processes.formulation
 Agate.Processes.factors

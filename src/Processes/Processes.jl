@@ -27,6 +27,7 @@ using ..Library.Light:
     geider_target_chlorophyll_ratio,
     geider_chlorophyll_synthesis,
     linear_light_inhibition,
+    linear_light_saturation,
     smith_light_limitation
 using ..Library.Nutrients:
     frank_tnorm,
@@ -44,6 +45,7 @@ export Smith,
     Geider,
     ExponentialSaturation,
     LinearInhibition,
+    LinearSaturation,
     Monod,
     Wroblewski1977,
     MultiSourceUptake,
@@ -55,11 +57,11 @@ export Smith,
     FrankTNorm,
     Q10
 export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
-export LinearMortality, QuadraticMortality, LinearRemineralization
+export LinearMortality, QuadraticMortality, ThresholdMortality, LinearRemineralization
 export Light, NutrientLimitation, Temperature
 export Growth,
     ExternalSource, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
-export Consumption, Grazing, Mortality, Products, Remineralization
+export Consumption, Grazing, Mortality, Products, CoupledProduct, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement
 export process_id, formulation, factors

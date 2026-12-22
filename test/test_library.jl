@@ -23,12 +23,16 @@ using Agate.Library.Light:
     geider_light_response,
     geider_target_chlorophyll_ratio,
     linear_light_inhibition,
+    linear_light_saturation,
     smith_light_limitation
 using Agate.Library.Predation: holling_type_ii
 
 @testset "Library" begin
     @test holling_type_ii(1.0, 1.0) == 0.5
     @test exponential_light_limitation(33.0, 33.0) ≈ 1 - exp(-1)
+    @test linear_light_saturation(0.0, 10.0) == 0
+    @test linear_light_saturation(5.0, 10.0) == 0.5
+    @test linear_light_saturation(15.0f0, 10.0f0) === 1.0f0
     @test linear_light_inhibition(0.0, 10.0) == 1
     @test linear_light_inhibition(10.0, 10.0) == 0
     @test linear_light_inhibition(15.0, 10.0) == 0

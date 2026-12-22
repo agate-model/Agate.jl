@@ -32,14 +32,28 @@ function _bindings_from_refs(definition::CanonicalModelDefinition, refs::NamedTu
     )
 end
 
-function _canonical_target_elements(target::Symbol, reference_element::Symbol)
+function _resolve_product_pool(components, target, id, label)
+    primary = _resolve_pool(components, _product_pool(target), id, label)
+    target isa CoupledProduct || return primary
+    for name in (target.divert_to, keys(target.gains)..., keys(target.losses)...)
+        isnothing(name) && continue
+        hasproperty(components, name) ||
+            throw(ArgumentError("process :$id references unknown coupled pool :$name"))
+        pool = _resolve_pool(components, name, id, label)
+        name === target.divert_to &&
+            _validate_element(element(pool), element(primary), id, label)
+    end
+    return primary
+end
+
+function _canonical_target_elements(target::ProductTarget, reference_element::Symbol)
     return NamedTuple{(reference_element,)}((target,))
 end
 _canonical_target_elements(target::NamedTuple, _) = target
 
 function _canonical_product_targets(id, products, components, reference_element, label)
     isnothing(reference_element) &&
-        any(destination -> destination isa Symbol, values(products.destinations)) &&
+        any(destination -> destination isa ProductTarget, values(products.destinations)) &&
         throw(
             ArgumentError(
                 "process :$id $label uses scalar product destinations but its reference state has no element",
@@ -55,7 +69,7 @@ function _canonical_product_targets(id, products, components, reference_element,
     )
 
     for (name, elements) in pairs(targets), (target_element, target) in pairs(elements)
-        pool = _resolve_pool(components, target, id, "$label product :$name target")
+        pool = _resolve_product_pool(components, target, id, "$label product :$name target")
         _validate_element(
             element(pool), target_element, id, "$label product :$name target :$target"
         )
@@ -434,7 +448,7 @@ function process_facts(process::Mortality, id::Symbol, components::NamedTuple)
 end
 
 function process_facts(process::Remineralization, id::Symbol, components::NamedTuple)
-    destination = _resolve_pool(
+    destination = _resolve_product_pool(
         components, process.destination, id, "remineralization destination"
     )
     reference = element(destination)
