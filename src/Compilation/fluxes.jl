@@ -1,10 +1,14 @@
-"""Setup-time context shared by process lowering and static tendency compilation."""
-struct CompileContext{
+"""Setup-time context shared by process lowering and static tendency compilation.
+
+Lowering closures share the context by reference to avoid copying the full definition,
+layout and parameter plan. Constant fields prevent reassignment.
+"""
+mutable struct CompileContext{
     Definition<:CanonicalModelDefinition,Layout<:ModelLayout,Plan<:ParameterPlan
 }
-    definition::Definition
-    layout::Layout
-    plan::Plan
+    const definition::Definition
+    const layout::Layout
+    const plan::Plan
 end
 
 """
@@ -129,6 +133,8 @@ end
 flux_groups() = (; targets=Symbol[], terms=Dict{Symbol,Vector{FluxTerm}}())
 
 function add_flux!(groups, target, rate, weight)
+    # Group by target without compiling this insertion for every operand index.
+    @nospecialize rate weight
     terms = get!(groups.terms, target) do
         push!(groups.targets, target)
         return FluxTerm[]

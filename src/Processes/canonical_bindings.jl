@@ -1,7 +1,7 @@
 """Validated process instance in canonical model state.
 
 `semantic_facts` contains setup-only scientific decisions that compilation may trust. `binding_refs`
-contains dense references into the canonical model's ordered parameter-binding tuple, arranged
+contains dense references into the canonical model's ordered parameter-binding vector, arranged
 alongside the process/factor/product structure so lowering never reconstructs scientific paths.
 """
 struct CanonicalProcess{Process<:AbstractProcess,SemanticFacts,BindingRefs}

@@ -3,7 +3,7 @@
 """Setup-time canonical scientific model definition.
 
 `parameter_bindings` is the single ordered parameter-binding representation. Canonical
-processes carry dense references into this tuple so setup and lowering do not maintain a
+processes carry dense references into this vector so setup and lowering do not maintain a
 second path-key lookup representation.
 """
 struct CanonicalModelDefinition{

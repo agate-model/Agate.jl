@@ -63,12 +63,15 @@ function ode_problem(
         )
         return i
     end
-    tracer_tags = map(Val, tracer_names)
+    tracer_plan = prepare_ode_tracers(bgc, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
-    runtime_bgc = _runtime_bgc(bgc)
+
+    # Keep the solver closure small. It only reads the model and its diagnostic metadata.
+    model_ref = Ref(_runtime_bgc(bgc))
 
     function rhs!(du, u, runtime_values, t)
+        runtime_bgc = model_ref[]
         model = if isempty(active_map)
             runtime_bgc
         else
@@ -77,7 +80,7 @@ function ode_problem(
         end
         aux_values = ode_auxiliary_values(aux_source, t)
         ode_tendencies!(
-            du, model, tracer_tags, coordinates, u, aux_values, t, selected_diagnostics
+            du, model, tracer_plan, coordinates, u, aux_values, t, selected_diagnostics
         )
         zero_fixed_tendencies!(du, fixed_indices)
         return nothing
@@ -125,27 +128,37 @@ diagnostic_initial_state(u0, ::Tuple{}) = u0
 diagnostic_initial_state(u0, diagnostics) = vcat(u0, zeros(eltype(u0), length(diagnostics)))
 
 @inline function ode_tendencies!(
-    du, bgc, tracer_tags, coordinates, u, aux_values, t, diagnostics
+    du, bgc, tracer_plan, coordinates, u, aux_values, t, diagnostics
 )
-    expected = length(tracer_tags) + length(diagnostics)
+    expected = length(tracer_plan) + length(diagnostics)
     length(u) == length(du) == expected ||
         throw(DimensionMismatch("Expected $expected ODE state values."))
 
     # Only the tracer prefix of the state enters the equations and diagnostics.
-    state = ntuple(i -> u[i], Val(length(tracer_tags)))
-    x, y, z = coordinates
-    args = (x, y, z, t, state..., aux_values...)
-    ode_tracer_tendencies!(du, bgc, tracer_tags, 1, args)
+    state = ntuple(i -> u[i], Val(length(tracer_plan)))
+    # Avoid copying the parameterized model across the call to the generated equations.
+    @inline ode_tracer_tendencies!(du, bgc, tracer_plan, state, aux_values, coordinates, t)
 
     diagnostics === () && return nothing
     rates = values(diagnostics(bgc, state, aux_values))
-    return ode_diagnostic_tendencies!(du, rates, length(tracer_tags) + 1)
+    return ode_diagnostic_tendencies!(du, rates, length(tracer_plan) + 1)
 end
 
 @inline ode_diagnostic_tendencies!(du, ::Tuple{}, n) = nothing
 @inline function ode_diagnostic_tendencies!(du, rates::Tuple, n)
     du[n] = first(rates)
     return ode_diagnostic_tendencies!(du, Base.tail(rates), n + 1)
+end
+
+# Models without a shared rate plan retain their individual tracer equations.
+prepare_ode_tracers(bgc, names) = map(Val, names)
+
+@inline function ode_tracer_tendencies!(
+    du, bgc, tracer_tags::Tuple, state, aux_values, coordinates, t
+)
+    x, y, z = coordinates
+    args = (x, y, z, t, state..., aux_values...)
+    return ode_tracer_tendencies!(du, bgc, tracer_tags, 1, args)
 end
 
 @inline ode_tracer_tendencies!(du, bgc, ::Tuple{}, n, args) = nothing
