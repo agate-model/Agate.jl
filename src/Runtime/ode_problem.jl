@@ -66,9 +66,12 @@ function ode_problem(
     tracer_plan = prepare_ode_tracers(bgc, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)
     initial_state = diagnostic_initial_state(u0, selected_diagnostics)
-    runtime_bgc = _runtime_bgc(bgc)
+
+    # Keep the solver closure small. It only reads the model and its diagnostic metadata.
+    model_ref = Ref(_runtime_bgc(bgc))
 
     function rhs!(du, u, runtime_values, t)
+        runtime_bgc = model_ref[]
         model = if isempty(active_map)
             runtime_bgc
         else
@@ -133,7 +136,8 @@ diagnostic_initial_state(u0, diagnostics) = vcat(u0, zeros(eltype(u0), length(di
 
     # Only the tracer prefix of the state enters the equations and diagnostics.
     state = ntuple(i -> u[i], Val(length(tracer_plan)))
-    ode_tracer_tendencies!(du, bgc, tracer_plan, state, aux_values, coordinates, t)
+    # Avoid copying the parameterized model across the call to the generated equations.
+    @inline ode_tracer_tendencies!(du, bgc, tracer_plan, state, aux_values, coordinates, t)
 
     diagnostics === () && return nothing
     rates = values(diagnostics(bgc, state, aux_values))
