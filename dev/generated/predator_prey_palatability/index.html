@@ -3,13 +3,13 @@
 using Agate: Onyx
 
 using Agate.Introspection: interaction_matrix, tracer_names
-using Agate.Library.Light
 using OceanBioME
 using OceanBioME: Biogeochemistry
 using Oceananigans
 using Oceananigans.Fields: FunctionField
 using Oceananigans.Units
-using CairoMakie</code></pre><h2 id="Loading-documentation-helper-functions"><a class="docs-heading-anchor" href="#Loading-documentation-helper-functions">Loading documentation helper functions</a><a id="Loading-documentation-helper-functions-1"></a><a class="docs-heading-anchor-permalink" href="#Loading-documentation-helper-functions" title="Permalink"></a></h2><p>The <a href="../plotting_helpers/#plotting_helpers">documentation plotting helpers</a> load and plot saved tracer time series.</p><pre><code class="language-julia hljs">include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
+using CairoMakie</code></pre><h2 id="Loading-documentation-helper-functions"><a class="docs-heading-anchor" href="#Loading-documentation-helper-functions">Loading documentation helper functions</a><a id="Loading-documentation-helper-functions-1"></a><a class="docs-heading-anchor-permalink" href="#Loading-documentation-helper-functions" title="Permalink"></a></h2><p>The light helper prescribes seasonal PAR at a fixed depth.</p><pre><code class="language-julia hljs">include(pkgdir(Agate, &quot;examples&quot;, &quot;light_helpers.jl&quot;))
+using .AgateExampleLight: CyclicalPAR</code></pre><p>The <a href="../plotting_helpers/#plotting_helpers">documentation plotting helpers</a> load and plot saved tracer time series.</p><pre><code class="language-julia hljs">include(pkgdir(Agate, &quot;examples&quot;, &quot;plotting_helpers.jl&quot;))
 using .AgateExamplePlots: load_box_timeseries, plot_tracer_timeseries
 </code></pre><h2 id="Construct-the-ecosystem-configurations"><a class="docs-heading-anchor" href="#Construct-the-ecosystem-configurations">Construct the ecosystem configurations</a><a id="Construct-the-ecosystem-configurations-1"></a><a class="docs-heading-anchor-permalink" href="#Construct-the-ecosystem-configurations" title="Permalink"></a></h2><pre><code class="language-julia hljs">default_bgc = Onyx.construct()
 default_pal = interaction_matrix(default_bgc, :palatability_matrix)</code></pre><p>The default configuration uses the model&#39;s allometric palatability calculation. By default, predators prefer prey that are 10 times smaller than themselves (<code>Vopt = 10</code>). Palatability contributes to the consumer&#39;s total effective food concentration and to allocation of its shared ingestion capacity among prey. Onyx uses proportional allocation (<code>switching_exponent = 1</code>) by default.</p><p>Instead, we will change that optimum to <code>Vopt = 5</code> for the two zooplankton consumers. Vector parameters can be overridden by plankton SizeClass name, so only the relevant entries need to be supplied. Omitted entries are filled from the model defaults.</p><pre><code class="language-julia hljs">vopt_bgc = Onyx.construct(; parameters=(; optimum_predator_prey_ratio=(Z_1=5.0, Z_2=5.0)))
@@ -59,7 +59,7 @@ Label(matrix_fig[0, 1:4], &quot;Predator-prey palatability&quot;; fontsize=22)
 
 save(&quot;predator_prey_palatability_matrices.png&quot;, matrix_fig; px_per_unit=1)
 
-matrix_fig</code></pre><p><img src="../predator_prey_palatability-18.png" alt/></p><h2 id="Run-each-configuration-in-a-box-model"><a class="docs-heading-anchor" href="#Run-each-configuration-in-a-box-model">Run each configuration in a box model</a><a id="Run-each-configuration-in-a-box-model-1"></a><a class="docs-heading-anchor-permalink" href="#Run-each-configuration-in-a-box-model" title="Permalink"></a></h2><pre><code class="language-julia hljs">function run_box_model(bgc, filename)
+matrix_fig</code></pre><p><img src="../predator_prey_palatability-20.png" alt/></p><h2 id="Run-each-configuration-in-a-box-model"><a class="docs-heading-anchor" href="#Run-each-configuration-in-a-box-model">Run each configuration in a box model</a><a id="Run-each-configuration-in-a-box-model-1"></a><a class="docs-heading-anchor-permalink" href="#Run-each-configuration-in-a-box-model" title="Permalink"></a></h2><pre><code class="language-julia hljs">function run_box_model(bgc, filename)
     grid = BoxModelGrid()
     clock = Clock(; time=zero(grid))
     PAR = FunctionField{Center,Center,Center}(CyclicalPAR(-10), grid; clock)
@@ -89,22 +89,22 @@ vopt_filename = run_box_model(vopt_bgc, &quot;predator_prey_palatability_vopt5.j
 custom_filename = run_box_model(custom_bgc, &quot;predator_prey_palatability_custom.jld2&quot;)
 
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (2.752 seconds)
+[ Info:     ... simulation initialization complete (1.397 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (946.394 ms).
-[ Info: Simulation is stopping after running for 8.358 seconds.
+[ Info:     ... initial time step complete (398.699 ms).
+[ Info: Simulation is stopping after running for 5.136 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (10.527 ms)
+[ Info:     ... simulation initialization complete (6.683 ms)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (223.059 μs).
-[ Info: Simulation is stopping after running for 3.992 seconds.
+[ Info:     ... initial time step complete (130.934 μs).
+[ Info: Simulation is stopping after running for 2.562 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (2.304 seconds)
+[ Info:     ... simulation initialization complete (1.061 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (918.159 ms).
-[ Info: Simulation is stopping after running for 7.278 seconds.
+[ Info:     ... initial time step complete (404.718 ms).
+[ Info: Simulation is stopping after running for 4.144 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 </code></pre><h2 id="Load-the-output-time-series"><a class="docs-heading-anchor" href="#Load-the-output-time-series">Load the output time series</a><a id="Load-the-output-time-series-1"></a><a class="docs-heading-anchor-permalink" href="#Load-the-output-time-series" title="Permalink"></a></h2><p>Read one saved time series per tracer.</p><pre><code class="language-julia hljs">tracer_syms = tracer_names(default_bgc)
 times, default_timeseries = load_box_timeseries(default_filename, tracer_syms)
@@ -124,4 +124,4 @@ _, custom_timeseries = load_box_timeseries(custom_filename, tracer_syms)</code><
 )
 save(&quot;predator_prey_palatability_simulation.png&quot;, simulation_fig; px_per_unit=1)
 
-simulation_fig</code></pre><p><img src="../predator_prey_palatability-25.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../size_structure/">« Size structure</a><a class="docs-footer-nextpage" href="../named_pfts/">Comparing phytoplankton light strategies »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Tuesday 22 December 2026 18:11">Tuesday 22 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+simulation_fig</code></pre><p><img src="../predator_prey_palatability-27.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../size_structure/">« Size structure</a><a class="docs-footer-nextpage" href="../named_pfts/">Comparing phytoplankton light strategies »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Tuesday 22 December 2026 19:56">Tuesday 22 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
