@@ -9,14 +9,7 @@ function process_rate_specs(
     for source in _realize_participants(process.sources, layout)
         binding_refs = getproperty(named.binding_refs.process, source.component)
         positions = (source=source.position, destination=destination.position)
-        rate = RateOp(
-            process.formulation,
-            (
-                input_operand(layout, source.tracer),
-                parameter_operand(binding_refs.rate, context),
-            );
-            factors=_factor_ops(context, named, positions),
-        )
+        rate = _qualified_rate(named, context, positions, binding_refs, (source.tracer,))
         routes = (source.tracer => Weight{-1}(), destination.tracer => Weight{1}())
         push!(rates, RateSpec(rate, (source=source.tracer,), routes))
     end

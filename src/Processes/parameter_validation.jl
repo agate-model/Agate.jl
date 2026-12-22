@@ -289,7 +289,8 @@ function parameter_constraints(
             )
         end
         refs = named.binding_refs.process
-        for group_refs in (all(ref -> ref isa Int, values(refs)) ? (refs,) : values(refs))
+        groups = isnothing(_binding_role(named.process)) ? (refs,) : values(refs)
+        for group_refs in groups
             _append_ordered_constraints!(
                 constraints,
                 definition,
