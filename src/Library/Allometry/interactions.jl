@@ -119,6 +119,43 @@ function allometric_palatability_unimodal_protection(
 end
 
 """
+    allometric_palatability_log_gaussian(prey, predator; maximum_palatability=1,
+                                         minimum_palatability=0, minimum_diameter_ratio=0)
+
+Evaluate a Gaussian preference in log volume ratio with prey protection.
+
+!!! formulation
+    ```math
+    r = d_{\\mathrm{pred}} / d_{\\mathrm{prey}}, \\qquad
+    p = A(1-P) \\exp\\left[-\\beta\\left(3\\ln(r/r^*)\\right)^2\\right].
+    ```
+
+    The factor three converts the positive diameter ratios ``r`` and ``r^*``
+    to log volume space. The predator's specificity ``\\beta \\ge 0`` sets
+    the width. At zero specificity all eligible prey have preference
+    ``A(1-P)``, where ``A`` is `maximum_palatability` and ``P`` is prey protection.
+
+Return zero when ``r`` is below `minimum_diameter_ratio` or ``p`` is below
+`minimum_palatability`. Both cutoffs are inclusive at equality.
+"""
+@inline function allometric_palatability_log_gaussian(
+    prey::PalatabilityPreyParameters,
+    predator::PalatabilityPredatorParameters;
+    maximum_palatability=1,
+    minimum_palatability=0,
+    minimum_diameter_ratio=0,
+)
+    ratio = predator.diameter / prey.diameter
+    distance = 3 * log(ratio / predator.optimum_predator_prey_ratio)
+    peak = maximum_palatability * (one(prey.protection) - prey.protection)
+    palatability = peak * exp(-predator.specificity * distance^2)
+    if ratio < minimum_diameter_ratio || palatability < minimum_palatability
+        return zero(palatability)
+    end
+    return palatability
+end
+
+"""
     palatability_matrix_allometric_axes(T, diameters; optimum_predator_prey_ratio,
                                         specificity, protection,
                                         consumer_indices, prey_indices,

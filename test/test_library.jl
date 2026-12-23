@@ -4,7 +4,10 @@ using ForwardDiff
 
 using Agate.Library.Allometry:
     AllometricParam,
+    PalatabilityPredatorParameters,
+    PalatabilityPreyParameters,
     SplitPowerLaw,
+    allometric_palatability_log_gaussian,
     allometric_scaling_power,
     palatability_matrix_allometric_axes,
     resolve_diameter_indexed_vector,
@@ -59,6 +62,20 @@ end
     @test_throws ArgumentError resolve_diameter_indexed_vector(
         Float64, diameters, (true,), 3.0; default=0.0
     )
+end
+
+@testset "Log-Gaussian palatability" begin
+    function preference(ratio, specificity; protection=zero(ratio), kwargs...)
+        prey = PalatabilityPreyParameters(one(ratio), protection)
+        predator = PalatabilityPredatorParameters(ratio, oftype(ratio, 10), specificity)
+        return allometric_palatability_log_gaussian(prey, predator; kwargs...)
+    end
+    @test preference(10.0f0, 0.5f0; protection=0.25f0) === 0.75f0
+    @test preference(5.0, 0.5) ≈ preference(20.0, 0.5) ≈ exp(-0.5 * log(8)^2)
+    @test iszero(preference(5.0, 0.5; minimum_palatability=0.2))
+    @test iszero(preference(4.0, 0.0; minimum_diameter_ratio=5))
+    @test preference(5.0, 0.0; maximum_palatability=0.1, minimum_diameter_ratio=5) == 0.1
+    @test ForwardDiff.derivative(β -> preference(20.0, β), 0.0) ≈ -log(8)^2
 end
 
 @testset "Split power-law allometry" begin
