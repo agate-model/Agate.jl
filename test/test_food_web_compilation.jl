@@ -377,6 +377,7 @@ end
     state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, B_1=1.0)
     expected = (POM_1=-21 / 26, POM_2=-7 / 26, POM_3=-3 / 26, B_1=47 / 130, N=54 / 65)
     t = test_tendencies(bgc, state, expected)
+    @test initial_rhs(Agate.Runtime.ode_problem(bgc, state, 1.0)) == collect(values(t))
     @test -(t.POM_1 + t.POM_2 + t.POM_3) < 2.0
     @test isapprox(sum(values(t)), 0.0; atol=1e-14)
 
@@ -514,6 +515,17 @@ end
         @test_throws ArgumentError construct(
             definition; parameter_overrides=(threshold=-1.0,)
         )
+
+        # Changing only the second consumer's diet must update its own food totals.
+        diet = Agate.Runtime.active_parameters(bgc; palatability=((:Z_2, :P_2),))
+        problem = Agate.Runtime.ode_problem(
+            bgc, state, 1.0; p=diet.values, active_parameters=diet
+        )
+        for p in ([1.0], [0.5])
+            model = Agate.Runtime.parameterized(bgc, p; active_parameters=diet)
+            @test initial_rhs(problem, p) == collect(values(model_tendencies(model, state)))
+        end
+
         active = Agate.Runtime.active_parameters(bgc; threshold=(:Z_1,))
         function gain(m)
             updated = Agate.Runtime.parameterized(bgc, [m]; active_parameters=active)

@@ -149,8 +149,12 @@ end
 
 @inline function (rate::RateOp)(bgc, args)
     values = operand_values(rate.operands, bgc, args)
-    value = process_rate(rate.formulation, values...)
-    return apply_rate_factors(rate.factors, bgc, args, value)
+    return _rate_value(rate.formulation, rate.factors, bgc, args, values)
+end
+
+@inline function _rate_value(formulation, factors, bgc, args, values)
+    value = process_rate(formulation, values...)
+    return apply_rate_factors(factors, bgc, args, value)
 end
 
 """Static multiplicative flux weight with sign encoded in the type."""

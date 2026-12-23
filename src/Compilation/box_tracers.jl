@@ -50,23 +50,57 @@ function box_tracers(processes::AbstractVector, equations::NamedTuple)
     return BoxTracers{Tuple(Tuple(groups[name]) for name in names)}()
 end
 
+# Only singleton reductions are fully identified by their type, including the
+# exponent, ordered input indices and parameter slots. Values live for one RHS call.
+_is_static_sum(T) = T <: ProductPowerSumOp && Base.issingletontype(T)
+
+function _box_rate_expression!(body, sums, term, rate_type)
+    rate_type <: RateOp || return :($term.rate(bgc, args))
+    operands = fieldtypes(fieldtype(rate_type, :operands))
+    any(_is_static_sum, operands) || return :($term.rate(bgc, args))
+    rate = gensym(:op)
+    push!(body.args, :($rate = $term.rate))
+    values = map(eachindex(operands)) do i
+        op = operands[i]
+        value = :(operand_value($rate.operands[$i], bgc, args))
+        _is_static_sum(op) || return value
+        return get!(sums, op) do
+            name = gensym(:total)
+            push!(body.args, :($name = $value))
+            return name
+        end
+    end
+    return :(_rate_value($rate.formulation, $rate.factors, bgc, args, ($(values...),)))
+end
+
+@inline function ode_tracer_tendencies!(
+    du, bgc, plan::BoxTracers, state, aux_values, coordinates, t
+)
+    # Pass the equation type through wrappers without copying the model into a new call.
+    return @inline _box_tendencies!(du, bgc, plan, state, aux_values, typeof(bgc.equations))
+end
+
 # Emit one local per event, leaving the scientific calculations to the original
 # rate and weight operators. Locals belong to a single call, including during AD.
-@generated function ode_tracer_tendencies!(
-    du, bgc, ::BoxTracers{Indices}, state, aux_values, coordinates, t
-) where {Indices}
+@generated function _box_tendencies!(
+    du, bgc, ::BoxTracers{Indices}, state, aux_values, ::Type{Equations}
+) where {Indices,Equations}
     # Concatenating long tuples at runtime allocates on large boxes.
     inputs = [:(state[$i]) for i in eachindex(Indices)]
     append!(inputs, [:(aux_values[$i]) for i in 1:fieldcount(aux_values)])
     body = Expr(:block, :(args = ($(inputs...),)))
     rates = Dict{Int,Symbol}()
+    sums = Dict{DataType,Symbol}()
     for (i, indices) in enumerate(Indices)
         fluxes = Expr[]
         for (j, index) in enumerate(indices)
             term = :(bgc.equations[$i].terms[$j])
             if !haskey(rates, index)
+                terms = fieldtype(fieldtype(Equations, i), :terms)
+                rate_type = fieldtype(fieldtype(terms, j), :rate)
+                value = _box_rate_expression!(body, sums, term, rate_type)
                 rates[index] = gensym(:rate)
-                push!(body.args, :($(rates[index]) = $term.rate(bgc, args)))
+                push!(body.args, :($(rates[index]) = $value))
             end
             push!(fluxes, :(apply_weight($term.weight, bgc, args, $(rates[index]))))
         end
