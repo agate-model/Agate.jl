@@ -1,5 +1,5 @@
 function _consumption_rate(
-    formulation::PreferentialGrazing,
+    formulation::Union{PreferentialGrazing,IvlevGrazing},
     binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
@@ -10,45 +10,27 @@ function _consumption_rate(
     shared_operands::Tuple,
 )
     inventory_operand = input_operand(context.layout, inventory)
+    response = if formulation isa IvlevGrazing
+        binding_refs.ivlev_coefficient
+    else
+        binding_refs.half_saturation
+    end
     common_operands = (
         input_operand(context.layout, consumer),
         parameter_operand(binding_refs.maximum_rate, context, axis_positions),
-        parameter_operand(binding_refs.half_saturation, context, axis_positions),
+        parameter_operand(response, context, axis_positions),
         parameter_operand(binding_refs.palatability, context, axis_positions),
         shared_operands...,
     )
-    reference_operands = if formulation.switching_exponent == 1
-        ()
-    else
-        (input_operand(context.layout, reference_resource),)
-    end
+    reference_operands =
+        if formulation isa IvlevGrazing || formulation.switching_exponent == 1
+            ()
+        else
+            (input_operand(context.layout, reference_resource),)
+        end
     operands = (inventory_operand, reference_operands..., common_operands...)
     rate_factors = _factor_ops(context, named, axis_positions)
     return RateOp(formulation, operands; factors=rate_factors)
-end
-
-function _consumption_rate(
-    formulation::IvlevGrazing,
-    binding_refs,
-    context::CompileContext,
-    named::CanonicalProcess,
-    inventory::Symbol,
-    _reference_resource::Symbol,
-    consumer::Symbol,
-    axis_positions::NamedTuple,
-    shared_operands::Tuple,
-)
-    operands = (
-        input_operand(context.layout, inventory),
-        input_operand(context.layout, consumer),
-        parameter_operand(binding_refs.maximum_rate, context, axis_positions),
-        parameter_operand(binding_refs.ivlev_coefficient, context, axis_positions),
-        parameter_operand(binding_refs.palatability, context, axis_positions),
-        shared_operands...,
-    )
-    return RateOp(
-        formulation, operands; factors=_factor_ops(context, named, axis_positions)
-    )
 end
 
 function _consumption_rate(
@@ -300,15 +282,27 @@ function process_rate_specs(
     append_rates! = _consumption_rate_appender(formulation)
     rates = RateSpec[]
 
-    excluded =
-        named.process.fixed_links ? context.excluded_links[process_id(named)] : nothing
+    if named.process.fixed_links
+        binding = context.definition.parameter_bindings[binding_refs.palatability]
+        lookup = _parameter_lookup(context.plan, binding.parameter)
+        diet = getproperty(context.parameters, binding.parameter)
+        prior = getproperty(context.prior_parameters, binding.parameter)
+        omitted = Set{Tuple{Int,Int}}()
+    end
     for consumer in consumers
-        eligible = if isnothing(excluded)
-            resources
-        else
+        eligible = if named.process.fixed_links
             filter(resources) do resource
-                return (consumer.position.entity, resource.position.entity) ∉ excluded
+                indices = lookup(consumer.position.entity, resource.position.entity).indices
+                absent = iszero(diet[indices...])
+                if prior !== diet && absent != iszero(prior[indices...])
+                    throw(ArgumentError("fixed grazing links cannot depend on pruned drivers"))
+                end
+                absent || return true
+                push!(omitted, indices)
+                return false
             end
+        else
+            resources
         end
         isempty(eligible) && continue
         shared_operands = _shared_consumption_operands(
@@ -329,5 +323,11 @@ function process_rate_specs(
         end
     end
 
+    if named.process.fixed_links && !isempty(omitted)
+        push!(
+            context.excluded_links,
+            ExcludedLinks(process_id(named), binding.parameter, omitted),
+        )
+    end
     return Tuple(rates)
 end

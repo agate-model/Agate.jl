@@ -326,16 +326,12 @@ function process_facts(process::Consumption, id::Symbol, components::NamedTuple)
         )
 
         if process.assimilation_basis === :consumer
-            for inventories in (resource_element_states, consumer_element_states)
-                for (name, materials) in pairs(inventories)
-                    reference = materials[reference_element]
-                    all(state -> state.state === reference.state, values(materials)) ||
-                        throw(
-                            ArgumentError(
-                                "process :$id requires fixed composition for :$name"
-                            ),
-                        )
-                end
+            for inventories in (resource_element_states, consumer_element_states),
+                (name, materials) in pairs(inventories)
+
+                allequal(values(materials)) || throw(
+                    ArgumentError("process :$id requires fixed composition for :$name")
+                )
             end
         else
             for (resource, source) in pairs(resource_element_states)

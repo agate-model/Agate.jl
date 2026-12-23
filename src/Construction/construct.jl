@@ -205,35 +205,27 @@ function _construct_process_definition(
     parameter_plan = build_parameter_plan(canonical, layout)
     # Only fixed grazing needs resolved parameters before lowering.
     fixed = any(values(canonical.processes)) do named
-        return named.process isa Processes.Consumption && named.process.fixed_links
+        return named.process isa Processes.Grazing && named.process.fixed_links
     end
     prepare(layout) = _prepare_parameter_realization(
         canonical, layout, parameter_plan, parameter_overrides; derivation_owner
     )
-    function prepare_links(layout)
-        fixed || return nothing, nothing, ()
-        realization = prepare(layout)
-        omissions, checks = Processes.fixed_grazing_links(
-            canonical, layout, parameter_plan, realization.values
-        )
-        return realization, omissions, checks
+    function lower(layout, prior=nothing)
+        realization = fixed ? prepare(layout) : nothing
+        parameters = fixed ? realization.values : nothing
+        original = isnothing(prior) ? parameters : prior.values
+        context = CompileContext(canonical, layout, parameter_plan, parameters, original)
+        rates = model_rate_specs_by_process(context)
+        return rates, realization, context.excluded_links
     end
-    prepared, excluded, link_constraints = prepare_links(layout)
     # A declared factor needs its driver only when its process realizes rates.
-    rate_specs_by_process = model_rate_specs_by_process(
-        CompileContext(canonical, layout, parameter_plan, excluded)
-    )
+    rate_specs_by_process, prepared, excluded = lower(layout)
     required_drivers = _active_drivers(canonical, rate_specs_by_process)
     if required_drivers != auxiliary_fields
         # Pruning shifts input operands but leaves parameter axes intact.
         auxiliary_fields = required_drivers
         layout = with_auxiliary_fields(layout, auxiliary_fields)
-        prepared, updated, link_constraints = prepare_links(layout)
-        updated == excluded ||
-            throw(ArgumentError("fixed grazing links cannot depend on pruned drivers"))
-        rate_specs_by_process = model_rate_specs_by_process(
-            CompileContext(canonical, layout, parameter_plan, excluded)
-        )
+        rate_specs_by_process, prepared, excluded = lower(layout, prepared)
     end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
@@ -241,11 +233,8 @@ function _construct_process_definition(
     tracer_names = layout.tracer_order
     isnothing(prepared) && (prepared = prepare(layout))
     resolved_parameters = prepared.values
-    constraints = if isempty(link_constraints)
-        prepared.constraints
-    else
-        (link_constraints..., prepared.constraints...)
-    end
+    constraints =
+        isempty(excluded) ? prepared.constraints : (excluded..., prepared.constraints...)
     explicit_override_keys = prepared.explicit_override_keys
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)

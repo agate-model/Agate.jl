@@ -1,7 +1,7 @@
 using SciMLBase: ODEFunction, ODEProblem
 using SymbolicIndexingInterface: SymbolCache
 
-using ..Processes: ExcludedLinks
+using ..Processes: ExcludedLinks, excluded_slots
 
 # A remade problem can supply a new p without calling ode_problem again.
 # Only selected entries corresponding to omitted links need a runtime check.
@@ -11,9 +11,7 @@ function _excluded_link_slots(bgc, active)
     slots = Int[]
     for links in get(bgc.metadata, :parameter_constraints, ())
         links isa ExcludedLinks || continue
-        for slot in get(selection, links.parameter, ())
-            slot.indices in links.indices && push!(slots, slot.active_index)
-        end
+        append!(slots, excluded_slots(links, selection))
     end
     return isempty(slots) ? () : slots
 end
