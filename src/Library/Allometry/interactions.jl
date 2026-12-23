@@ -3,38 +3,6 @@
 # -----------------------------------------------------------------------------
 
 """
-    PalatabilityPreyParameters(diameter, protection)
-
-Prey traits used by allometric palatability kernels.
-
-# Fields
-- `diameter`: prey equivalent spherical diameter.
-- `protection`: dimensionless prey protection factor, where `0` means no
-  protection and `1` means complete protection in the protected palatability
-  kernel.
-"""
-struct PalatabilityPreyParameters{T1<:Number,T2<:Number}
-    diameter::T1
-    protection::T2
-end
-
-"""
-    PalatabilityPredatorParameters(diameter, optimum_predator_prey_ratio, specificity)
-
-Predator traits used by allometric palatability kernels.
-
-# Fields
-- `diameter`: predator equivalent spherical diameter.
-- `optimum_predator_prey_ratio`: preferred predator:prey diameter ratio.
-- `specificity`: sharpness of the unimodal prey-size preference.
-"""
-struct PalatabilityPredatorParameters{T1<:Number,T2<:Number,T3<:Number}
-    diameter::T1
-    optimum_predator_prey_ratio::T2
-    specificity::T3
-end
-
-"""
     allometric_scaling_power(a, b, diameter)
 
 Evaluate a power-law allometric scaling against spherical cell volume.
@@ -62,64 +30,34 @@ Evaluate a power-law allometric scaling against spherical cell volume.
 end
 
 """
-    allometric_palatability_unimodal(prey, predator)
+    allometric_palatability_unimodal(prey_diameter, predator_diameter;
+                                      optimum_predator_prey_ratio, specificity, protection=0)
 
-Compute unimodal allometric palatability from predator and prey diameters.
+Compute unimodal size-based palatability with optional prey protection.
 
 !!! formulation
     ```math
-    \\eta = \\left[1 + \\left(\\frac{d_{pred}}{d_{prey}} - \\rho^*\\right)^2\\right]^{-\\sigma}
+    r = d_{\\mathrm{pred}} / d_{\\mathrm{prey}}, \\qquad
+    p = (1-P)\\left[1+(r-\\rho^*)^2\\right]^{-s}.
     ```
 
-    where ``d_{pred}`` and ``d_{prey}`` are predator and prey diameters,
-    ``\\rho^*`` is the optimum predator:prey diameter ratio, and ``\\sigma`` is
-    the specificity parameter.
-
-# Arguments
-- `prey`: `PalatabilityPreyParameters(diameter, protection)`.
-- `predator`: `PalatabilityPredatorParameters(diameter, optimum_predator_prey_ratio, specificity)`.
+    Both diameters must be positive and use the same units. The preferred
+    diameter ratio ``\\rho^*`` is `optimum_predator_prey_ratio` (positive),
+    ``s`` is `specificity` (nonnegative) and ``P`` is `protection` in [0, 1].
+    Zero protection leaves the response unchanged. Full protection gives zero.
 """
 @inline function allometric_palatability_unimodal(
-    prey::PalatabilityPreyParameters, predator::PalatabilityPredatorParameters
+    prey_diameter, predator_diameter; optimum_predator_prey_ratio, specificity, protection=0
 )
-    ratio = predator.diameter / prey.diameter
-    width = one(ratio) + (ratio - predator.optimum_predator_prey_ratio)^2
-    return one(width) / width^predator.specificity
+    ratio = predator_diameter / prey_diameter
+    width = one(ratio) + (ratio - optimum_predator_prey_ratio)^2
+    return (one(width) / width^specificity) * (one(protection) - protection)
 end
 
 """
-    allometric_palatability_unimodal_protection(prey, predator)
-
-Compute unimodal size-based palatability with multiplicative prey protection:
-
-```math
-\\begin{aligned}
-r &= \\frac{d_{\\mathrm{pred}}}{d_{\\mathrm{prey}}}, \\\\
-\\eta &= (1-p)\\left[1+(r-\\rho^*)^2\\right]^{-\\sigma}.
-\\end{aligned}
-```
-
-``d_{\\mathrm{pred}}`` and ``d_{\\mathrm{prey}}`` are predator and prey diameters,
-``\\rho^*`` is the preferred predator-to-prey diameter ratio,
-``\\sigma`` is specificity, and ``p`` is `prey.protection`.
-Zero protection leaves palatability unchanged; ``p=1`` gives zero palatability.
-
-The size-preference response is an Agate-specific simplification of the
-size-dependent grazing formulation used in Darwin3.
-
-!!! note "Domain"
-    Protection ``p`` is a fraction in ``[0,1]``, the preferred size ratio
-    ``\\rho^*`` is positive, and specificity ``\\sigma`` is nonnegative.
-"""
-function allometric_palatability_unimodal_protection(
-    prey::PalatabilityPreyParameters, predator::PalatabilityPredatorParameters
-)
-    base = allometric_palatability_unimodal(prey, predator)
-    return base * (one(prey.protection) - prey.protection)
-end
-
-"""
-    allometric_palatability_log_gaussian(prey, predator; maximum_palatability=1,
+    allometric_palatability_log_gaussian(prey_diameter, predator_diameter;
+                                         optimum_predator_prey_ratio, specificity,
+                                         protection=0, maximum_palatability=1,
                                          minimum_palatability=0, minimum_diameter_ratio=0)
 
 Evaluate a Gaussian preference in log volume ratio with prey protection.
@@ -127,28 +65,34 @@ Evaluate a Gaussian preference in log volume ratio with prey protection.
 !!! formulation
     ```math
     r = d_{\\mathrm{pred}} / d_{\\mathrm{prey}}, \\qquad
-    p = A(1-P) \\exp\\left[-\\beta\\left(3\\ln(r/r^*)\\right)^2\\right].
+    p = A(1-P) \\exp\\left[-\\beta\\left(3\\ln(r/\\rho^*)\\right)^2\\right].
     ```
 
-    The factor three converts the positive diameter ratios ``r`` and ``r^*``
-    to log volume space. The predator's specificity ``\\beta \\ge 0`` sets
-    the width. At zero specificity all eligible prey have preference
-    ``A(1-P)``, where ``A`` is `maximum_palatability` and ``P`` is prey protection.
+    Use positive diameters in the same units and a positive preferred diameter
+    ratio ``\\rho^*`` (`optimum_predator_prey_ratio`). The factor three converts
+    diameter ratios to log volume space. Nonnegative `specificity` ``\\beta``
+    sets the width. At zero specificity all eligible prey have preference
+    ``A(1-P)``, where ``A`` is the nonnegative `maximum_palatability` and
+    ``P`` is `protection` in [0, 1].
 
-Return zero when ``r`` is below `minimum_diameter_ratio` or ``p`` is below
-`minimum_palatability`. Both cutoffs are inclusive at equality.
+Return zero when the actual ratio ``r`` is below `minimum_diameter_ratio` or the
+protected value ``p`` is below `minimum_palatability`. Both thresholds are
+nonnegative and retain equality.
 """
 @inline function allometric_palatability_log_gaussian(
-    prey::PalatabilityPreyParameters,
-    predator::PalatabilityPredatorParameters;
+    prey_diameter,
+    predator_diameter;
+    optimum_predator_prey_ratio,
+    specificity,
+    protection=0,
     maximum_palatability=1,
     minimum_palatability=0,
     minimum_diameter_ratio=0,
 )
-    ratio = predator.diameter / prey.diameter
-    distance = 3 * log(ratio / predator.optimum_predator_prey_ratio)
-    peak = maximum_palatability * (one(prey.protection) - prey.protection)
-    palatability = peak * exp(-predator.specificity * distance^2)
+    ratio = predator_diameter / prey_diameter
+    distance = 3 * log(ratio / optimum_predator_prey_ratio)
+    peak = maximum_palatability * (one(protection) - protection)
+    palatability = peak * exp(-specificity * distance^2)
     if ratio < minimum_diameter_ratio || palatability < minimum_palatability
         return zero(palatability)
     end
@@ -159,7 +103,7 @@ end
     palatability_matrix_allometric_axes(T, diameters; optimum_predator_prey_ratio,
                                         specificity, protection,
                                         consumer_indices, prey_indices,
-                                        palatability_fn=allometric_palatability_unimodal_protection)
+                                        palatability_rule=allometric_palatability_unimodal)
 
 Build a consumer-by-prey palatability matrix from allometric traits.
 
@@ -168,7 +112,7 @@ Build a consumer-by-prey palatability matrix from allometric traits.
     M_{ij} = \\eta(prey_j, consumer_i)
     ```
 
-    where ``\\eta`` is `palatability_fn`. Only rows from `consumer_indices` and
+    where ``\\eta`` is `palatability_rule`. Only rows from `consumer_indices` and
     columns from `prey_indices` are materialized, so the returned matrix has size
     `length(consumer_indices) × length(prey_indices)`.
 
@@ -180,7 +124,9 @@ Build a consumer-by-prey palatability matrix from allometric traits.
 - `protection`: full vector of prey protection parameters.
 - `consumer_indices`: source indices for matrix rows.
 - `prey_indices`: source indices for matrix columns.
-- `palatability_fn`: callable mapping prey and predator trait structs to a scalar.
+- `palatability_rule`: callable returning a scalar for each pair. It receives
+  `(prey_diameter, predator_diameter; optimum_predator_prey_ratio, specificity, protection)`.
+  Pass a zero protection vector for unprotected prey.
 """
 function palatability_matrix_allometric_axes(
     ::Type{T},
@@ -190,7 +136,7 @@ function palatability_matrix_allometric_axes(
     protection::AbstractVector{T},
     consumer_indices,
     prey_indices,
-    palatability_fn=allometric_palatability_unimodal_protection,
+    palatability_rule=allometric_palatability_unimodal,
 ) where {T<:Real}
     n = length(diameters)
     for (name, values) in (
@@ -208,20 +154,25 @@ function palatability_matrix_allometric_axes(
         T[optimum_predator_prey_ratio[i] for i in consumer_indices],
         T[specificity[i] for i in consumer_indices],
         T[protection[i] for i in prey_indices],
-        palatability_fn,
+        palatability_rule,
     )
 end
 
 # Both full-SizeClass and role-indexed inputs use the same numerical kernel.
 function _palatability_matrix(
-    consumers, prey, ratios, specificity, protection, palatability_fn
+    consumers, prey, ratios, specificity, protection, palatability_rule
 )
     # Broadcast consumer columns against prey rows without indexing individual traits.
     return broadcast(
         consumers, ratios, specificity, reshape(prey, 1, :), reshape(protection, 1, :)
     ) do predator_diameter, ratio, specificity, prey_diameter, protection
-        predator = PalatabilityPredatorParameters(predator_diameter, ratio, specificity)
-        resource = PalatabilityPreyParameters(prey_diameter, protection)
-        return oftype(ratio, palatability_fn(resource, predator))
+        value = palatability_rule(
+            prey_diameter,
+            predator_diameter;
+            optimum_predator_prey_ratio=ratio,
+            specificity,
+            protection,
+        )
+        return oftype(ratio, value)
     end
 end

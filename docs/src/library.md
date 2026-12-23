@@ -69,5 +69,6 @@ Agate.Library.Remineralization.linear_remineralization
 ```@docs
 Agate.Library.Allometry.PowerLaw
 Agate.Library.Allometry.SplitPowerLaw
-Agate.Library.Allometry.allometric_palatability_unimodal_protection
+Agate.Library.Allometry.allometric_palatability_unimodal
+Agate.Library.Allometry.allometric_palatability_log_gaussian
 ```

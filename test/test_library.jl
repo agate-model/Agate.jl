@@ -4,10 +4,9 @@ using ForwardDiff
 
 using Agate.Library.Allometry:
     AllometricParam,
-    PalatabilityPredatorParameters,
-    PalatabilityPreyParameters,
     SplitPowerLaw,
     allometric_palatability_log_gaussian,
+    allometric_palatability_unimodal,
     allometric_scaling_power,
     palatability_matrix_allometric_axes,
     resolve_diameter_indexed_vector,
@@ -50,30 +49,39 @@ end
     diameters = (1.0, 2.0)
     @test resolve_diameter_indexed_vector(Float64, diameters, (2,), 3.0; default=0.0) ==
         [0.0, 3.0]
-    @test palatability_matrix_allometric_axes(
+    matrix(protection; kwargs...) = palatability_matrix_allometric_axes(
         Float64,
         diameters;
         optimum_predator_prey_ratio=[0.0, 2.0],
         specificity=[0.0, 1.0],
-        protection=[0.0, 0.0],
+        protection,
         consumer_indices=(2,),
         prey_indices=(1, 2),
-    ) == [1.0 0.5]
+        kwargs...,
+    )
+    unprotected(prey, predator; protection, kwargs...) =
+        allometric_palatability_unimodal(prey, predator; kwargs...)
+    @test matrix([0.0, 0.0]) == [1.0 0.5]
+    @test matrix([0.25, 0.5]) == [0.75 0.25]
+    @test matrix([0.25, 0.5]; palatability_rule=unprotected) == [1.0 0.5]
     @test_throws ArgumentError resolve_diameter_indexed_vector(
         Float64, diameters, (true,), 3.0; default=0.0
     )
 end
 
 @testset "Log-Gaussian palatability" begin
-    function preference(ratio, specificity; protection=zero(ratio), kwargs...)
-        prey = PalatabilityPreyParameters(one(ratio), protection)
-        predator = PalatabilityPredatorParameters(ratio, oftype(ratio, 10), specificity)
-        return allometric_palatability_log_gaussian(prey, predator; kwargs...)
-    end
+    preference(ratio, specificity; kwargs...) = allometric_palatability_log_gaussian(
+        one(ratio),
+        ratio;
+        optimum_predator_prey_ratio=oftype(ratio, 10),
+        specificity,
+        kwargs...,
+    )
     @test preference(10.0f0, 0.5f0; protection=0.25f0) === 0.75f0
     @test preference(5.0, 0.5) ≈ preference(20.0, 0.5) ≈ exp(-0.5 * log(8)^2)
-    @test iszero(preference(5.0, 0.5; minimum_palatability=0.2))
-    @test iszero(preference(4.0, 0.0; minimum_diameter_ratio=5))
+    @test preference(10.0, 0.5; protection=0.75, minimum_palatability=0.25) == 0.25
+    @test iszero(preference(10.0, 0.5; protection=0.75, minimum_palatability=0.26))
+    @test iszero(preference(prevfloat(5.0), 0.0; minimum_diameter_ratio=5))
     @test preference(5.0, 0.0; maximum_palatability=0.1, minimum_diameter_ratio=5) == 0.1
     @test ForwardDiff.derivative(β -> preference(20.0, β), 0.0) ≈ -log(8)^2
 end
