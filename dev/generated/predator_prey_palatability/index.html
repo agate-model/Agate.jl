@@ -89,22 +89,22 @@ vopt_filename = run_box_model(vopt_bgc, &quot;predator_prey_palatability_vopt5.j
 custom_filename = run_box_model(custom_bgc, &quot;predator_prey_palatability_custom.jld2&quot;)
 
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (1.800 seconds)
+[ Info:     ... simulation initialization complete (1.589 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (531.464 ms).
-[ Info: Simulation is stopping after running for 5.733 seconds.
+[ Info:     ... initial time step complete (440.062 ms).
+[ Info: Simulation is stopping after running for 5.811 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (6.132 ms)
+[ Info:     ... simulation initialization complete (6.819 ms)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (150.417 μs).
-[ Info: Simulation is stopping after running for 2.764 seconds.
+[ Info:     ... initial time step complete (184.218 μs).
+[ Info: Simulation is stopping after running for 2.994 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 [ Info: Initializing simulation...
-[ Info:     ... simulation initialization complete (1.552 seconds)
+[ Info:     ... simulation initialization complete (1.263 seconds)
 [ Info: Executing initial time step...
-[ Info:     ... initial time step complete (535.968 ms).
-[ Info: Simulation is stopping after running for 4.908 seconds.
+[ Info:     ... initial time step complete (482.657 ms).
+[ Info: Simulation is stopping after running for 4.835 seconds.
 [ Info: Simulation time 1095 days equals or exceeds stop time 1095 days.
 </code></pre><h2 id="Load-the-output-time-series"><a class="docs-heading-anchor" href="#Load-the-output-time-series">Load the output time series</a><a id="Load-the-output-time-series-1"></a><a class="docs-heading-anchor-permalink" href="#Load-the-output-time-series" title="Permalink"></a></h2><p>Read one saved time series per tracer.</p><pre><code class="language-julia hljs">tracer_syms = tracer_names(default_bgc)
 times, default_timeseries = load_box_timeseries(default_filename, tracer_syms)
@@ -124,4 +124,4 @@ _, custom_timeseries = load_box_timeseries(custom_filename, tracer_syms)</code><
 )
 save(&quot;predator_prey_palatability_simulation.png&quot;, simulation_fig; px_per_unit=1)
 
-simulation_fig</code></pre><p><img src="../predator_prey_palatability-27.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../size_structure/">« Size structure</a><a class="docs-footer-nextpage" href="../named_pfts/">Comparing phytoplankton light strategies »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Wednesday 23 December 2026 18:21">Wednesday 23 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+simulation_fig</code></pre><p><img src="../predator_prey_palatability-27.png" alt/></p><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../size_structure/">« Size structure</a><a class="docs-footer-nextpage" href="../named_pfts/">Comparing phytoplankton light strategies »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.17.0 on <span class="colophon-date" title="Wednesday 23 December 2026 22:38">Wednesday 23 December 2026</span>. Using Julia version 1.11.9.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
