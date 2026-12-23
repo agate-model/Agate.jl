@@ -9,6 +9,7 @@ using Agate.Parameters:
     ConstantDefault,
     ConstructionParameter,
     DerivedDefault,
+    InteractionMatrix,
     Parameter
 using Agate.Construction: construct
 using Agate.Introspection: plankton_diameters
@@ -216,9 +217,15 @@ end
 
     # A derived matrix can have a rectangular storage shape with only some
     # entries used by the equations. A shared trait feeds both live outputs.
+    efficiency(consumer, resource, shared) = consumer.traits.assimilation_efficiency
     derived = merge(
         parameter_definitions,
         (
+            assimilation_local=Parameter(
+                DerivedDefault(
+                    InteractionMatrix(efficiency); deps=(:assimilation_efficiency,)
+                ),
+            ),
             palatability_shared=Parameter(
                 DerivedDefault(
                     BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)

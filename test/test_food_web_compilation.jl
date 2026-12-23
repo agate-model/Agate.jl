@@ -5,7 +5,7 @@ using Oceananigans.Biogeochemistry:
 
 using Agate.Components: Plankton, Pool
 using Agate.Construction: construct
-using Agate.Parameters: Parameter, NoDefault
+using Agate.Parameters: Parameter, NoDefault, DerivedDefault, InteractionMatrix
 using Agate.Processes:
     ModelDefinition,
     Growth,
@@ -387,6 +387,23 @@ end
         ),
     )
     test_tendencies(preferred, state, (POM_1=-0.5, POM_2=-0.5, POM_3=-0.5))
+
+    function preference(consumer, resource, shared)
+        @test consumer.pft === :B && consumer.diameter == 0.8
+        @test isnothing(resource.pft) && isnothing(resource.diameter)
+        return (POM_1=1.0, POM_2=3.0, POM_3=7.0)[resource.name]
+    end
+    derived = ModelDefinition(;
+        components,
+        processes,
+        parameter_definitions=(;
+            map(Parameter, base_overrides)...,
+            substrate_preference_matrix=Parameter(
+                DerivedDefault(InteractionMatrix(preference))
+            ),
+        ),
+    )
+    @test model_tendencies(construct(derived), state) == model_tendencies(preferred, state)
 
     zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, B_1=1.0)
     @test all(iszero, values(model_tendencies(bgc, zero_state)))

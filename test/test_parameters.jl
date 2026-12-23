@@ -11,6 +11,7 @@ import Agate.Parameters:
     ConstructionParameter,
     Parameter,
     DiameterIndexedVectorDefault,
+    InteractionMatrix,
     derive_default,
     prepare_default
 
@@ -339,6 +340,54 @@ end
             prob.f(du, u0, p, 0.0)
             reference.f(du_ref, u0, reference.p, 0.0)
             @test du ≈ du_ref
+        end
+    end
+end
+
+@testset "Consumer and resource traits in a derived interaction matrix" begin
+    base = direct_npz_definition()
+    efficiency(consumer, resource, shared) =
+        consumer.traits.assimilation_efficiency *
+        resource.traits.food_quality *
+        shared.scale
+    parameters = merge(
+        base.parameter_definitions,
+        (;
+            assimilation_efficiency=ConstructionParameter([0.8, 0.5]; axes=:consumer),
+            food_quality=ConstructionParameter([0.25, 0.5, 1.0]; axes=:resource),
+            scale=ConstructionParameter(1.0),
+            assimilation_matrix=Parameter(
+                DerivedDefault(
+                    InteractionMatrix(efficiency);
+                    deps=(:assimilation_efficiency, :food_quality, :scale),
+                ),
+            ),
+        ),
+    )
+    definition(parameter_definitions) = Agate.ModelDefinition(;
+        components=base.components, processes=base.processes, parameter_definitions
+    )
+    plankton_pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
+    ambiguous = (; parameters..., food_quality=ConstructionParameter(1.0; axes=:plankton))
+    @test_throws r"assimilation_matrix.*food_quality.*plankton" construct(
+        definition(ambiguous); plankton_pfts
+    )
+
+    for T in (Float32, Float64)
+        bgc = construct(definition(parameters); plankton_pfts, scalar_type=T)
+        @test bgc.parameters.assimilation_matrix == T[0.2 0.4 0.8; 0.125 0.25 0.5]
+        quality = active_parameters(bgc; food_quality=(:P_2,))
+        @test realize_parameters(quality, T[0.75]) ≈ T[0.2, 0.6, 0.8, 0.125, 0.375, 0.5]
+        jac = ForwardDiff.jacobian(quality.parameter_map, quality.values)
+        @test eltype(jac) === T
+        @test vec(jac) ≈ T[0, 0.8, 0, 0, 0.5, 0]
+        scale = active_parameters(bgc; scale=true)
+        @test vec(ForwardDiff.jacobian(scale.parameter_map, scale.values)) ≈
+            scale.runtime_parameters.values
+        @test_throws ArgumentError realize_parameters(scale, T[2])
+        if T === Float64
+            @test parameter_map_gradient(quality.values, quality.parameter_map, ones(6)) ≈
+                [1.3]
         end
     end
 end

@@ -1,6 +1,7 @@
 using ..Parameters:
     AllometricPalatability,
     BroadcastConsumerAcrossResources,
+    InteractionMatrix,
     ConstantDefault,
     DerivedDefault,
     NoDefault,
@@ -324,6 +325,15 @@ function _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
                     map(dep -> planned_parameter(plan, dep).storage_labels, dependencies)
                 ),
             )
+            # Preserve the metadata signature of external prepare_default methods.
+            if provider.deriver isa InteractionMatrix
+                axes = map(dep -> planned_parameter(plan, dep).axes, dependencies)
+                metadata = (;
+                    metadata...,
+                    parameter.axes,
+                    dependency_axes=NamedTuple{dependencies}(axes),
+                )
+            end
             kernel = prepare_default(provider.deriver, derivation_owner, layout, metadata)
             return _derived_evaluator(kernel, Val(dependencies))
         end,
