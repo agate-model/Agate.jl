@@ -474,6 +474,56 @@ end
     end
 end
 
+@testset "Grazing threshold applies once per consumer" begin
+    components = (P=nitrogen_plankton([1.0, 2.0]), Z=nitrogen_plankton([10.0, 20.0]))
+    parameters = (
+        maximum_rate=Parameter(2.0),
+        half_saturation=Parameter(0.5),
+        palatability=Parameter([1.0 0.5; 1.0 0.5]),
+        assimilation=Parameter(1.0),
+        threshold=Parameter([1.0, 1.25]),
+    )
+    for exponent in (1, 2)
+        grazing = Consumption(
+            PreferentialGrazing(; switching_exponent=exponent);
+            consumers=:Z,
+            resources=:P,
+            bindings=(minimum_prey=:threshold,),
+        )
+        definition = ModelDefinition(;
+            components, processes=(; grazing), parameter_definitions=parameters
+        )
+        bgc = construct(definition)
+        # Each prey contributes less than one. Together they supply 1.25.
+        state = (P_1=0.75, P_2=1.0, Z_1=1.0, Z_2=1.0)
+        share = 0.75^exponent / (0.75^exponent + 0.5^exponent)
+        test_tendencies(
+            bgc, state, (P_1=-2share / 3, P_2=-2(1 - share) / 3, Z_1=2 / 3, Z_2=0.0)
+        )
+        for (role, tracer, expected) in
+            ((GrazingLoss, :P_1, 2share / (3 * 0.75)), (GrazingGain, :Z_1, 2 / 3))
+            @test only(diagnostic_at(bgc, state, role; tracer, specific=true)) ≈ expected
+        end
+        for p in (0.0, 0.5)
+            @test all(iszero, values(model_tendencies(bgc, (; state..., P_1=p))))
+        end
+        empty_food = (; state..., P_1=0.0, P_2=0.0)
+        @test iszero(
+            only(diagnostic_at(bgc, empty_food, GrazingLoss; tracer=:P_1, specific=true))
+        )
+        @test_throws ArgumentError construct(
+            definition; parameter_overrides=(threshold=-1.0,)
+        )
+        active = Agate.Runtime.active_parameters(bgc; threshold=(:Z_1,))
+        function gain(m)
+            updated = Agate.Runtime.parameterized(bgc, [m]; active_parameters=active)
+            return model_tendencies(updated, state).Z_1
+        end
+        @test gain(0.0) ≈ 2 * 1.25 / 1.75
+        @test ForwardDiff.derivative(gain, 0.0) ≈ -1 / 1.75^2
+    end
+end
+
 @testset "Linear grazing is exact mass action" begin
     components = (
         P=nitrogen_plankton([1.0]),

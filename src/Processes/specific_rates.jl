@@ -72,6 +72,16 @@ function process_specific_rate end
            _ivlev_saturation_ratio(total_palatable_biomass, ivlev_coefficient)
 end
 
+# Focal-prey invasion limit with all other prey held at zero.
+@inline function _grazing_invasion_limit(
+    consumer, maximum, half, palatability, minimum_prey
+)
+    numerator = maximum * palatability * consumer
+    !isnothing(minimum_prey) && minimum_prey > zero(minimum_prey) && return zero(numerator)
+    iszero(numerator) && return zero(numerator)
+    return iszero(half) ? oftype(numerator, NaN) : numerator / half
+end
+
 @inline function process_specific_rate(
     f::PreferentialGrazing,
     ::Val{:inventory},
@@ -81,13 +91,14 @@ end
     half,
     palatability,
     total,
+    minimum_prey=nothing,
 )
-    # If both denominator terms vanish, a nonzero numerator has no finite limit.
-    if iszero(half) && iszero(total)
-        numerator = maximum * palatability * consumer
-        return iszero(numerator) ? zero(numerator) : oftype(numerator, NaN)
+    if iszero(total) && (iszero(half) || !isnothing(minimum_prey))
+        return _grazing_invasion_limit(consumer, maximum, half, palatability, minimum_prey)
     end
-    return process_rate(f, one(inventory), consumer, maximum, half, palatability, total)
+    return process_rate(
+        f, one(inventory), consumer, maximum, half, palatability, total, minimum_prey
+    )
 end
 
 @inline function process_specific_rate(
@@ -101,13 +112,10 @@ end
     palatability,
     total,
     switching_sum,
+    minimum_prey=nothing,
 )
     if iszero(reference) && iszero(total)
-        # Focal-prey invasion limit with all other prey held at zero. At K=0
-        # this is singular unless the numerator vanishes.
-        numerator = maximum * palatability * consumer
-        iszero(numerator) && return zero(numerator)
-        return iszero(half) ? oftype(numerator, NaN) : numerator / half
+        return _grazing_invasion_limit(consumer, maximum, half, palatability, minimum_prey)
     end
     return process_rate(
         f,
@@ -119,6 +127,7 @@ end
         palatability,
         total,
         switching_sum,
+        minimum_prey,
     )
 end
 
@@ -133,6 +142,7 @@ end
     palatability,
     total,
     switching_sum,
+    minimum_prey=nothing,
 ) = process_rate(
     f,
     inventory,
@@ -143,6 +153,7 @@ end
     palatability,
     total,
     switching_sum,
+    minimum_prey,
 )
 
 @inline function process_specific_rate(

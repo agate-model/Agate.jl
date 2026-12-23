@@ -15,6 +15,12 @@ struct ComplementOp{Operands}
     operands::Operands
 end
 
+"""Supply remaining after subtracting the product of the retained factors."""
+struct ResidualOp{Supply,Retained}
+    supply::Supply
+    retained::Retained
+end
+
 """Static operand that evaluates a tuple of child operands."""
 struct TupleOp{Operands}
     operands::Operands
@@ -163,6 +169,10 @@ end
 ) where {T1,T2,N}
     return operand_value(first(operands), bgc, args) *
            weight_product(Base.tail(operands), bgc, args)
+end
+
+@inline function operand_value(op::ResidualOp, bgc, args)
+    return operand_value(op.supply, bgc, args) - weight_product(op.retained, bgc, args)
 end
 
 @inline apply_weight(::Weight{1,Tuple{}}, bgc, args, rate) = rate

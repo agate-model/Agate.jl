@@ -160,6 +160,14 @@ function parameter_requirements(::PreferentialGrazing)
         ParameterRequirement(:assimilation, (:consumer, :resource); domain=:unit_interval),
     )
 end
+function parameter_requirements(process::Consumption{<:PreferentialGrazing})
+    requirements = parameter_requirements(formulation(process))
+    hasproperty(process.bindings, :minimum_prey) || return requirements
+    return (
+        requirements...,
+        ParameterRequirement(:minimum_prey, (:consumer,); domain=:nonnegative),
+    )
+end
 function parameter_requirements(::IvlevGrazing)
     return (
         ParameterRequirement(:maximum_rate, (:consumer,); domain=:nonnegative),
@@ -243,4 +251,5 @@ struct ParameterBinding{Axes,AxisComponents}
 end
 
 _requirement_source(node::Union{AbstractFormulation,Products,CoupledProduct,Growth}) = node
+_requirement_source(process::Consumption{<:PreferentialGrazing}) = process
 _requirement_source(node) = formulation(node)

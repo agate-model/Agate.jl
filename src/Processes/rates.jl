@@ -261,6 +261,7 @@ end
     half_saturation,
     palatability,
     total_palatable_biomass,
+    minimum_prey=nothing,
 ) = proportional_predation_loss(
     inventory,
     consumer,
@@ -268,6 +269,7 @@ end
     half_saturation,
     palatability,
     total_palatable_biomass,
+    minimum_prey,
 )
 
 """Evaluate switching loss of one prey state from a shared consumer grazing capacity."""
@@ -281,6 +283,7 @@ end
     palatability,
     total_palatable_biomass,
     switching_weight_sum,
+    minimum_prey=nothing,
 ) = switching_predation_loss(
     inventory,
     reference,
@@ -291,6 +294,7 @@ end
     total_palatable_biomass,
     switching_weight_sum,
     formulation.switching_exponent,
+    minimum_prey,
 )
 
 """Evaluate one linear source remineralization rate."""

@@ -325,14 +325,29 @@ function process_facts(process::Consumption, id::Symbol, components::NamedTuple)
             ),
         )
 
-        for (resource, source) in pairs(resource_element_states)
-            for (consumer, destination) in pairs(consumer_element_states)
-                all(element -> hasproperty(destination, element), keys(source)) || throw(
-                    ArgumentError(
-                        "process :$id consumer :$consumer lacks an elemental state " *
-                        "required to assimilate prey :$resource",
-                    ),
-                )
+        if process.assimilation_basis === :consumer
+            for inventories in (resource_element_states, consumer_element_states)
+                for (name, materials) in pairs(inventories)
+                    reference = materials[reference_element]
+                    all(state -> state.state === reference.state, values(materials)) ||
+                        throw(
+                            ArgumentError(
+                                "process :$id requires fixed composition for :$name"
+                            ),
+                        )
+                end
+            end
+        else
+            for (resource, source) in pairs(resource_element_states)
+                for (consumer, destination) in pairs(consumer_element_states)
+                    all(element -> hasproperty(destination, element), keys(source)) ||
+                        throw(
+                            ArgumentError(
+                                "process :$id consumer :$consumer lacks an elemental state " *
+                                "required to assimilate prey :$resource",
+                            ),
+                        )
+                end
             end
         end
 

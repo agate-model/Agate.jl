@@ -320,6 +320,14 @@ grazing `rate` to each consumer-resource link. For `HeterotrophicConsumption`, `
 consumer-level uptake capacity shared across substitutable substrates. When one living-prey
 consumption process routes multi-element unassimilated products from multiple resources,
 its destinations cover the union of their represented Elements.
+
+By default, `assimilation_basis=:prey` retains the same fraction of each prey
+element. Implicit consumer ratios must match the corresponding prey ratios.
+For fixed-composition grazing, `assimilation_basis=:consumer` retains elements
+in the consumer's proportions. Per unit of prey reference biomass, the products
+receive ``q_{prey} - a q_{consumer}`` for assimilation efficiency ``a``. An absent
+element has ratio zero. This option requires `unassimilated_products` and
+rejects deficits on links with positive palatability.
 """
 struct Consumption{
     Formulation<:ConsumptionFormulation,Factors<:NamedTuple,ProductRouting
@@ -330,6 +338,13 @@ struct Consumption{
     factors::Factors
     products::ProductRouting
     bindings::NamedTuple
+    assimilation_basis::Symbol
+end
+
+function Consumption(formulation, consumers, resources, factors, products, bindings)
+    return Consumption(
+        formulation, consumers, resources, factors, products, bindings, :prey
+    )
 end
 
 function Consumption(
@@ -339,7 +354,17 @@ function Consumption(
     factors::NamedTuple=NamedTuple(),
     unassimilated_products=nothing,
     bindings::NamedTuple=NamedTuple(),
+    assimilation_basis::Symbol=:prey,
 )
+    assimilation_basis in (:prey, :consumer) ||
+        throw(ArgumentError("assimilation_basis must be :prey or :consumer"))
+    if assimilation_basis === :consumer
+        formulation isa GrazingFormulation ||
+            throw(ArgumentError("consumer-based assimilation requires living prey"))
+        isnothing(unassimilated_products) && throw(
+            ArgumentError("consumer-based assimilation requires unassimilated_products")
+        )
+    end
     consumer_refs = _canonical_participants(:consumers, consumers)
     resource_refs = _canonical_participants(:resources, resources)
     canonical = _canonical_factors(factors)
@@ -351,6 +376,7 @@ function Consumption(
         canonical,
         products,
         _canonical_bindings(bindings),
+        assimilation_basis,
     )
 end
 

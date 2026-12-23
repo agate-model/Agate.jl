@@ -94,20 +94,10 @@ function _consumption_rate(
     return RateOp(formulation, operands; factors=rate_factors)
 end
 
-function _append_unassimilated_routes!(
-    routes, named, context, assimilation, element; ratio=()
-)
-    isnothing(named.semantic_facts.product_targets) && return nothing
-    append!(
-        routes,
-        _product_routes_for_element(
-            named,
-            named.semantic_facts.product_targets,
-            context,
-            element;
-            suffix=(ComplementOp((assimilation,)), ratio...),
-        ),
-    )
+function _append_unassimilated_routes!(routes, named, context, element, suffix)
+    targets = named.semantic_facts.product_targets
+    isnothing(targets) && return nothing
+    append!(routes, _product_routes_for_element(named, targets, context, element; suffix))
     return nothing
 end
 
@@ -152,8 +142,20 @@ function _living_consumption_rates!(
             ratio = _material_ratio_operand(
                 context, resource.component, element, resource.position
             )
-            # Implicit consumer elements follow assimilation into its reference state;
-            # their realized ratios already match the prey through setup constraints.
+            # A fixed-composition consumer gains its implicit elements with the
+            # reference state. Route prey-only elements to products in full.
+            if named.process.assimilation_basis === :consumer && !isempty(ratio)
+                required = _material_ratio_operand(
+                    context, consumer.component, element, consumer.position
+                )
+                surplus = if isempty(required)
+                    ratio
+                else
+                    (ResidualOp(only(ratio), (assimilation, only(required))),)
+                end
+                _append_unassimilated_routes!(routes, named, context, element, surplus)
+                continue
+            end
             if !hasproperty(consumer_implicit, element)
                 consumer_inventory = getproperty(consumer_element_states, element)
                 consumer_tracer = state_tracer(
@@ -162,7 +164,7 @@ function _living_consumption_rates!(
                 push!(routes, consumer_tracer => Weight{1}((assimilation, ratio...)))
             end
             _append_unassimilated_routes!(
-                routes, named, context, assimilation, element; ratio
+                routes, named, context, element, (ComplementOp((assimilation,)), ratio...)
             )
         end
         participants = (;
@@ -206,7 +208,11 @@ function _heterotrophic_consumption_rates!(
         resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
     ]
     _append_unassimilated_routes!(
-        routes, named, context, assimilation, named.semantic_facts.reference_element
+        routes,
+        named,
+        context,
+        named.semantic_facts.reference_element,
+        (ComplementOp((assimilation,)),),
     )
     participants = (;
         consumer=consumer.tracer, resource=resource.tracer, inventory=resource.tracer
@@ -237,12 +243,17 @@ function _shared_consumption_operands(
     # evaluated prey/palatability tuples in every edge rate causes generated-code
     # growth to become pathological for richer food webs.
     total_palatable_biomass = ProductPowerSumOp{1}(reference_resources, palatabilities)
-    (formulation isa IvlevGrazing || formulation.switching_exponent == 1) &&
-        return (total_palatable_biomass,)
+    formulation isa IvlevGrazing && return (total_palatable_biomass,)
+    threshold = if hasproperty(binding_refs, :minimum_prey)
+        (parameter_operand(binding_refs.minimum_prey, context, (consumer=consumer.position,)),)
+    else
+        ()
+    end
+    formulation.switching_exponent == 1 && return (total_palatable_biomass, threshold...)
     switching_weight_sum = ProductPowerSumOp{formulation.switching_exponent}(
         reference_resources, palatabilities
     )
-    return (total_palatable_biomass, switching_weight_sum)
+    return (total_palatable_biomass, switching_weight_sum, threshold...)
 end
 
 function _shared_consumption_operands(
