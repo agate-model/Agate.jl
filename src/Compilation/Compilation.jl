@@ -37,6 +37,8 @@ using ..Processes:
     IvlevGrazing,
     LinearGrazing,
     Products,
+    CoupledProduct,
+    _product_pool,
     CanonicalModelDefinition,
     formulation,
     factors,

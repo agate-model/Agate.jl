@@ -13,6 +13,7 @@ using Agate.Processes:
     Geider,
     ExponentialSaturation,
     LinearInhibition,
+    LinearSaturation,
     Monod,
     Wroblewski1977,
     Parker1993,
@@ -31,11 +32,13 @@ using Agate.Processes:
     Consumption,
     Mortality,
     Products,
+    CoupledProduct,
     ModelDefinition,
     formulation,
     HeterotrophicConsumption,
     LinearMortality,
     QuadraticMortality,
+    ThresholdMortality,
     LinearRemineralization,
     participants,
     PreferentialGrazing,
@@ -388,6 +391,7 @@ end
         Geider(),
         ExponentialSaturation(),
         LinearInhibition(),
+        LinearSaturation(),
         Monod(),
         Wroblewski1977(),
         Parker1993(),
@@ -399,11 +403,14 @@ end
         HeterotrophicConsumption(),
         LinearMortality(),
         QuadraticMortality(),
+        ThresholdMortality(LinearMortality()),
         LinearRemineralization(),
         Products((a=:A, b=:B); fractions=(a=:fraction_a,)),
     )
     expected(node, name) =
         if node isa ExponentialSaturation && name === :light_scale
+            :positive
+        elseif node isa LinearSaturation && name === :light_threshold
             :positive
         elseif node isa Parker1993
             :positive
@@ -430,6 +437,79 @@ end
     @test_throws ArgumentError Agate.Processes.ParameterRequirement(
         :x, (:consumer, :consumer)
     )
+end
+
+@testset "Mortality above a biomass threshold" begin
+    P = Plankton(;
+        states=(carbon=:carbon, chlorophyll=nothing),
+        reference_state=:carbon,
+        size_structure=[1.0],
+    )
+    for (law, loss) in ((LinearMortality(), 0.2), (QuadraticMortality(), 0.4))
+        mortality = Mortality(ThresholdMortality(law); plankton=:P, products=:DOC)
+        definition = ModelDefinition(;
+            components=(; P, DOC=Pool(:carbon)),
+            processes=(; mortality),
+            parameter_definitions=(rate=Parameter(0.1), minimum_biomass=Parameter(1.0)),
+        )
+        model = construct(definition)
+        state = (P_1_carbon=3.0, P_1_chlorophyll=0.3, DOC=0.0)
+        expected = (P_1_carbon=-loss, P_1_chlorophyll=-0.1loss, DOC=loss)
+        test_tendencies(model, state, expected)
+        specific = diagnostic_at(
+            model, state, :mortality; tracer=:P_1_chlorophyll, specific=true
+        )
+        @test only(specific) ≈ -loss / 3
+        for biomass in (0.0, 0.5, 1.0)
+            low = (; state..., P_1_carbon=biomass)
+            @test all(iszero, model_tendencies(model, low))
+        end
+    end
+end
+
+@testset "Coupled product fluxes" begin
+    function definition(; store=:bound, companion=:C)
+        ratios = NamedTuple{(companion,)}((:carbon_ratio,))
+        target = CoupledProduct(:P; divert_to=store, fraction=:stored, losses=ratios)
+        mortality = Mortality(LinearMortality(); plankton=:X, products=target)
+        release = Agate.Processes.Remineralization(
+            LinearRemineralization();
+            sources=:bound,
+            destination=CoupledProduct(:P; gains=ratios),
+            factors=(light=Light(LinearSaturation(); driver=:PAR),),
+            bindings=(rate=:release_rate,),
+        )
+        X = Plankton(;
+            states=(biomass=:phosphorus,), reference_state=:biomass, size_structure=[1.0]
+        )
+        return ModelDefinition(;
+            components=(; X, P=Pool(:phosphorus), bound=Pool(:phosphorus), C=Pool(:carbon)),
+            processes=(; mortality, release),
+            parameter_definitions=(
+                rate=Parameter(0.5),
+                stored=Parameter(0.25),
+                carbon_ratio=Parameter(4.0),
+                release_rate=Parameter(0.25),
+                light_threshold=Parameter(10.0),
+            ),
+        )
+    end
+    model = construct(definition())
+    state = (X_1=8.0, P=0.0, bound=2.0, C=5.0)
+    expected = (X_1=-4.0, P=3.25, bound=0.75, C=-3.0)
+    test_tendencies(model, state, expected; auxiliary=(PAR=5.0,))
+    test_construction_error(
+        definition(; store=:C, companion=:other), "expected :phosphorus"
+    )
+    test_construction_error(definition(; companion=:missing), "unknown coupled pool")
+    test_construction_error(
+        definition(), "unit_interval"; parameter_overrides=(stored=1.1,)
+    )
+    test_construction_error(
+        definition(), "nonnegative"; parameter_overrides=(carbon_ratio=-1.0,)
+    )
+    @test_throws ArgumentError CoupledProduct(:P; divert_to=:bound)
+    @test_throws ArgumentError CoupledProduct(:P; losses=(C=:ratio,), gains=(C=:ratio,))
 end
 
 @testset "Authored process validation" begin

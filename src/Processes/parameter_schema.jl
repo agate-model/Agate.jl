@@ -94,6 +94,9 @@ end
 function parameter_requirements(::LinearInhibition)
     return (ParameterRequirement(:light_threshold; domain=:nonnegative),)
 end
+function parameter_requirements(::LinearSaturation)
+    return (ParameterRequirement(:light_threshold; domain=:positive),)
+end
 function _saturation_requirements(::Monod, domain)
     return (ParameterRequirement(:half_saturation, (:plankton,); domain),)
 end
@@ -192,8 +195,23 @@ function parameter_requirements(::QuadraticMortality)
         ParameterRequirement(:rate, (:plankton,); qualify=:plankton, domain=:nonnegative),
     )
 end
+function parameter_requirements(f::ThresholdMortality)
+    return (
+        parameter_requirements(f.formulation)...,
+        ParameterRequirement(
+            :minimum_biomass, (:plankton,); qualify=:plankton, domain=:nonnegative
+        ),
+    )
+end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)
+end
+function parameter_requirements(target::CoupledProduct)
+    return map(keys(authored_parameter_bindings(target))) do name
+        return ParameterRequirement(
+            name; domain=name === :fraction ? :unit_interval : :nonnegative
+        )
+    end
 end
 function _product_fraction_requirement(products::Products, product::Symbol)
     axis = get(products.fraction_axes, product, nothing)
@@ -224,5 +242,5 @@ struct ParameterBinding{Axes,AxisComponents}
     domain::Symbol
 end
 
-_requirement_source(node::Union{AbstractFormulation,Products,Growth}) = node
+_requirement_source(node::Union{AbstractFormulation,Products,CoupledProduct,Growth}) = node
 _requirement_source(node) = formulation(node)
