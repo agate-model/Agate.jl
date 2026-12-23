@@ -295,6 +295,9 @@ end
         @test jac[1, end] == one(T)
         if isempty(fixed)
             @test jac[2, 1] ≈ -log(T(5)) * p[2]
+            protection = active_parameters(bgc; protection=true)
+            slope = ForwardDiff.jacobian(protection.parameter_map, protection.values)
+            @test only(slope) ≈ -only(bgc.parameters.palatability_matrix)
         end
         @test Agate.Runtime.parameterized(bgc, p; active_parameters=derived).parameters.palatability_matrix[
             1, 1

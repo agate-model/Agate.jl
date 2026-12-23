@@ -1,6 +1,6 @@
 using ..Components: ModelLayout
 
-using ..Library.Allometry: _palatability_matrix, allometric_palatability_unimodal_protection
+using ..Library.Allometry: _palatability_matrix, allometric_palatability_unimodal
 
 """Check that a trait vector preserves the construction precision during evaluation."""
 @inline function _require_scalar_vector(
@@ -88,7 +88,7 @@ function _prepare_palatability(
             ratios[ratio_indices],
             specificity[specificity_indices],
             protection,
-            allometric_palatability_unimodal_protection,
+            allometric_palatability_unimodal,
         )
     end
 end

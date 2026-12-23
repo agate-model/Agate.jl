@@ -424,9 +424,6 @@ parameter definitions for Agate's built-in numerical formulations.
 Agate.Library.Allometry.AbstractParamDef
 Agate.Library.Allometry.ConstantParam
 Agate.Library.Allometry.AllometricParam
-Agate.Library.Allometry.PalatabilityPreyParameters
-Agate.Library.Allometry.PalatabilityPredatorParameters
 Agate.Library.Allometry.allometric_scaling_power
-Agate.Library.Allometry.allometric_palatability_unimodal
 Agate.Library.Allometry.palatability_matrix_allometric_axes
 ```
