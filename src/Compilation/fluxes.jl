@@ -1,3 +1,5 @@
+using ..Processes: ExcludedLinks, _parameter_lookup
+
 """Setup-time context shared by process lowering and static tendency compilation.
 
 Lowering closures share the context by reference to avoid copying the full definition,
@@ -9,6 +11,13 @@ mutable struct CompileContext{
     const definition::Definition
     const layout::Layout
     const plan::Plan
+    const parameters::Union{Nothing,NamedTuple}
+    const prior_parameters::Union{Nothing,NamedTuple}
+    const excluded_links::Vector{ExcludedLinks}
+end
+
+function CompileContext(definition, layout, plan, parameters=nothing, prior=parameters)
+    return CompileContext(definition, layout, plan, parameters, prior, ExcludedLinks[])
 end
 
 """

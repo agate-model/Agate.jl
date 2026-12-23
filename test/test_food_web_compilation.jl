@@ -5,7 +5,10 @@ using Oceananigans.Biogeochemistry:
 
 using Agate.Components: Plankton, Pool
 using Agate.Construction: construct
-using Agate.Parameters: Parameter, NoDefault
+using Agate.Parameters:
+    Parameter, NoDefault, ConstructionParameter, DerivedDefault, InteractionMatrix
+using Agate.Runtime: active_parameters, ode_problem, parameterized, realize_parameters
+using Agate.Introspection: interaction_matrix, realized_rate_records
 using Agate.Processes:
     ModelDefinition,
     Growth,
@@ -377,6 +380,7 @@ end
     state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, B_1=1.0)
     expected = (POM_1=-21 / 26, POM_2=-7 / 26, POM_3=-3 / 26, B_1=47 / 130, N=54 / 65)
     t = test_tendencies(bgc, state, expected)
+    @test initial_rhs(ode_problem(bgc, state, 1.0)) ≈ collect(values(t))
     @test -(t.POM_1 + t.POM_2 + t.POM_3) < 2.0
     @test isapprox(sum(values(t)), 0.0; atol=1e-14)
 
@@ -387,6 +391,16 @@ end
         ),
     )
     test_tendencies(preferred, state, (POM_1=-0.5, POM_2=-0.5, POM_3=-0.5))
+
+    function preference(consumer, resource, shared)
+        @test consumer.pft === :B && consumer.diameter == 0.8
+        @test isnothing(resource.pft) && isnothing(resource.diameter)
+        return (POM_1=1.0, POM_2=3.0, POM_3=7.0)[resource.name]
+    end
+    preferences = Parameter(DerivedDefault(InteractionMatrix(preference)))
+    inputs = (; map(Parameter, base_overrides)..., substrate_preference_matrix=preferences)
+    derived = ModelDefinition(; components, processes, parameter_definitions=inputs)
+    @test model_tendencies(construct(derived), state) == model_tendencies(preferred, state)
 
     zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, B_1=1.0)
     @test all(iszero, values(model_tendencies(bgc, zero_state)))
@@ -454,6 +468,98 @@ end
         @test only(
             diagnostic_at(model, input, GrazingGain; tracer=:Z_1, specific=true, auxiliary)
         ) ≈ sum(prey_losses(model, 0.75, 0.25))
+    end
+end
+
+@testset "Consumer diets and feeding thresholds" begin
+    components = (P=nitrogen_plankton([1.0, 2.0]), Z=nitrogen_plankton([10.0, 20.0]))
+    preference(consumer, resource, shared) =
+        consumer.name === :Z_1 ? resource.traits.quality : 0.0
+    diet = DerivedDefault(InteractionMatrix(preference); deps=(:quality,))
+    parameter_definitions = (
+        maximum_rate=Parameter(2.0),
+        half_saturation=Parameter(0.5),
+        assimilation=Parameter(1.0),
+        threshold=Parameter(0.0),
+        palatability=Parameter(diet),
+        quality=ConstructionParameter([1.0, 0.0]; axes=:resource),
+    )
+    function grazing_model(exponent; fixed_links=false, overrides...)
+        grazing = Consumption(
+            PreferentialGrazing(; switching_exponent=exponent);
+            consumers=:Z,
+            resources=:P,
+            bindings=(minimum_prey=:threshold,),
+            fixed_links,
+        )
+        definition = ModelDefinition(;
+            components, processes=(; grazing), parameter_definitions
+        )
+        return construct(definition; parameter_overrides=(; overrides...))
+    end
+
+    @testset "Threshold on total food, exponent $exponent" for exponent in (1, 2)
+        bgc = grazing_model(
+            exponent; threshold=[1.0, 1.25], palatability=[1.0 0.5; 1.0 0.5]
+        )
+        # Each prey contributes less than one. Together they supply 1.25.
+        state = (P_1=0.75, P_2=1.0, Z_1=1.0, Z_2=1.0)
+        share = exponent == 1 ? 3 / 5 : 9 / 13
+        test_tendencies(
+            bgc, state, (P_1=-2share / 3, P_2=-2(1 - share) / 3, Z_1=2 / 3, Z_2=0.0)
+        )
+        for (role, tracer, expected) in
+            ((GrazingLoss, :P_1, 2share / (3 * 0.75)), (GrazingGain, :Z_1, 2 / 3))
+            @test only(diagnostic_at(bgc, state, role; tracer, specific=true)) ≈ expected
+        end
+        for p in (0.0, 0.5)
+            @test all(iszero, values(model_tendencies(bgc, (; state..., P_1=p))))
+        end
+        empty_food = (; state..., P_1=0.0, P_2=0.0)
+        @test iszero(
+            only(diagnostic_at(bgc, empty_food, GrazingLoss; tracer=:P_1, specific=true))
+        )
+
+        # Change only the second diet and compare box and per-tracer evaluation.
+        active = active_parameters(bgc; palatability=((:Z_2, :P_2),))
+        problem = ode_problem(bgc, state, 1.0; p=active.values, active_parameters=active)
+        for p in ([1.0], [0.5])
+            updated = parameterized(bgc, p; active_parameters=active)
+            @test initial_rhs(problem, p) ≈
+                collect(values(model_tendencies(updated, state)))
+        end
+        threshold = active_parameters(bgc; threshold=(:Z_1,))
+        gain(m) =
+            model_tendencies(parameterized(bgc, [m]; active_parameters=threshold), state).Z_1
+        @test gain(0.0) ≈ 2 * 1.25 / 1.75
+        @test ForwardDiff.derivative(gain, 0.0) ≈ -1 / 1.75^2
+    end
+    @test_throws ArgumentError grazing_model(1; threshold=-1.0)
+
+    @testset "Fixed links follow realized palatability" begin
+        dense = grazing_model(2)
+        fixed = grazing_model(2; fixed_links=true)
+        state = (P_1=0.5, P_2=0.5, Z_1=1.0, Z_2=1.0)
+        @test interaction_matrix(fixed, :palatability) ==
+            interaction_matrix(dense, :palatability)
+        records = realized_rate_records(fixed, :grazing)
+        links = Set((r.participants.consumer, r.participants.resource) for r in records)
+        @test links == Set([(:Z_1, :P_1)])
+        baseline = model_tendencies(dense, state)
+        @test model_tendencies(fixed, state) == baseline
+        rebuilt = grazing_model(2; fixed_links=true, palatability=[0.0 0.0; 0.0 1.0])
+        expected = test_tendencies(rebuilt, state, (P_1=0.0, P_2=-1.0, Z_1=0.0, Z_2=1.0))
+        active = active_parameters(fixed; palatability=((:Z_1, :P_1), (:Z_2, :P_2)))
+        problem = ode_problem(fixed, state, 1.0; p=active.values, active_parameters=active)
+        @test all(iszero, initial_rhs(problem, [0.0, 0.0]))
+        @test initial_rhs(problem) ≈ collect(values(baseline))
+        switched = [0.0, 1.0]
+        @test_throws ArgumentError initial_rhs(problem, switched)
+        @test_throws ArgumentError parameterized(fixed, switched; active_parameters=active)
+        updated = parameterized(dense, switched; active_parameters=active)
+        @test model_tendencies(updated, state) == expected
+        traits = active_parameters(fixed; quality=(:P_2,))
+        @test_throws ArgumentError realize_parameters(traits, [1.0])
     end
 end
 

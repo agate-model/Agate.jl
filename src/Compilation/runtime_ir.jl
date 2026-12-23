@@ -15,6 +15,12 @@ struct ComplementOp{Operands}
     operands::Operands
 end
 
+"""Supply remaining after subtracting the product of the retained factors."""
+struct ResidualOp{Supply,Retained}
+    supply::Supply
+    retained::Retained
+end
+
 """Static operand that evaluates a tuple of child operands."""
 struct TupleOp{Operands}
     operands::Operands
@@ -143,8 +149,12 @@ end
 
 @inline function (rate::RateOp)(bgc, args)
     values = operand_values(rate.operands, bgc, args)
-    value = process_rate(rate.formulation, values...)
-    return apply_rate_factors(rate.factors, bgc, args, value)
+    return _rate_value(rate.formulation, rate.factors, bgc, args, values)
+end
+
+@inline function _rate_value(formulation, factors, bgc, args, values)
+    value = process_rate(formulation, values...)
+    return apply_rate_factors(factors, bgc, args, value)
 end
 
 """Static multiplicative flux weight with sign encoded in the type."""
@@ -163,6 +173,10 @@ end
 ) where {T1,T2,N}
     return operand_value(first(operands), bgc, args) *
            weight_product(Base.tail(operands), bgc, args)
+end
+
+@inline function operand_value(op::ResidualOp, bgc, args)
+    return operand_value(op.supply, bgc, args) - weight_product(op.retained, bgc, args)
 end
 
 @inline apply_weight(::Weight{1,Tuple{}}, bgc, args, rate) = rate

@@ -1,5 +1,5 @@
 function _consumption_rate(
-    formulation::PreferentialGrazing,
+    formulation::Union{PreferentialGrazing,IvlevGrazing},
     binding_refs,
     context::CompileContext,
     named::CanonicalProcess,
@@ -10,45 +10,27 @@ function _consumption_rate(
     shared_operands::Tuple,
 )
     inventory_operand = input_operand(context.layout, inventory)
+    response = if formulation isa IvlevGrazing
+        binding_refs.ivlev_coefficient
+    else
+        binding_refs.half_saturation
+    end
     common_operands = (
         input_operand(context.layout, consumer),
         parameter_operand(binding_refs.maximum_rate, context, axis_positions),
-        parameter_operand(binding_refs.half_saturation, context, axis_positions),
+        parameter_operand(response, context, axis_positions),
         parameter_operand(binding_refs.palatability, context, axis_positions),
         shared_operands...,
     )
-    reference_operands = if formulation.switching_exponent == 1
-        ()
-    else
-        (input_operand(context.layout, reference_resource),)
-    end
+    reference_operands =
+        if formulation isa IvlevGrazing || formulation.switching_exponent == 1
+            ()
+        else
+            (input_operand(context.layout, reference_resource),)
+        end
     operands = (inventory_operand, reference_operands..., common_operands...)
     rate_factors = _factor_ops(context, named, axis_positions)
     return RateOp(formulation, operands; factors=rate_factors)
-end
-
-function _consumption_rate(
-    formulation::IvlevGrazing,
-    binding_refs,
-    context::CompileContext,
-    named::CanonicalProcess,
-    inventory::Symbol,
-    _reference_resource::Symbol,
-    consumer::Symbol,
-    axis_positions::NamedTuple,
-    shared_operands::Tuple,
-)
-    operands = (
-        input_operand(context.layout, inventory),
-        input_operand(context.layout, consumer),
-        parameter_operand(binding_refs.maximum_rate, context, axis_positions),
-        parameter_operand(binding_refs.ivlev_coefficient, context, axis_positions),
-        parameter_operand(binding_refs.palatability, context, axis_positions),
-        shared_operands...,
-    )
-    return RateOp(
-        formulation, operands; factors=_factor_ops(context, named, axis_positions)
-    )
 end
 
 function _consumption_rate(
@@ -94,20 +76,10 @@ function _consumption_rate(
     return RateOp(formulation, operands; factors=rate_factors)
 end
 
-function _append_unassimilated_routes!(
-    routes, named, context, assimilation, element; ratio=()
-)
-    isnothing(named.semantic_facts.product_targets) && return nothing
-    append!(
-        routes,
-        _product_routes_for_element(
-            named,
-            named.semantic_facts.product_targets,
-            context,
-            element;
-            suffix=(ComplementOp((assimilation,)), ratio...),
-        ),
-    )
+function _append_unassimilated_routes!(routes, named, context, element, suffix)
+    targets = named.semantic_facts.product_targets
+    isnothing(targets) && return nothing
+    append!(routes, _product_routes_for_element(named, targets, context, element; suffix))
     return nothing
 end
 
@@ -152,8 +124,20 @@ function _living_consumption_rates!(
             ratio = _material_ratio_operand(
                 context, resource.component, element, resource.position
             )
-            # Implicit consumer elements follow assimilation into its reference state;
-            # their realized ratios already match the prey through setup constraints.
+            # A fixed-composition consumer gains its implicit elements with the
+            # reference state. Route prey-only elements to products in full.
+            if named.process.assimilation_basis === :consumer && !isempty(ratio)
+                required = _material_ratio_operand(
+                    context, consumer.component, element, consumer.position
+                )
+                surplus = if isempty(required)
+                    ratio
+                else
+                    (ResidualOp(only(ratio), (assimilation, only(required))),)
+                end
+                _append_unassimilated_routes!(routes, named, context, element, surplus)
+                continue
+            end
             if !hasproperty(consumer_implicit, element)
                 consumer_inventory = getproperty(consumer_element_states, element)
                 consumer_tracer = state_tracer(
@@ -162,7 +146,7 @@ function _living_consumption_rates!(
                 push!(routes, consumer_tracer => Weight{1}((assimilation, ratio...)))
             end
             _append_unassimilated_routes!(
-                routes, named, context, assimilation, element; ratio
+                routes, named, context, element, (ComplementOp((assimilation,)), ratio...)
             )
         end
         participants = (;
@@ -206,7 +190,11 @@ function _heterotrophic_consumption_rates!(
         resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
     ]
     _append_unassimilated_routes!(
-        routes, named, context, assimilation, named.semantic_facts.reference_element
+        routes,
+        named,
+        context,
+        named.semantic_facts.reference_element,
+        (ComplementOp((assimilation,)),),
     )
     participants = (;
         consumer=consumer.tracer, resource=resource.tracer, inventory=resource.tracer
@@ -237,12 +225,17 @@ function _shared_consumption_operands(
     # evaluated prey/palatability tuples in every edge rate causes generated-code
     # growth to become pathological for richer food webs.
     total_palatable_biomass = ProductPowerSumOp{1}(reference_resources, palatabilities)
-    (formulation isa IvlevGrazing || formulation.switching_exponent == 1) &&
-        return (total_palatable_biomass,)
+    formulation isa IvlevGrazing && return (total_palatable_biomass,)
+    threshold = if hasproperty(binding_refs, :minimum_prey)
+        (parameter_operand(binding_refs.minimum_prey, context, (consumer=consumer.position,)),)
+    else
+        ()
+    end
+    formulation.switching_exponent == 1 && return (total_palatable_biomass, threshold...)
     switching_weight_sum = ProductPowerSumOp{formulation.switching_exponent}(
         reference_resources, palatabilities
     )
-    return (total_palatable_biomass, switching_weight_sum)
+    return (total_palatable_biomass, switching_weight_sum, threshold...)
 end
 
 function _shared_consumption_operands(
@@ -289,11 +282,33 @@ function process_rate_specs(
     append_rates! = _consumption_rate_appender(formulation)
     rates = RateSpec[]
 
+    if named.process.fixed_links
+        binding = context.definition.parameter_bindings[binding_refs.palatability]
+        lookup = _parameter_lookup(context.plan, binding.parameter)
+        diet = getproperty(context.parameters, binding.parameter)
+        prior = getproperty(context.prior_parameters, binding.parameter)
+        omitted = Set{Tuple{Int,Int}}()
+    end
     for consumer in consumers
+        eligible = if named.process.fixed_links
+            filter(resources) do resource
+                indices = lookup(consumer.position.entity, resource.position.entity).indices
+                absent = iszero(diet[indices...])
+                if prior !== diet && absent != iszero(prior[indices...])
+                    throw(ArgumentError("fixed grazing links cannot depend on pruned drivers"))
+                end
+                absent || return true
+                push!(omitted, indices)
+                return false
+            end
+        else
+            resources
+        end
+        isempty(eligible) && continue
         shared_operands = _shared_consumption_operands(
-            formulation, consumer, resources, binding_refs, context
+            formulation, consumer, eligible, binding_refs, context
         )
-        for resource in resources
+        for resource in eligible
             axis_positions = (consumer=consumer.position, resource=resource.position)
             append_rates!(
                 rates,
@@ -308,5 +323,11 @@ function process_rate_specs(
         end
     end
 
+    if named.process.fixed_links && !isempty(omitted)
+        push!(
+            context.excluded_links,
+            ExcludedLinks(process_id(named), binding.parameter, omitted),
+        )
+    end
     return Tuple(rates)
 end

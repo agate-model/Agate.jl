@@ -136,6 +136,10 @@ abstract type AbstractFactor end
 `switching_exponent=1` allocates grazing proportionally to palatable prey biomass, while larger
 positive integer exponents increasingly favor abundant palatable prey. `palatability` is a
 nonnegative interaction weight, not a probability.
+
+An optional `minimum_prey` binding sets a nonnegative threshold per consumer,
+in the units of `half_saturation`. Only total palatable biomass above the
+threshold contributes to saturation. Prey shares use the full biomass.
 """
 struct PreferentialGrazing{T<:Integer} <: AbstractFormulation
     switching_exponent::T

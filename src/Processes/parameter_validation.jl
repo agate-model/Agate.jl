@@ -67,6 +67,13 @@ struct MatchingCompositionConstraint{Prey,Consumer}
     element::Symbol
 end
 
+"""Fixed-composition balance for one element across the size classes of a component pair."""
+struct AssimilationConstraint{Links}
+    process::Symbol
+    element::Symbol
+    links::Links
+end
+
 @inline function _parameter_value(
     parameters, reference::ParameterValueRef{Parameter}
 ) where {Parameter}
@@ -116,6 +123,31 @@ function _validate_parameter_constraint(
     )
 end
 
+function _validate_parameter_constraint(parameters, constraint::AssimilationConstraint)
+    for link in constraint.links
+        refs = link.refs
+        iszero(_parameter_value(parameters, refs.palatability)) && continue
+        required =
+            _parameter_value(parameters, refs.assimilation) *
+            _parameter_value(parameters, refs.consumer)
+        available = if hasproperty(refs, :prey)
+            _parameter_value(parameters, refs.prey)
+        else
+            zero(required)
+        end
+        available >= required || throw(
+            ArgumentError(
+                "process :$(constraint.process) prey :$(link.prey) supplies $available " *
+                "of :$(constraint.element) per unit consumed, but consumer :$(link.consumer) requires $required",
+            ),
+        )
+    end
+    return nothing
+end
+
+function _constraint_references(c::AssimilationConstraint)
+    return Iterators.flatten(link.refs for link in c.links)
+end
 _constraint_references(c::OrderedParameterConstraint) = (c.lower, c.upper)
 _constraint_references(c::ProductFractionConstraint) = c.terms
 _constraint_references(c::MatchingCompositionConstraint) = (c.prey, c.consumer)
@@ -222,7 +254,58 @@ function _append_product_constraints!(constraints, definition, layout, plan, nam
     return nothing
 end
 
-"""Require each implicitly composed consumer to match every living prey entity.
+# Resolve storage labels once per axis before iterating over feeding links.
+function _parameter_lookup(plan::ParameterPlan, name::Symbol)
+    return _parameter_lookup(Val(name), planned_parameter(plan, name).storage_labels)
+end
+
+function _parameter_lookup(::Val{Name}, labels) where {Name}
+    indices = map(axis -> Dict{Symbol,Int}(zip(axis, eachindex(axis))), labels)
+    return (entities...) -> ParameterValueRef(Name, map(getindex, indices, entities))
+end
+
+"""Palatability entries omitted from one grazing process after realization."""
+struct ExcludedLinks
+    process::Symbol
+    parameter::Symbol
+    indices::Set{Tuple{Int,Int}}
+end
+
+function excluded_slots(links::ExcludedLinks, selection)
+    slots = get(selection, links.parameter, ())
+    return (slot.active_index for slot in slots if slot.indices in links.indices)
+end
+
+function constraint_is_active(links::ExcludedLinks, selection)
+    return !isempty(excluded_slots(links, selection))
+end
+
+function _validate_parameter_constraint(parameters, links::ExcludedLinks)
+    matrix = getproperty(parameters, links.parameter)
+    for indices in links.indices
+        iszero(matrix[indices...]) || throw(
+            ArgumentError(
+                "reconstruct the model to add a grazing link to :$(links.process)"
+            ),
+        )
+    end
+    return nothing
+end
+
+# Keep one concrete array per component pair regardless of the number of size pairs.
+function _assimilation_links(consumers, prey, palatability, assimilation, demand, supply)
+    return map(Iterators.product(consumers, prey)) do (consumer, resource)
+        refs = (
+            consumer=demand(consumer),
+            palatability=palatability(consumer, resource),
+            assimilation=assimilation(consumer, resource),
+        )
+        isnothing(supply) || (refs = (; refs..., prey=supply(resource)))
+        return (; consumer, prey=resource, refs)
+    end
+end
+
+"""Require each implicitly composed consumer to match or be supplied by each prey.
 
 These constraints use the same realized parameter storage as compiled fluxes, including
 size classes, user overrides and active-parameter updates.
@@ -231,22 +314,47 @@ function _append_matching_composition_constraints!(
     constraints, definition, layout, plan, named
 )
     process = named.process
-    process isa Consumption && process.formulation isa GrazingFormulation || return nothing
-
+    process isa Grazing || return nothing
+    if process.assimilation_basis === :consumer
+        lookups = Dict{Symbol,Any}()
+        lookup(name) = get!(lookups, name) do
+            return _parameter_lookup(plan, name)
+        end
+        bindings = _bindings_from_refs(definition, named.binding_refs.process)
+        palatability = lookup(bindings.palatability.parameter)
+        assimilation = lookup(bindings.assimilation.parameter)
+    end
     for consumer in process.consumers
+        consumer_entities = component_entities(layout, consumer)
         consumer_composition = composition(getproperty(definition.components, consumer))
         for element in keys(consumer_composition), prey in process.resources
             prey_composition = composition(getproperty(definition.components, prey))
-            hasproperty(prey_composition, element) || throw(
+            consumer_parameter = getproperty(consumer_composition, element)
+            prey_entities = component_entities(layout, prey)
+            prey_parameter = get(prey_composition, element, nothing)
+            if process.assimilation_basis === :consumer
+                supply = isnothing(prey_parameter) ? nothing : lookup(prey_parameter)
+                demand = lookup(consumer_parameter)
+                links = _assimilation_links(
+                    collect(consumer_entities),
+                    collect(prey_entities),
+                    palatability,
+                    assimilation,
+                    demand,
+                    supply,
+                )
+                push!(
+                    constraints, AssimilationConstraint(process_id(named), element, links)
+                )
+                continue
+            end
+            isnothing(prey_parameter) && throw(
                 ArgumentError(
                     "process :$(process_id(named)) prey :$prey must have implicit " *
                     ":$element composition to match consumer :$consumer",
                 ),
             )
-            prey_parameter = getproperty(prey_composition, element)
-            consumer_parameter = getproperty(consumer_composition, element)
-            prey_entities = component_entities(layout, prey)
-            for (i, consumer_entity) in enumerate(component_entities(layout, consumer))
+            for (i, consumer_entity) in enumerate(consumer_entities)
                 consumer_ref = ParameterValueRef(plan, consumer_parameter, consumer_entity)
                 # Exact equality with the first consumer ties all prey ratios together.
                 nprey = i == 1 ? length(prey_entities) : 1

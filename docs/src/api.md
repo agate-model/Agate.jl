@@ -155,6 +155,7 @@ Agate.Parameters.NoDefault
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
+Agate.Parameters.InteractionMatrix
 ```
 
 The [Derived interaction parameters](@ref derived_interaction_parameters_example)

@@ -1,6 +1,21 @@
 using SciMLBase: ODEFunction, ODEProblem
 using SymbolicIndexingInterface: SymbolCache
 
+using ..Processes: ExcludedLinks, excluded_slots
+
+# A remade problem can supply a new p without calling ode_problem again.
+# Only selected entries corresponding to omitted links need a runtime check.
+function _excluded_link_slots(bgc, active)
+    isnothing(active) && return ()
+    selection = _runtime_selection(active).map
+    slots = Int[]
+    for links in get(bgc.metadata, :parameter_constraints, ())
+        links isa ExcludedLinks || continue
+        append!(slots, excluded_slots(links, selection))
+    end
+    return isempty(slots) ? () : slots
+end
+
 """
     ode_problem(bgc, initial_conditions, tspan; p=nothing, active_parameters=nothing,
                 auxiliary=(;), coordinates=(0, 0, 0), diagnostics=(),
@@ -44,6 +59,7 @@ function ode_problem(
     fixed_tracers=(),
 )
     active_map = _validated_active_map(bgc, p, active_parameters)
+    excluded = _excluded_link_slots(bgc, active_parameters)
 
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)
@@ -71,6 +87,10 @@ function ode_problem(
     model_ref = Ref(_runtime_bgc(bgc))
 
     function rhs!(du, u, runtime_values, t)
+        for i in excluded
+            iszero(runtime_values[i]) ||
+                throw(ArgumentError("reconstruct the model to add an omitted grazing link"))
+        end
         runtime_bgc = model_ref[]
         model = if isempty(active_map)
             runtime_bgc

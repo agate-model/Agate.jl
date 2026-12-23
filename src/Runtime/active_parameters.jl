@@ -387,7 +387,9 @@ function _validated_active_map(bgc, p, active_parameters)
     metadata = getproperty(bgc, :metadata)
     constraints =
         hasproperty(metadata, :parameter_constraints) ? metadata.parameter_constraints : ()
-    parameters = ActiveParameters(bgc.parameters, checked, active_map)
+    inputs = hasproperty(metadata, :parameter_inputs) ? metadata.parameter_inputs : (;)
+    base = get(inputs, :host_parameters, bgc.parameters)
+    parameters = ActiveParameters(base, checked, active_map)
     validate_parameter_constraints(parameters, constraints, runtime_parameters.map)
     return active_map
 end

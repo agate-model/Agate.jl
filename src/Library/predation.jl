@@ -77,7 +77,7 @@ end
 """
     proportional_predation_loss(
         inventory, consumer, maximum_grazing_rate, half_saturation,
-        palatability, total_palatable_biomass
+        palatability, total_palatable_biomass[, minimum_prey]
     )
 
 Return consumption of prey ``i`` when a consumer has a shared ingestion
@@ -94,6 +94,13 @@ A &= \\sum_j p_jR_j.
 ``K`` is `half_saturation`, and ``g_{\\max}`` is `maximum_grazing_rate`.
 `total_palatable_biomass` supplies ``A`` across all eligible prey.
 
+With a threshold `minimum_prey` ``m``, consumption is zero for ``A \\le m``.
+Above the threshold, the available food ``A-m`` affects saturation alone.
+
+```math
+C_i = g_{\\max} Z \\frac{A-m}{K+A-m} \\frac{p_i R_i}{A}.
+```
+
 The response combines Holling type-II saturation
 [Holling (1959)](@cite Holling1959) with preference-weighted prey allocation.
 For an early quantitative treatment of selective predation among multiple prey,
@@ -106,7 +113,16 @@ see [Chesson (1978)](@cite Chesson1978).
     half_saturation,
     palatability,
     total_palatable_biomass,
+    minimum_prey=nothing,
 )
+    if !isnothing(minimum_prey)
+        available = total_palatable_biomass - minimum_prey
+        available <= zero(available) &&
+            return zero(maximum_grazing_rate * inventory * consumer * available)
+        saturation = holling_type_ii(available, half_saturation)
+        return maximum_grazing_rate * consumer * saturation * palatability * inventory /
+               total_palatable_biomass
+    end
     half_saturation == zero(half_saturation) &&
         total_palatable_biomass == zero(total_palatable_biomass) &&
         return zero(maximum_grazing_rate * inventory * consumer)
@@ -118,7 +134,7 @@ end
     switching_predation_loss(
         inventory, reference_inventory, consumer, maximum_grazing_rate,
         half_saturation, palatability, total_palatable_biomass,
-        switching_weight_sum, switching_exponent
+        switching_weight_sum, switching_exponent[, minimum_prey]
     )
 
 Return prey consumption with preferential switching among prey types:
@@ -141,6 +157,10 @@ The rate is zero when ``R_i=0`` or ``W=0``. The switching exponent ``n``
 is a positive integer. Palatability ``p_i`` is a nonnegative weight, rather
 than a probability, so it need not lie in ``[0,1]``.
 
+An optional `minimum_prey` threshold reduces the total biomass in the
+saturation term, leaving the switching weights unchanged. Consumption
+vanishes at and below the threshold.
+
 The nonlinear allocation represents prey switching towards more abundant prey.
 Early treatments include [Murdoch (1969)](@cite Murdoch1969) and the
 mathematical predator-prey model of [Tansky (1978)](@cite Tansky1978).
@@ -155,10 +175,16 @@ mathematical predator-prey model of [Tansky (1978)](@cite Tansky1978).
     total_palatable_biomass,
     switching_weight_sum,
     switching_exponent,
+    minimum_prey=nothing,
 )
     reference_inventory == zero(reference_inventory) &&
         return zero(maximum_grazing_rate * inventory * consumer)
-    saturation = holling_type_ii(total_palatable_biomass, half_saturation)
+    available = if isnothing(minimum_prey)
+        total_palatable_biomass
+    else
+        max(zero(total_palatable_biomass), total_palatable_biomass - minimum_prey)
+    end
+    saturation = holling_type_ii(available, half_saturation)
     switching_weight_sum == zero(switching_weight_sum) &&
         return zero(maximum_grazing_rate * inventory * consumer)
     allocation =
