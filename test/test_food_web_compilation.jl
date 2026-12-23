@@ -536,6 +536,59 @@ end
     end
 end
 
+@testset "Fixed grazing links follow realized palatability" begin
+    components = (P=nitrogen_plankton([1.0, 2.0]), Z=nitrogen_plankton([10.0, 20.0]))
+    preference(consumer, resource, shared) =
+        consumer.name === :Z_1 ? resource.traits.quality : 0.0
+    parameter_definitions = (
+        maximum_rate=Parameter(1.0),
+        half_saturation=Parameter(1.0),
+        quality=Agate.Parameters.ConstructionParameter([1.0, 0.0]; axes=:resource),
+        palatability=Parameter(
+            DerivedDefault(InteractionMatrix(preference); deps=(:quality,))
+        ),
+        assimilation=Parameter(1.0),
+    )
+    function grazing_model(; fixed_links=false, parameter_overrides=(;))
+        grazing = Consumption(
+            PreferentialGrazing(; switching_exponent=2);
+            consumers=:Z,
+            resources=:P,
+            fixed_links,
+        )
+        definition = ModelDefinition(;
+            components, processes=(; grazing), parameter_definitions
+        )
+        return construct(definition; parameter_overrides)
+    end
+    dense = grazing_model()
+    fixed = grazing_model(; fixed_links=true)
+    state = (P_1=1.0, P_2=1.0, Z_1=1.0, Z_2=1.0)
+    @test Agate.Introspection.interaction_matrix(fixed, :palatability) ==
+        Agate.Introspection.interaction_matrix(dense, :palatability)
+    @test length(Agate.Introspection.realized_rate_records(fixed)) == 1
+    @test length(Agate.Introspection.realized_rate_records(dense)) == 4
+    @test model_tendencies(fixed, state) == model_tendencies(dense, state)
+    overridden = grazing_model(;
+        fixed_links=true, parameter_overrides=(palatability=[0.0 0.0; 0.0 1.0],)
+    )
+    test_tendencies(overridden, state, (P_1=0.0, P_2=-0.5, Z_1=0.0, Z_2=0.5))
+
+    active = Agate.Runtime.active_parameters(
+        fixed; palatability=((:Z_1, :P_1), (:Z_2, :P_2))
+    )
+    problem = Agate.Runtime.ode_problem(
+        fixed, state, 1.0; p=active.values, active_parameters=active
+    )
+    @test all(iszero, initial_rhs(problem, [0.0, 0.0]))
+    @test_throws r"reconstruct" initial_rhs(problem, [1.0, 1.0])
+    @test_throws r"reconstruct" Agate.Runtime.parameterized(
+        fixed, [1.0, 1.0]; active_parameters=active
+    )
+    traits = Agate.Runtime.active_parameters(fixed; quality=(:P_2,))
+    @test_throws r"reconstruct" Agate.Runtime.realize_parameters(traits, [1.0])
+end
+
 @testset "Linear grazing is exact mass action" begin
     components = (
         P=nitrogen_plankton([1.0]),

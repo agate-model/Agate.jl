@@ -260,6 +260,57 @@ function _parameter_lookup(::Val{Name}, labels) where {Name}
     return (entities...) -> ParameterValueRef(Name, map(getindex, indices, entities))
 end
 
+"""Palatability entries omitted from one grazing process after realization."""
+struct ExcludedLinks
+    process::Symbol
+    parameter::Symbol
+    indices::Set{Tuple{Int,Int}}
+end
+
+function constraint_is_active(links::ExcludedLinks, selection)
+    return any(slot -> slot.indices in links.indices, get(selection, links.parameter, ()))
+end
+
+function _validate_parameter_constraint(parameters, links::ExcludedLinks)
+    matrix = getproperty(parameters, links.parameter)
+    for indices in links.indices
+        iszero(matrix[indices...]) || throw(
+            ArgumentError(
+                "reconstruct the model to add a grazing link to :$(links.process)"
+            ),
+        )
+    end
+    return nothing
+end
+
+# Lowering uses entity labels, while validation checks the same links in parameter storage.
+function fixed_grazing_links(definition, layout, plan, parameters)
+    excluded = Dict{Symbol,Set{Tuple{Symbol,Symbol}}}()
+    constraints = ExcludedLinks[]
+    for named in values(definition.processes)
+        process = named.process
+        process isa Consumption && process.fixed_links || continue
+        binding = definition.parameter_bindings[named.binding_refs.process.palatability]
+        name = binding.parameter
+        lookup = _parameter_lookup(Val(name), planned_parameter(plan, name).storage_labels)
+        labels = Set{Tuple{Symbol,Symbol}}()
+        indices = Set{Tuple{Int,Int}}()
+        consumers, resources = map(
+            group -> _layout_axis_entities(layout, group), binding.axis_components
+        )
+        for consumer in consumers, resource in resources
+            ref = lookup(consumer, resource)
+            iszero(_parameter_value(parameters, ref)) || continue
+            push!(labels, (consumer, resource))
+            push!(indices, ref.indices)
+        end
+        excluded[process_id(named)] = labels
+        isempty(indices) ||
+            push!(constraints, ExcludedLinks(process_id(named), name, indices))
+    end
+    return excluded, Tuple(constraints)
+end
+
 # Group links in an array so the constraint tuple does not grow with the number of size pairs.
 function _assimilation_constraint(
     process,

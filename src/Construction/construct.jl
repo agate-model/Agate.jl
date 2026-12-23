@@ -203,31 +203,57 @@ function _construct_process_definition(
         auxiliary_fields,
     )
     parameter_plan = build_parameter_plan(canonical, layout)
+    # Only fixed grazing needs resolved parameters before lowering.
+    fixed = any(values(canonical.processes)) do named
+        return named.process isa Processes.Consumption && named.process.fixed_links
+    end
+    prepare(layout) = _prepare_parameter_realization(
+        canonical, layout, parameter_plan, parameter_overrides; derivation_owner
+    )
+    function prepare_links(layout)
+        fixed || return nothing, nothing, ()
+        realization = prepare(layout)
+        omissions, checks = Processes.fixed_grazing_links(
+            canonical, layout, parameter_plan, realization.values
+        )
+        return realization, omissions, checks
+    end
+    prepared, excluded, link_constraints = prepare_links(layout)
     # A declared factor needs its driver only when its process realizes rates.
     rate_specs_by_process = model_rate_specs_by_process(
-        CompileContext(canonical, layout, parameter_plan)
+        CompileContext(canonical, layout, parameter_plan, excluded)
     )
     required_drivers = _active_drivers(canonical, rate_specs_by_process)
     if required_drivers != auxiliary_fields
         # Pruning shifts input operands but leaves parameter axes intact.
         auxiliary_fields = required_drivers
         layout = with_auxiliary_fields(layout, auxiliary_fields)
+        prepared, updated, link_constraints = prepare_links(layout)
+        updated == excluded ||
+            throw(ArgumentError("fixed grazing links cannot depend on pruned drivers"))
         rate_specs_by_process = model_rate_specs_by_process(
-            CompileContext(canonical, layout, parameter_plan)
+            CompileContext(canonical, layout, parameter_plan, excluded)
         )
     end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
     validate_sinking_tracers(sinking_tracers, layout)
     tracer_names = layout.tracer_order
-    prepared = _prepare_parameter_realization(
-        canonical, layout, parameter_plan, parameter_overrides; derivation_owner
-    )
+    isnothing(prepared) && (prepared = prepare(layout))
     resolved_parameters = prepared.values
-    constraints = prepared.constraints
+    constraints = if isempty(link_constraints)
+        prepared.constraints
+    else
+        (link_constraints..., prepared.constraints...)
+    end
     explicit_override_keys = prepared.explicit_override_keys
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
+    parameter_inputs = _parameter_input_metadata(prepared, parameter_overrides, arch)
+    # A host-side constraint can also depend on unselected entries of device arrays.
+    if !(arch isa CPU) && !isempty(constraints)
+        parameter_inputs = (; parameter_inputs..., host_parameters=runtime_parameters)
+    end
     equations = compile_model_tendencies(rate_specs_by_process; target_order=tracer_names)
     metadata = merge(
         model_metadata(
@@ -237,12 +263,7 @@ function _construct_process_definition(
             ),
             parameter_constraints=constraints,
         ),
-        (;
-            model_settings,
-            rate_specs_by_process,
-            diagnostic_provider,
-            parameter_inputs=_parameter_input_metadata(prepared, parameter_overrides, arch),
-        ),
+        (; model_settings, rate_specs_by_process, diagnostic_provider, parameter_inputs),
     )
     sinking_velocities = if isnothing(sinking_tracers)
         nothing

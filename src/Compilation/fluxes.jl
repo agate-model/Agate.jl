@@ -9,7 +9,10 @@ mutable struct CompileContext{
     const definition::Definition
     const layout::Layout
     const plan::Plan
+    const excluded_links::Union{Nothing,Dict{Symbol,Set{Tuple{Symbol,Symbol}}}}
 end
+
+CompileContext(definition, layout, plan) = CompileContext(definition, layout, plan, nothing)
 
 """
     process_rate_specs(named::CanonicalProcess, context::CompileContext)

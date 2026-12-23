@@ -300,11 +300,21 @@ function process_rate_specs(
     append_rates! = _consumption_rate_appender(formulation)
     rates = RateSpec[]
 
+    excluded =
+        named.process.fixed_links ? context.excluded_links[process_id(named)] : nothing
     for consumer in consumers
+        eligible = if isnothing(excluded)
+            resources
+        else
+            filter(resources) do resource
+                return (consumer.position.entity, resource.position.entity) ∉ excluded
+            end
+        end
+        isempty(eligible) && continue
         shared_operands = _shared_consumption_operands(
-            formulation, consumer, resources, binding_refs, context
+            formulation, consumer, eligible, binding_refs, context
         )
-        for resource in resources
+        for resource in eligible
             axis_positions = (consumer=consumer.position, resource=resource.position)
             append_rates!(
                 rates,
