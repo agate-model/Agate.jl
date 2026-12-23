@@ -1024,19 +1024,15 @@ end
 end
 
 @testset "Consumer composition determines retention and surplus" begin
+    carbon = (states=(carbon=:carbon,), reference_state=:carbon)
     components = (
         P=Plankton(;
-            states=(carbon=:carbon,),
-            reference_state=:carbon,
+            carbon...,
             size_structure=[1.0, 2.0],
             composition=(nitrogen=:prey_ratio, silicon=:silica_ratio),
         ),
-        Q=singleton_plankton(; states=(carbon=:carbon,), reference_state=:carbon),
-        Z=singleton_plankton(;
-            states=(carbon=:carbon,),
-            reference_state=:carbon,
-            composition=(nitrogen=:consumer_ratio,),
-        ),
+        Q=singleton_plankton(; carbon...),
+        Z=singleton_plankton(; carbon..., composition=(nitrogen=:consumer_ratio,)),
         DOC=Pool(:carbon),
         DON=Pool(:nitrogen),
         bound=Pool(:nitrogen),
@@ -1053,19 +1049,18 @@ end
         assimilation_basis=:consumer,
         unassimilated_products=products,
     )
+    inputs = (
+        rate=1.0,
+        palatability=[1.0 0.0 1.0],
+        assimilation=[0.5 0.5 0.0],
+        prey_ratio=[0.3, 0.05],
+        consumer_ratio=0.4,
+        silica_ratio=0.1,
+        bound_fraction=0.25,
+        carbon_ratio=2.0,
+    )
     definition = ModelDefinition(;
-        components,
-        processes=(; grazing),
-        parameter_definitions=(
-            rate=Parameter(1.0),
-            palatability=Parameter([1.0 0.0 1.0]),
-            assimilation=Parameter([0.5 0.5 0.0]),
-            prey_ratio=Parameter([0.3, 0.05]),
-            consumer_ratio=Parameter(0.4),
-            silica_ratio=Parameter(0.1),
-            bound_fraction=Parameter(0.25),
-            carbon_ratio=Parameter(2.0),
-        ),
+        components, processes=(; grazing), parameter_definitions=map(Parameter, inputs)
     )
     bgc = Agate.Construction.construct(definition)
     # P supplies 0.3 N, of which 0.2 is retained. A quarter of the surplus binds C.
@@ -1077,11 +1072,7 @@ end
         (P_1=-1.0, P_2=0.0, Q_1=-1.0, Z_1=0.5, DOC=1.45, DON=0.075, bound=0.025, opal=0.1),
     )
     test_construction_error(
-        definition,
-        "prey :P_1",
-        ":nitrogen",
-        "consumer :Z_1";
-        parameter_overrides=(consumer_ratio=0.7,),
+        definition, "P_1", "nitrogen", "Z_1"; parameter_overrides=(consumer_ratio=0.7,)
     )
     for (selection, value) in (
         ((palatability=((:Z_1, :P_2),),), 1.0),

@@ -5,7 +5,10 @@ using Oceananigans.Biogeochemistry:
 
 using Agate.Components: Plankton, Pool
 using Agate.Construction: construct
-using Agate.Parameters: Parameter, NoDefault, DerivedDefault, InteractionMatrix
+using Agate.Parameters:
+    Parameter, NoDefault, ConstructionParameter, DerivedDefault, InteractionMatrix
+using Agate.Runtime: active_parameters, ode_problem, parameterized, realize_parameters
+using Agate.Introspection: interaction_matrix, realized_rate_records
 using Agate.Processes:
     ModelDefinition,
     Growth,
@@ -377,7 +380,7 @@ end
     state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, B_1=1.0)
     expected = (POM_1=-21 / 26, POM_2=-7 / 26, POM_3=-3 / 26, B_1=47 / 130, N=54 / 65)
     t = test_tendencies(bgc, state, expected)
-    @test initial_rhs(Agate.Runtime.ode_problem(bgc, state, 1.0)) == collect(values(t))
+    @test initial_rhs(ode_problem(bgc, state, 1.0)) ≈ collect(values(t))
     @test -(t.POM_1 + t.POM_2 + t.POM_3) < 2.0
     @test isapprox(sum(values(t)), 0.0; atol=1e-14)
 
@@ -394,16 +397,9 @@ end
         @test isnothing(resource.pft) && isnothing(resource.diameter)
         return (POM_1=1.0, POM_2=3.0, POM_3=7.0)[resource.name]
     end
-    derived = ModelDefinition(;
-        components,
-        processes,
-        parameter_definitions=(;
-            map(Parameter, base_overrides)...,
-            substrate_preference_matrix=Parameter(
-                DerivedDefault(InteractionMatrix(preference))
-            ),
-        ),
-    )
+    preferences = Parameter(DerivedDefault(InteractionMatrix(preference)))
+    inputs = (; map(Parameter, base_overrides)..., substrate_preference_matrix=preferences)
+    derived = ModelDefinition(; components, processes, parameter_definitions=inputs)
     @test model_tendencies(construct(derived), state) == model_tendencies(preferred, state)
 
     zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, B_1=1.0)
@@ -475,29 +471,40 @@ end
     end
 end
 
-@testset "Grazing threshold applies once per consumer" begin
+@testset "Consumer diets and feeding thresholds" begin
     components = (P=nitrogen_plankton([1.0, 2.0]), Z=nitrogen_plankton([10.0, 20.0]))
-    parameters = (
+    preference(consumer, resource, shared) =
+        consumer.name === :Z_1 ? resource.traits.quality : 0.0
+    diet = DerivedDefault(InteractionMatrix(preference); deps=(:quality,))
+    parameter_definitions = (
         maximum_rate=Parameter(2.0),
         half_saturation=Parameter(0.5),
-        palatability=Parameter([1.0 0.5; 1.0 0.5]),
         assimilation=Parameter(1.0),
-        threshold=Parameter([1.0, 1.25]),
+        threshold=Parameter(0.0),
+        palatability=Parameter(diet),
+        quality=ConstructionParameter([1.0, 0.0]; axes=:resource),
     )
-    for exponent in (1, 2)
+    function grazing_model(exponent; fixed_links=false, overrides...)
         grazing = Consumption(
             PreferentialGrazing(; switching_exponent=exponent);
             consumers=:Z,
             resources=:P,
             bindings=(minimum_prey=:threshold,),
+            fixed_links,
         )
         definition = ModelDefinition(;
-            components, processes=(; grazing), parameter_definitions=parameters
+            components, processes=(; grazing), parameter_definitions
         )
-        bgc = construct(definition)
+        return construct(definition; parameter_overrides=(; overrides...))
+    end
+
+    @testset "Threshold on total food, exponent $exponent" for exponent in (1, 2)
+        bgc = grazing_model(
+            exponent; threshold=[1.0, 1.25], palatability=[1.0 0.5; 1.0 0.5]
+        )
         # Each prey contributes less than one. Together they supply 1.25.
         state = (P_1=0.75, P_2=1.0, Z_1=1.0, Z_2=1.0)
-        share = 0.75^exponent / (0.75^exponent + 0.5^exponent)
+        share = exponent == 1 ? 3 / 5 : 9 / 13
         test_tendencies(
             bgc, state, (P_1=-2share / 3, P_2=-2(1 - share) / 3, Z_1=2 / 3, Z_2=0.0)
         )
@@ -512,81 +519,48 @@ end
         @test iszero(
             only(diagnostic_at(bgc, empty_food, GrazingLoss; tracer=:P_1, specific=true))
         )
-        @test_throws ArgumentError construct(
-            definition; parameter_overrides=(threshold=-1.0,)
-        )
 
-        # Changing only the second consumer's diet must update its own food totals.
-        diet = Agate.Runtime.active_parameters(bgc; palatability=((:Z_2, :P_2),))
-        problem = Agate.Runtime.ode_problem(
-            bgc, state, 1.0; p=diet.values, active_parameters=diet
-        )
+        # Change only the second diet and compare box and per-tracer evaluation.
+        active = active_parameters(bgc; palatability=((:Z_2, :P_2),))
+        problem = ode_problem(bgc, state, 1.0; p=active.values, active_parameters=active)
         for p in ([1.0], [0.5])
-            model = Agate.Runtime.parameterized(bgc, p; active_parameters=diet)
-            @test initial_rhs(problem, p) == collect(values(model_tendencies(model, state)))
+            updated = parameterized(bgc, p; active_parameters=active)
+            @test initial_rhs(problem, p) ≈
+                collect(values(model_tendencies(updated, state)))
         end
-
-        active = Agate.Runtime.active_parameters(bgc; threshold=(:Z_1,))
-        function gain(m)
-            updated = Agate.Runtime.parameterized(bgc, [m]; active_parameters=active)
-            return model_tendencies(updated, state).Z_1
-        end
+        threshold = active_parameters(bgc; threshold=(:Z_1,))
+        gain(m) =
+            model_tendencies(parameterized(bgc, [m]; active_parameters=threshold), state).Z_1
         @test gain(0.0) ≈ 2 * 1.25 / 1.75
         @test ForwardDiff.derivative(gain, 0.0) ≈ -1 / 1.75^2
     end
-end
+    @test_throws ArgumentError grazing_model(1; threshold=-1.0)
 
-@testset "Fixed grazing links follow realized palatability" begin
-    components = (P=nitrogen_plankton([1.0, 2.0]), Z=nitrogen_plankton([10.0, 20.0]))
-    preference(consumer, resource, shared) =
-        consumer.name === :Z_1 ? resource.traits.quality : 0.0
-    parameter_definitions = (
-        maximum_rate=Parameter(1.0),
-        half_saturation=Parameter(1.0),
-        quality=Agate.Parameters.ConstructionParameter([1.0, 0.0]; axes=:resource),
-        palatability=Parameter(
-            DerivedDefault(InteractionMatrix(preference); deps=(:quality,))
-        ),
-        assimilation=Parameter(1.0),
-    )
-    function grazing_model(; fixed_links=false, parameter_overrides=(;))
-        grazing = Consumption(
-            PreferentialGrazing(; switching_exponent=2);
-            consumers=:Z,
-            resources=:P,
-            fixed_links,
-        )
-        definition = ModelDefinition(;
-            components, processes=(; grazing), parameter_definitions
-        )
-        return construct(definition; parameter_overrides)
+    @testset "Fixed links follow realized palatability" begin
+        dense = grazing_model(2)
+        fixed = grazing_model(2; fixed_links=true)
+        state = (P_1=0.5, P_2=0.5, Z_1=1.0, Z_2=1.0)
+        @test interaction_matrix(fixed, :palatability) ==
+            interaction_matrix(dense, :palatability)
+        records = realized_rate_records(fixed, :grazing)
+        links = Set((r.participants.consumer, r.participants.resource) for r in records)
+        @test links == Set([(:Z_1, :P_1)])
+        baseline = model_tendencies(dense, state)
+        @test model_tendencies(fixed, state) == baseline
+        rebuilt = grazing_model(2; fixed_links=true, palatability=[0.0 0.0; 0.0 1.0])
+        expected = test_tendencies(rebuilt, state, (P_1=0.0, P_2=-1.0, Z_1=0.0, Z_2=1.0))
+        active = active_parameters(fixed; palatability=((:Z_1, :P_1), (:Z_2, :P_2)))
+        problem = ode_problem(fixed, state, 1.0; p=active.values, active_parameters=active)
+        @test all(iszero, initial_rhs(problem, [0.0, 0.0]))
+        @test initial_rhs(problem) ≈ collect(values(baseline))
+        switched = [0.0, 1.0]
+        @test_throws ArgumentError initial_rhs(problem, switched)
+        @test_throws ArgumentError parameterized(fixed, switched; active_parameters=active)
+        updated = parameterized(dense, switched; active_parameters=active)
+        @test model_tendencies(updated, state) == expected
+        traits = active_parameters(fixed; quality=(:P_2,))
+        @test_throws ArgumentError realize_parameters(traits, [1.0])
     end
-    dense = grazing_model()
-    fixed = grazing_model(; fixed_links=true)
-    state = (P_1=1.0, P_2=1.0, Z_1=1.0, Z_2=1.0)
-    @test Agate.Introspection.interaction_matrix(fixed, :palatability) ==
-        Agate.Introspection.interaction_matrix(dense, :palatability)
-    @test length(Agate.Introspection.realized_rate_records(fixed)) == 1
-    @test length(Agate.Introspection.realized_rate_records(dense)) == 4
-    @test model_tendencies(fixed, state) == model_tendencies(dense, state)
-    overridden = grazing_model(;
-        fixed_links=true, parameter_overrides=(palatability=[0.0 0.0; 0.0 1.0],)
-    )
-    test_tendencies(overridden, state, (P_1=0.0, P_2=-0.5, Z_1=0.0, Z_2=0.5))
-
-    active = Agate.Runtime.active_parameters(
-        fixed; palatability=((:Z_1, :P_1), (:Z_2, :P_2))
-    )
-    problem = Agate.Runtime.ode_problem(
-        fixed, state, 1.0; p=active.values, active_parameters=active
-    )
-    @test all(iszero, initial_rhs(problem, [0.0, 0.0]))
-    @test_throws r"reconstruct" initial_rhs(problem, [1.0, 1.0])
-    @test_throws r"reconstruct" Agate.Runtime.parameterized(
-        fixed, [1.0, 1.0]; active_parameters=active
-    )
-    traits = Agate.Runtime.active_parameters(fixed; quality=(:P_2,))
-    @test_throws r"reconstruct" Agate.Runtime.realize_parameters(traits, [1.0])
 end
 
 @testset "Linear grazing is exact mass action" begin

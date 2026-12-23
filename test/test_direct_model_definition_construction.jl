@@ -218,14 +218,13 @@ end
     # A derived matrix can have a rectangular storage shape with only some
     # entries used by the equations. A shared trait feeds both live outputs.
     efficiency(consumer, resource, shared) = consumer.traits.assimilation_efficiency
+    local_rule = DerivedDefault(
+        InteractionMatrix(efficiency); deps=(:assimilation_efficiency,)
+    )
     derived = merge(
         parameter_definitions,
         (
-            assimilation_local=Parameter(
-                DerivedDefault(
-                    InteractionMatrix(efficiency); deps=(:assimilation_efficiency,)
-                ),
-            ),
+            assimilation_local=Parameter(local_rule),
             palatability_shared=Parameter(
                 DerivedDefault(
                     BroadcastConsumerAcrossResources(); deps=(:assimilation_efficiency,)
