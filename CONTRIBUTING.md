@@ -106,6 +106,23 @@ for a single generic type, `T1`, `T2`, etc. when types differ only by position,
 and `N` for a count. Reserve `FT` for floating-point types and name value
 parameters by their role, such as `Name`, `Index` or `Sign`.
 
+## Process API
+
+Put the formulation first when a process offers a choice of laws. Name participants,
+products and other options with keywords. For example,
+`Mortality(Linear(); plankton=:P, products=:D)` routes the loss from `P` to `D`.
+Resolve shared selectors such as `Linear()` in the constructor. Keep the public
+construction paths subject to the same validation.
+
+Use `factors` for dimensionless multipliers. A ceiling on specific growth belongs
+in `Growth(; rate_limit=...)` and applies after the factors. Keep resource withdrawals
+and product routing explicit so that reading a concentration alone creates no flux.
+
+Declare parameter names, axes and domains in `parameter_requirements`. Query the
+configured process, factor or rate limit for its local requirements. Use `bindings`
+to rename parameters and explicitly bind every use of a shared parameter.
+Test the resulting tendencies and diagnostics, including limiting cases.
+
 ## Benchmarks
 
 The grazing-scaling benchmark uses Agate's bundled Onyx reference model. Its

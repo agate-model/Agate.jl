@@ -100,10 +100,8 @@ Agate.Processes.FrankTNorm
 Agate.Processes.Q10
 Agate.Processes.PreferentialGrazing
 Agate.Processes.IvlevGrazing
-Agate.Processes.LinearGrazing
-Agate.Processes.LinearMortality
-Agate.Processes.ThresholdMortality
-Agate.Processes.LinearRemineralization
+Agate.Processes.Linear
+Agate.Processes.Quadratic
 ```
 
 #### Processes, factors, and products
@@ -112,6 +110,7 @@ Agate.Processes.LinearRemineralization
 Agate.Processes.AbstractProcess
 Agate.Processes.AbstractFactor
 Agate.Processes.Growth
+Agate.Processes.GrowthRateLimit
 Agate.Processes.ExternalSource
 Agate.Processes.Photoacclimation
 Agate.Processes.Light

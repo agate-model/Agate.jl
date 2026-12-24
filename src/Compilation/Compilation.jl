@@ -13,6 +13,7 @@ using ..Components:
 using ..Processes:
     AbstractFactor,
     Growth,
+    FactorizedGrowth,
     Photoacclimation,
     PhotoacclimationRate,
     SourceShare,

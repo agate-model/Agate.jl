@@ -43,13 +43,10 @@ function derived_default_definition()
     )
     processes = (
         remineralization=Agate.Processes.Remineralization(
-            Agate.Processes.LinearRemineralization();
-            sources=:D,
-            destination=:N,
-            bindings=(rate=(D=:top,),),
+            Agate.Processes.Linear(); sources=:D, destination=:N, bindings=(rate=(D=:top,),)
         ),
         other_remineralization=Agate.Processes.Remineralization(
-            Agate.Processes.LinearRemineralization();
+            Agate.Processes.Linear();
             sources=:E,
             destination=:N,
             bindings=(rate=(E=:other,),),
@@ -223,7 +220,7 @@ end
             definition.processes,
             (;
                 remineralization=Agate.Processes.Remineralization(
-                    Agate.Processes.LinearRemineralization();
+                    Agate.Processes.Linear();
                     sources=:D,
                     destination=:N,
                     bindings=(rate=(D=:base,),),

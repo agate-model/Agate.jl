@@ -8,7 +8,13 @@ end
 
 # Nutrient–plankton (NP) model with one nitrogen pool and one plankton size class.
 function np_growth_definition(
-    rate; nutrient_tracer=:N, diameter=2.0, factors=(;), factor_parameters=(;)
+    rate;
+    nutrient_tracer=:N,
+    diameter=2.0,
+    factors=(;),
+    rate_limit=nothing,
+    products=nothing,
+    factor_parameters=(;),
 )
     return Agate.ModelDefinition(;
         components=(;
@@ -20,6 +26,8 @@ function np_growth_definition(
                 plankton=:P,
                 reference_resource=nutrient_tracer,
                 factors,
+                rate_limit,
+                products,
                 bindings=(maximum_rate=:maximum_growth_rate,),
             ),
         ),
@@ -111,7 +119,7 @@ function npzd_definition()
         Z=nitrogen_plankton([20.0, 100.0]),
     )
     remineralization = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
+        Agate.Processes.Linear();
         sources=:D,
         destination=:N,
         bindings=(rate=:detritus_remineralization,),
@@ -169,7 +177,7 @@ function npzd_growth_fixture(; mu=0.7 / day, kwargs...)
 end
 
 Base.@kwdef struct TestMortalityFamily{L,D} <: Agate.ModelFamilies.AbstractModelFamily
-    law::L = Agate.Processes.LinearMortality()
+    law::L = Agate.Processes.Linear()
     destinations::D = (solid=:PON, dissolved=:DON)
 end
 Agate.Construction.family_id(::TestMortalityFamily) = :TestMortality

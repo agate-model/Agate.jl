@@ -4,12 +4,12 @@
 @inline process_rate(::QuadraticMortality, inventory, reference, coefficient) =
     coefficient * reference * inventory
 @inline function process_rate(
-    f::ThresholdMortality, inventory, reference, coefficient, minimum_biomass
+    f::BuiltinMortality, inventory, reference, coefficient, minimum_biomass
 )
     excess = reference - minimum_biomass
     excess > zero(excess) || return zero(inventory * coefficient * excess)
     available = inventory * (excess / reference)
-    return process_rate(f.formulation, available, excess, coefficient)
+    return process_rate(f, available, excess, coefficient)
 end
 
 """Evaluate a factor from its authoritative semantic operand order.
@@ -115,6 +115,22 @@ end
 
 @inline factor_value(::Q10, temperature, q10, reference_temperature) =
     q10_temperature_factor(temperature, q10, reference_temperature)
+
+# Express the ceiling on the gross basis so the usual routes share one flux.
+@inline function factor_value(
+    ::LinearGrowthLimit,
+    factors::Tuple,
+    maximum_rate,
+    resource,
+    coefficient,
+    resource_yield,
+    retained=one(maximum_rate),
+)
+    potential = foldl(*, factors; init=maximum_rate)
+    supported = resource_yield * linear_uptake(resource, coefficient)
+    iszero(SciMLBase.value(retained)) && return zero(potential * supported * retained)
+    return liebig_minimum(potential, supported / retained)
+end
 
 """Evaluate the unmodified plankton-growth scale before sibling factors."""
 @inline process_rate(::FactorizedGrowth, biomass, maximum_rate) = maximum_rate * biomass

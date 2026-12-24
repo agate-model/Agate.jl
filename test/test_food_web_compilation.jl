@@ -22,10 +22,9 @@ using Agate.Processes:
     Q10,
     HeterotrophicConsumption,
     PreferentialGrazing,
-    LinearGrazing,
     Mortality,
-    LinearMortality,
-    QuadraticMortality,
+    Linear,
+    Quadratic,
     Products,
     participants
 
@@ -142,7 +141,7 @@ function food_web_args(bgc, state::NamedTuple; PAR=0.0, temperature=20.0)
 end
 
 @testset "Mortality product fractions by plankton class" begin
-    laws = ((LinearMortality(), [0.5, 1.0]), (QuadraticMortality(), [0.25, 1 / 3]))
+    laws = ((Linear(), [0.5, 1.0]), (Quadratic(), [0.25, 1 / 3]))
     for (law, rate) in laws,
         destinations in ((solid=:PON, dissolved=:DON), (dissolved=:DON, solid=:PON))
 
@@ -189,8 +188,8 @@ end
     )
     products = Products((dissolved=:DON, particulate=:PON); fractions=(dissolved=:share,))
     for (formulation, rate, thermal, q10, hot_losses) in (
-        (LinearMortality(), 0.5, Q10(), 2.0, (2.0, 2.0)),
-        (QuadraticMortality(), 0.25, Q10(:plankton), [1.0, 2.0], (1.0, 2.0)),
+        (Linear(), 0.5, Q10(), 2.0, (2.0, 2.0)),
+        (Quadratic(), 0.25, Q10(:plankton), [1.0, 2.0], (1.0, 2.0)),
     )
         mortality = Mortality(
             formulation; plankton=:P, factors=(temperature=Temperature(thermal),), products
@@ -235,7 +234,7 @@ end
             @test keys(losses) == (:MortalityLoss_P_1_nitrogen,)
             @test only(losses) ≈ loss1
             absent = merge(state, (P_1_nitrogen=0.0,))
-            limit = formulation isa LinearMortality ? loss1 / 2 : 0.0
+            limit = formulation isa Linear ? loss1 / 2 : 0.0
             for (s, expected) in ((state, loss1 / 2), (absent, limit))
                 @test only(
                     diagnostic_at(
@@ -572,7 +571,7 @@ end
     )
     processes = (
         grazing=Consumption(
-            LinearGrazing();
+            Linear();
             consumers=:Z,
             resources=(:P, :B),
             bindings=(

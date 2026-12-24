@@ -60,7 +60,7 @@ end
 @testset "Runtime parameter names matching wrapper fields" begin
     pool = Agate.Components.Pool(:nitrogen)
     transfer = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
+        Agate.Processes.Linear();
         sources=(:A, :B, :C),
         destination=:N,
         bindings=(rate=(A=:base, B=:p, C=:map),),

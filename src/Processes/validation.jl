@@ -47,6 +47,9 @@ function _collect_process_component_references(process::AbstractProcess)
     for values_for_role in values(participants(process))
         append!(references, values_for_role)
     end
+    if process isa Growth && !isnothing(process.rate_limit)
+        push!(references, process.rate_limit.resource)
+    end
     for factor in values(factors(process))
         append!(references, _collect_factor_component_references(factor))
     end
@@ -133,7 +136,7 @@ function _validate_factor_for_process(
     # of the model parameter names chosen by its authored bindings.
     for input in _resolve_factor_inputs(factor)
         input isa FactorProcessRequirement || continue
-        requirements = parameter_requirements(_requirement_source(process))
+        requirements = parameter_requirements(process)
         any(
             requirement ->
                 requirement.name === input.requirement_name &&

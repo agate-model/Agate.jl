@@ -204,9 +204,41 @@ the share released in products. Growth factors still determine limitation.
 """
 struct ExternalSource end
 
+"""
+    GrowthRateLimit(Linear(); resource, rate_basis=:gross, bindings=(;))
+
+Limit specific growth after applying all growth factors. The ceiling is
+``Y k \\max(0, R)``, where ``R`` is the concentration in the named `resource` pool,
+`uptake_coefficient` is the scalar ``k`` and `resource_yield` is the positive
+plankton-specific yield ``Y``. The limit itself never withdraws the resource.
+
+The default `:gross` caps uptake before product routing. Use `:retained` to cap
+biomass production after release to products. Zero retention then stops uptake.
+"""
+struct GrowthRateLimit
+    formulation::LinearGrowthLimit
+    resource::Symbol
+    rate_basis::Symbol
+    bindings::NamedTuple
+
+    function GrowthRateLimit(
+        ::Linear;
+        resource::Symbol,
+        rate_basis::Symbol=:gross,
+        bindings::NamedTuple=NamedTuple(),
+    )
+        rate_basis in (:gross, :retained) ||
+            throw(ArgumentError("GrowthRateLimit rate_basis must be :gross or :retained"))
+        return new(LinearGrowthLimit(), resource, rate_basis, _canonical_bindings(bindings))
+    end
+end
+
+authored_parameter_bindings(limit::GrowthRateLimit) = limit.bindings
+
 """Plankton growth with elemental resources and optional multiplicative factors.
 
-`Growth(; ...)` multiplies the maximum rate by each factor.
+`Growth(; ...)` multiplies the maximum rate by each factor. Optionally pass
+`rate_limit=GrowthRateLimit(Linear(); resource=:O2)` to cap the resulting rate.
 `Growth(Photoacclimation(Geider(); driver=:PAR); ...)` applies factors before
 light limitation and evolves chlorophyll alongside carbon.
 
@@ -224,6 +256,7 @@ struct Growth{
     Factors<:NamedTuple,
     AdditionalResources<:NamedTuple,
     ProductRouting,
+    RateLimit,
 } <: AbstractProcess
     formulation::Formulation
     plankton::Tuple
@@ -231,46 +264,50 @@ struct Growth{
     reference_resource::Symbol
     additional_resources::AdditionalResources
     products::ProductRouting
+    rate_limit::RateLimit
     bindings::NamedTuple
-end
 
-function Growth(
-    formulation::Union{FactorizedGrowth,Photoacclimation}=FactorizedGrowth();
-    plankton,
-    reference_resource::Symbol,
-    factors::NamedTuple=NamedTuple(),
-    additional_resources::NamedTuple=NamedTuple(),
-    products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-)
-    for resource in values(additional_resources)
-        resource isa ExternalSource && continue
-        _canonical_participants(:additional_resources, resource)
-    end
-    return Growth(
-        formulation,
-        _canonical_participants(:plankton, plankton),
-        _canonical_factors(factors),
-        reference_resource,
-        _canonical_namedtuple(additional_resources),
-        _canonical_products(products),
-        _canonical_bindings(bindings),
-    )
-end
-
-# Preserve the original positional constructor for factorized growth.
-function Growth(
-    plankton::Tuple, factors, reference_resource, additional_resources, products, bindings
-)
-    return Growth(
-        FactorizedGrowth(),
+    function Growth(
+        formulation::Union{FactorizedGrowth,Photoacclimation}=FactorizedGrowth();
         plankton,
-        factors,
-        reference_resource,
-        additional_resources,
-        products,
-        bindings,
+        reference_resource::Symbol,
+        factors::NamedTuple=NamedTuple(),
+        rate_limit::Union{Nothing,GrowthRateLimit}=nothing,
+        additional_resources::NamedTuple=NamedTuple(),
+        products=nothing,
+        bindings::NamedTuple=NamedTuple(),
     )
+        if !isnothing(rate_limit)
+            formulation isa FactorizedGrowth ||
+                throw(ArgumentError("rate_limit requires factorized growth"))
+            rate_limit.rate_basis === :retained &&
+                isnothing(products) &&
+                throw(ArgumentError("a retained growth rate limit requires products"))
+        end
+        for resource in values(additional_resources)
+            resource isa ExternalSource && continue
+            _canonical_participants(:additional_resources, resource)
+        end
+        factors = _canonical_factors(factors)
+        additional_resources = _canonical_namedtuple(additional_resources)
+        products = _canonical_products(products)
+        return new{
+            typeof(formulation),
+            typeof(factors),
+            typeof(additional_resources),
+            typeof(products),
+            typeof(rate_limit),
+        }(
+            formulation,
+            _canonical_participants(:plankton, plankton),
+            factors,
+            reference_resource,
+            additional_resources,
+            products,
+            rate_limit,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
 authored_parameter_bindings(process::Growth) = process.bindings
@@ -284,27 +321,28 @@ factor_applicable(process::AbstractProcess, ::MultiSourceFactor) = process isa G
 
 """Independent external nutrient uptake into one plankton inventory state.
 
-The plankton reference state scales uptake capacity but is not itself transferred. Parameter
-bindings are explicit because quota bounds are commonly shared with `QuotaResponse`.
+The plankton reference state scales uptake capacity but is not itself transferred.
+Omitted bindings use the local requirement names. Bind shared parameters explicitly
+at every use, including quota bounds shared with `QuotaResponse`.
 """
-struct NutrientUptake{Formulation<:QuotaRegulatedMonod} <: AbstractProcess
-    formulation::Formulation
+struct NutrientUptake <: AbstractProcess
+    formulation::QuotaRegulatedMonod
     plankton::Symbol
     target_state::Symbol
     resource::Symbol
     bindings::NamedTuple
-end
 
-function NutrientUptake(
-    formulation::QuotaRegulatedMonod;
-    plankton::Symbol,
-    target_state::Symbol,
-    resource::Symbol,
-    bindings::NamedTuple,
-)
-    return NutrientUptake(
-        formulation, plankton, target_state, resource, _canonical_bindings(bindings)
+    function NutrientUptake(
+        formulation::QuotaRegulatedMonod;
+        plankton::Symbol,
+        target_state::Symbol,
+        resource::Symbol,
+        bindings::NamedTuple=NamedTuple(),
     )
+        return new(
+            formulation, plankton, target_state, resource, _canonical_bindings(bindings)
+        )
+    end
 end
 
 authored_parameter_bindings(process::NutrientUptake) = process.bindings
@@ -315,10 +353,11 @@ const ConsumptionFormulation = Union{GrazingFormulation,HeterotrophicConsumption
 """Consumer-resource process with optional factors and unassimilated products.
 
 For `PreferentialGrazing` and `IvlevGrazing`, `maximum_rate` is one consumer-level ingestion
-capacity shared across all declared prey. `LinearGrazing` instead applies an independent linear
-grazing `rate` to each consumer-resource link. For `HeterotrophicConsumption`, `maximum_rate` is likewise one
-consumer-level uptake capacity shared across substitutable substrates. When one living-prey
-consumption process routes multi-element unassimilated products from multiple resources,
+capacity shared across all declared prey. `Linear()` applies an independent grazing `rate`
+to each consumer-resource link in inverse-concentration inverse-time units.
+For `HeterotrophicConsumption`, `maximum_rate` is one consumer-level uptake capacity
+shared across substitutable substrates. When one living-prey consumption process
+routes multi-element unassimilated products from multiple resources,
 its destinations cover the union of their represented Elements.
 
 By default, `assimilation_basis=:prey` retains the same fraction of each prey
@@ -346,51 +385,47 @@ struct Consumption{
     bindings::NamedTuple
     assimilation_basis::Symbol
     fixed_links::Bool
-end
 
-function Consumption(formulation, consumers, resources, factors, products, bindings)
-    return Consumption(
-        formulation, consumers, resources, factors, products, bindings, :prey, false
+    function Consumption(
+        formulation::ConsumptionFormulation;
+        consumers,
+        resources,
+        factors::NamedTuple=NamedTuple(),
+        unassimilated_products=nothing,
+        bindings::NamedTuple=NamedTuple(),
+        assimilation_basis::Symbol=:prey,
+        fixed_links::Bool=false,
     )
-end
-
-function Consumption(
-    formulation::ConsumptionFormulation;
-    consumers,
-    resources,
-    factors::NamedTuple=NamedTuple(),
-    unassimilated_products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-    assimilation_basis::Symbol=:prey,
-    fixed_links::Bool=false,
-)
-    fixed_links &&
-        !(formulation isa GrazingFormulation) &&
-        throw(ArgumentError("fixed_links requires living prey"))
-    assimilation_basis in (:prey, :consumer) ||
-        throw(ArgumentError("assimilation_basis must be :prey or :consumer"))
-    if assimilation_basis === :consumer
-        formulation isa GrazingFormulation ||
-            throw(ArgumentError("consumer-based assimilation requires living prey"))
-        isnothing(unassimilated_products) && throw(
-            ArgumentError("consumer-based assimilation requires unassimilated_products")
+        fixed_links &&
+            !(formulation isa GrazingFormulation) &&
+            throw(ArgumentError("fixed_links requires living prey"))
+        assimilation_basis in (:prey, :consumer) ||
+            throw(ArgumentError("assimilation_basis must be :prey or :consumer"))
+        if assimilation_basis === :consumer
+            formulation isa GrazingFormulation ||
+                throw(ArgumentError("consumer-based assimilation requires living prey"))
+            isnothing(unassimilated_products) && throw(
+                ArgumentError(
+                    "consumer-based assimilation requires unassimilated_products"
+                ),
+            )
+        end
+        factors = _canonical_factors(factors)
+        products = _canonical_products(unassimilated_products)
+        return new{typeof(formulation),typeof(factors),typeof(products)}(
+            formulation,
+            _canonical_participants(:consumers, consumers),
+            _canonical_participants(:resources, resources),
+            factors,
+            products,
+            _canonical_bindings(bindings),
+            assimilation_basis,
+            fixed_links,
         )
     end
-    consumer_refs = _canonical_participants(:consumers, consumers)
-    resource_refs = _canonical_participants(:resources, resources)
-    canonical = _canonical_factors(factors)
-    products = _canonical_products(unassimilated_products)
-    return Consumption(
-        formulation,
-        consumer_refs,
-        resource_refs,
-        canonical,
-        products,
-        _canonical_bindings(bindings),
-        assimilation_basis,
-        fixed_links,
-    )
 end
+
+Consumption(::Linear; kwargs...) = Consumption(LinearGrazing(); kwargs...)
 
 authored_parameter_bindings(process::Consumption) = process.bindings
 
@@ -399,12 +434,25 @@ const Grazing = Consumption{<:GrazingFormulation}
 
 """Plankton mortality process with optional multiplicative factors and products.
 
+Select `Linear()` or `Quadratic()`. To apply the law only above a threshold,
+bind `minimum_biomass` as in
+`Mortality(Linear(); plankton=:P, bindings=(rate=:m, minimum_biomass=:floor))`.
+Both parameters are indexed by plankton class. With reference biomass ``B`` and
+excess ``E = \\max(0, B - B_{\\min})``, the losses for inventory ``B_i`` are
+
+```math
+L_i = m E \\frac{B_i}{B}, \\qquad L_i = q E^2 \\frac{B_i}{B}.
+```
+
+With a threshold, losses and specific rates are zero at or below it. Without a
+threshold, the linear specific rate remains ``m`` even at zero biomass.
+
 Factors modify the shared specific loss intensity, including all state losses and product fluxes.
 When one mortality process routes multi-element products from multiple plankton, its
 destinations cover the union of their represented Elements.
 An external formulation defines `parameter_requirements` and a
-`process_rate(formulation, inventory, reference, parameter_values...)` method; the
-process retains the same conservative routing across all formulations.
+`process_rate(formulation, inventory, reference, parameter_values...)` method.
+The process retains the same conservative routing across all formulations.
 """
 struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRouting} <:
        AbstractProcess
@@ -413,32 +461,28 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
     factors::Factors
     products::ProductRouting
     bindings::NamedTuple
-end
 
-function Mortality(
-    formulation::AbstractFormulation;
-    plankton,
-    factors::NamedTuple=NamedTuple(),
-    products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-)
-    plankton_refs = _canonical_participants(:plankton, plankton)
-    product_spec = _canonical_products(products)
-    return Mortality(
-        formulation,
-        plankton_refs,
-        _canonical_factors(factors),
-        product_spec,
-        _canonical_bindings(bindings),
+    function Mortality(
+        formulation::AbstractFormulation;
+        plankton,
+        factors::NamedTuple=NamedTuple(),
+        products=nothing,
+        bindings::NamedTuple=NamedTuple(),
     )
+        factors = _canonical_factors(factors)
+        products = _canonical_products(products)
+        return new{typeof(formulation),typeof(factors),typeof(products)}(
+            formulation,
+            _canonical_participants(:plankton, plankton),
+            factors,
+            products,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
-# Preserve the original positional constructor for factor-free mortality.
-function Mortality(
-    formulation::AbstractFormulation, plankton::Tuple, products, bindings::NamedTuple
-)
-    return Mortality(formulation, plankton, NamedTuple(), products, bindings)
-end
+Mortality(::Linear; kwargs...) = Mortality(LinearMortality(); kwargs...)
+Mortality(::Quadratic; kwargs...) = Mortality(QuadraticMortality(); kwargs...)
 
 authored_parameter_bindings(process::Mortality) = process.bindings
 
@@ -448,51 +492,44 @@ Optional multiplicative `factors` scale each source flux before it is subtracted
 the source and added to the destination. For example, `Temperature(Q10())` shares a
 temperature response across sources and `Temperature(Q10(:source))` uses one Q₁₀ per source.
 """
-struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple} <:
-       AbstractProcess
-    formulation::Formulation
+struct Remineralization{Factors<:NamedTuple} <: AbstractProcess
+    formulation::LinearRemineralization
     sources::Tuple
     destination::ProductTarget
     factors::Factors
     bindings::NamedTuple
-end
 
-function Remineralization(
-    formulation::LinearRemineralization;
-    sources,
-    destination,
-    factors::NamedTuple=NamedTuple(),
-    bindings::NamedTuple=NamedTuple(),
-)
-    source_refs = _canonical_participants(:sources, sources)
-    destination isa ProductTarget || throw(
-        ArgumentError("remineralization `destination` must be a Symbol or CoupledProduct"),
-    )
-    return Remineralization(
-        formulation,
-        source_refs,
+    function Remineralization(
+        ::Linear;
+        sources,
         destination,
-        _canonical_factors(factors),
-        _canonical_bindings(bindings),
+        factors::NamedTuple=NamedTuple(),
+        bindings::NamedTuple=NamedTuple(),
     )
-end
-
-# Preserve the original positional constructor for factor-free transfers.
-function Remineralization(
-    formulation::LinearRemineralization,
-    sources::Tuple,
-    destination::Symbol,
-    bindings::NamedTuple,
-)
-    return Remineralization(formulation, sources, destination, NamedTuple(), bindings)
+        destination isa ProductTarget || throw(
+            ArgumentError(
+                "remineralization `destination` must be a Symbol or CoupledProduct"
+            ),
+        )
+        factors = _canonical_factors(factors)
+        return new{typeof(factors)}(
+            LinearRemineralization(),
+            _canonical_participants(:sources, sources),
+            destination,
+            factors,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
 factor_applicable(::Remineralization, ::Light) = true
 authored_parameter_bindings(process::Remineralization) = process.bindings
 
-"""Return the scientific formulation carried by a process or factor."""
-formulation(process::AbstractProcess) = process.formulation
-formulation(factor::AbstractFactor) = factor.formulation
+"""Return the scientific formulation carried by a process, factor or rate limit.
+
+Processes resolve `Linear()` and `Quadratic()` to process-specific formulations at construction.
+"""
+formulation(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}) = node.formulation
 
 """Return the named multiplicative factors attached to a process."""
 factors(::AbstractProcess) = NamedTuple()

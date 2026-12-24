@@ -11,9 +11,7 @@ function specific_rate_roles(
 )
     return (:plankton,)
 end
-function specific_rate_roles(::Union{LinearMortality,QuadraticMortality,ThresholdMortality})
-    return (:inventory,)
-end
+specific_rate_roles(::BuiltinMortality) = (:inventory,)
 specific_rate_roles(::ConsumptionFormulation) = (:inventory, :consumer)
 specific_rate_roles(::LinearRemineralization) = (:source,)
 
@@ -35,11 +33,7 @@ function process_specific_rate end
 ) = process_rate(PhotoacclimationRate{:specific_growth}(rate.formulation), args...)
 
 @inline process_specific_rate(
-    f::Union{LinearMortality,QuadraticMortality,ThresholdMortality},
-    ::Val{:inventory},
-    inventory,
-    reference,
-    parameters...,
+    f::BuiltinMortality, ::Val{:inventory}, inventory, reference, parameters...
 ) = process_rate(f, one(inventory), reference, parameters...)
 
 @inline process_specific_rate(f::LinearRemineralization, ::Val{:source}, source, rate) =

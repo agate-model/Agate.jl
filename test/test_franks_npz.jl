@@ -12,7 +12,7 @@ using Agate.Processes:
     Consumption,
     IvlevGrazing,
     Mortality,
-    LinearMortality
+    Linear
 using ForwardDiff
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 
@@ -49,16 +49,10 @@ function franks_npz_definition(p=FRANKS_NPZ_PARAMETERS)
             unassimilated_products=:N,
         ),
         mortality_P=Mortality(
-            LinearMortality();
-            plankton=:P,
-            products=:N,
-            bindings=(rate=:phytoplankton_mortality,),
+            Linear(); plankton=:P, products=:N, bindings=(rate=:phytoplankton_mortality,)
         ),
         mortality_Z=Mortality(
-            LinearMortality();
-            plankton=:Z,
-            products=:N,
-            bindings=(rate=:zooplankton_mortality,),
+            Linear(); plankton=:Z, products=:N, bindings=(rate=:zooplankton_mortality,)
         ),
     )
     parameter_definitions = (

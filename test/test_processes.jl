@@ -36,10 +36,8 @@ using Agate.Processes:
     ModelDefinition,
     formulation,
     HeterotrophicConsumption,
-    LinearMortality,
-    QuadraticMortality,
-    ThresholdMortality,
-    LinearRemineralization,
+    Linear,
+    Quadratic,
     participants,
     PreferentialGrazing,
     parameter_requirements,
@@ -146,6 +144,7 @@ end
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
     )
     @test formulation(light) isa Smith
+    @test only(parameter_requirements(light)).name === :alpha
     @test last(factor_inputs(light)).requirement_name === :maximum_rate
     @test last(factor_inputs(Light(Geider(); driver=:PAR))).requirement_name ===
         :maximum_rate
@@ -204,6 +203,8 @@ end
         temperature = Temperature(
             TestPeakedTemperature(); bindings=(; minimum=:cold_limit, maximum=:warm_limit)
         )
+        @test Agate.Processes.parameter_order_constraints(temperature) ==
+            (:minimum => :maximum,)
         component_input = only(
             factor_inputs(Temperature(TestPeakedTemperature(); component=:T))
         )
@@ -351,6 +352,10 @@ end
     test_construction_error(invalid_growth, "unknown components", ":missing")
 
     @test_throws MethodError Light(:smith; driver=:PAR)
+    @test_throws MethodError Consumption(Quadratic(); consumers=:Z, resources=:P)
+    @test_throws MethodError Agate.Processes.Remineralization(
+        Quadratic(); sources=:D, destination=:N
+    )
     @test_throws ArgumentError Growth(;
         plankton=(), reference_resource=:N, factors=(light=Light(Smith(); driver=:PAR),)
     )
@@ -368,20 +373,16 @@ end
             factors=(light=Light(Smith(); driver=:PAR),),
         ),
         () -> Consumption(PreferentialGrazing(); consumers=(:Z, :Z), resources=:P),
-        () -> Mortality(Agate.Processes.LinearMortality(); plankton=(:P, :P)),
-        () -> Agate.Processes.Remineralization(
-            Agate.Processes.LinearRemineralization(); sources=(:D, :D), destination=:N
-        ),
+        () -> Mortality(Linear(); plankton=(:P, :P)),
+        () -> Agate.Processes.Remineralization(Linear(); sources=(:D, :D), destination=:N),
     )
         @test_throws ArgumentError build_process()
     end
 
-    # The original factor-free positional constructor remains supported.
-    products = Products(:D)
-    bindings = (rate=:loss,)
-    mortality = Mortality(LinearMortality(), (:P,), products, bindings)
-    @test (mortality.plankton, mortality.factors, mortality.products, mortality.bindings) ==
-        ((:P,), (;), products, bindings)
+    # Positional fields used to bypass validation and double growth.
+    @test_throws MethodError Growth(
+        FactorizedGrowth(), (:P, :P), (;), :N, (;), nothing, nothing, (;)
+    )
 end
 
 @testset "Built-in parameter domains" begin
@@ -401,10 +402,10 @@ end
         Q10(:plankton),
         PreferentialGrazing(),
         HeterotrophicConsumption(),
-        LinearMortality(),
-        QuadraticMortality(),
-        ThresholdMortality(LinearMortality()),
-        LinearRemineralization(),
+        Mortality(Linear(); plankton=:P),
+        Mortality(Quadratic(); plankton=:P, bindings=(minimum_biomass=:floor,)),
+        Consumption(Linear(); consumers=:Z, resources=:P),
+        Agate.Processes.Remineralization(Linear(); sources=:D, destination=:N),
         Products((a=:A, b=:B); fractions=(a=:fraction_a,)),
     )
     expected(node, name) =
@@ -445,21 +446,26 @@ end
         reference_state=:carbon,
         size_structure=[1.0],
     )
-    for (law, loss) in ((LinearMortality(), 0.2), (QuadraticMortality(), 0.4))
-        mortality = Mortality(ThresholdMortality(law); plankton=:P, products=:DOC)
+    for (law, loss) in ((Linear(), 0.2), (Quadratic(), 0.4))
+        mortality = Mortality(
+            law; plankton=:P, products=:DOC, bindings=(minimum_biomass=:floor,)
+        )
+        @test map(r -> r.name, parameter_requirements(mortality)) ==
+            (:rate, :minimum_biomass)
         definition = ModelDefinition(;
             components=(; P, DOC=Pool(:carbon)),
             processes=(; mortality),
-            parameter_definitions=(rate=Parameter(0.1), minimum_biomass=Parameter(1.0)),
+            parameter_definitions=(rate=Parameter(0.1), floor=Parameter(1.0)),
         )
         model = construct(definition)
         state = (P_1_carbon=3.0, P_1_chlorophyll=0.3, DOC=0.0)
         expected = (P_1_carbon=-loss, P_1_chlorophyll=-0.1loss, DOC=loss)
         test_tendencies(model, state, expected)
-        specific = diagnostic_at(
-            model, state, :mortality; tracer=:P_1_chlorophyll, specific=true
-        )
-        @test only(specific) ≈ -loss / 3
+        query = (; tracer=:P_1_chlorophyll, specific=true)
+        @test only(diagnostic_at(model, state, :mortality; query...)) ≈ -loss / 3
+        zero_floor = construct(definition; parameter_overrides=(floor=0.0,))
+        absent = (; state..., P_1_carbon=0.0)
+        @test iszero(only(diagnostic_at(zero_floor, absent, :mortality; query...)))
         for biomass in (0.0, 0.5, 1.0)
             low = (; state..., P_1_carbon=biomass)
             @test all(iszero, model_tendencies(model, low))
@@ -471,9 +477,9 @@ end
     function definition(; store=:bound, companion=:C)
         ratios = NamedTuple{(companion,)}((:carbon_ratio,))
         target = CoupledProduct(:P; divert_to=store, fraction=:stored, losses=ratios)
-        mortality = Mortality(LinearMortality(); plankton=:X, products=target)
+        mortality = Mortality(Linear(); plankton=:X, products=target)
         release = Agate.Processes.Remineralization(
-            LinearRemineralization();
+            Linear();
             sources=:bound,
             destination=CoupledProduct(:P; gains=ratios),
             factors=(light=Light(LinearSaturation(); driver=:PAR),),
@@ -579,7 +585,7 @@ end
         "Consumption",
         "not applicable",
     )
-    mortality = Mortality(LinearMortality(); plankton=:D)
+    mortality = Mortality(Linear(); plankton=:D)
     test_construction_error(
         ModelDefinition(;
             components=(D=Pool(:nitrogen),),
@@ -590,7 +596,7 @@ end
         "must be a Plankton",
     )
     remineralization = Agate.Processes.Remineralization(
-        LinearRemineralization(); sources=:D, destination=:N
+        Linear(); sources=:D, destination=:N
     )
     test_construction_error(
         ModelDefinition(;
@@ -617,11 +623,7 @@ end
         rate; factors=(;), parameters=(D_rate=Parameter(0.1), E_rate=Parameter(0.2))
     )
         process = Agate.Processes.Remineralization(
-            LinearRemineralization();
-            sources=(:D, :E),
-            destination=:R,
-            factors,
-            bindings=(; rate),
+            Linear(); sources=(:D, :E), destination=:R, factors, bindings=(; rate)
         )
         return ModelDefinition(;
             components=(D=components.D, E=components.E, R=components.R),
@@ -678,11 +680,7 @@ end
         test_construction_error(remineralization(qualified; parameters), fragment)
     end
 
-    shared = Mortality(
-        Agate.Processes.LinearMortality();
-        plankton=(:P, :Z),
-        bindings=(rate=:shared_mortality,),
-    )
+    shared = Mortality(Linear(); plankton=(:P, :Z), bindings=(rate=:shared_mortality,))
     @test_throws MethodError Parameter(ConstantDefault(0.1); axes=:plankton)
     @test_throws ArgumentError ConstructionParameter(
         ConstantDefault(0.1); axes=(:consumer,)
@@ -748,20 +746,14 @@ end
 
     accidental = ModelDefinition(;
         components=(P=components.P, Z=components.Z),
-        processes=(
-            mortality=Mortality(Agate.Processes.LinearMortality(); plankton=(:P, :Z)),
-        ),
+        processes=(mortality=Mortality(Linear(); plankton=(:P, :Z)),),
         parameter_definitions=(rate=Parameter(ConstantDefault(0.1)),),
     )
     test_construction_error(accidental, "implicitly bound", ":rate")
 
     unknown = ModelDefinition(;
         components=(P=components.P,),
-        processes=(
-            mortality=Mortality(
-                Agate.Processes.LinearMortality(); plankton=:P, bindings=(missing=:rate,)
-            ),
-        ),
+        processes=(mortality=Mortality(Linear(); plankton=:P, bindings=(missing=:rate,)),),
         parameter_definitions=(rate=Parameter(0.1),),
     )
     test_construction_error(unknown, "unknown requirements", ":missing")
@@ -779,9 +771,7 @@ end
     )
     test_construction_error(unknown_zero_requirement, "unknown requirements", ":missing")
 
-    single_mortality = Mortality(
-        Agate.Processes.LinearMortality(); plankton=:P, bindings=(rate=:x,)
-    )
+    single_mortality = Mortality(Linear(); plankton=:P, bindings=(rate=:x,))
     lifecycle_cases = (
         (
             (x=Parameter(0.1), unused=Parameter(1.0)),

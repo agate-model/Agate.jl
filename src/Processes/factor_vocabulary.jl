@@ -171,11 +171,30 @@ This form is used in the NPZ model of [Franks et al. (1986)](https://doi.org/10.
 """
 struct IvlevGrazing <: AbstractFormulation end
 
-"""Linear grazing with prey consumption proportional to prey and consumer biomass.
-
-The `rate` parameter is consumer-indexed and has inverse-concentration inverse-time units.
-`palatability` scales individual consumer-resource links.
 """
+    Linear()
+
+Select a linear rate law for the enclosing process.
+
+- `Mortality` removes each inventory in proportion to its biomass.
+- `Remineralization` transfers material in proportion to each source concentration.
+- `GrowthRateLimit` sets a ceiling proportional to nonnegative resource availability.
+- `Consumption` applies a consumer-indexed `rate` to each prey link, multiplied by
+  palatability, prey biomass and consumer biomass.
+
+Query `parameter_requirements(process)` for the parameters of the selected law.
+"""
+struct Linear end
+
+"""Select quadratic mortality.
+
+For each plankton state inventory ``B_i``, the loss is
+``q B_{\\mathrm{ref}} B_i``, where ``B_{\\mathrm{ref}}`` is the reference-state
+biomass and ``q`` is the quadratic mortality coefficient.
+"""
+struct Quadratic end
+
+struct LinearGrowthLimit <: AbstractFormulation end
 struct LinearGrazing <: AbstractFormulation end
 
 """Heterotrophic consumption of substitutable substrates with shared consumer
@@ -196,44 +215,10 @@ The half-saturation constants ``K_i`` must be strictly positive.
 """
 struct HeterotrophicConsumption <: AbstractFormulation end
 
-"""Linear plankton-mortality formulation."""
 struct LinearMortality <: AbstractFormulation end
-
-"""Quadratic plankton-mortality formulation.
-
-For each plankton state inventory ``B_i``, the loss is
-
-```math
-L_i = q B_{\\mathrm{ref}} B_i.
-```
-
-``B_{\\mathrm{ref}}`` is the plankton's reference-state biomass and ``q`` is
-its quadratic mortality coefficient.
-"""
 struct QuadraticMortality <: AbstractFormulation end
+const BuiltinMortality = Union{LinearMortality,QuadraticMortality}
 
-"""
-    ThresholdMortality(formulation)
-
-Apply `LinearMortality()` or `QuadraticMortality()` to biomass above a threshold.
-Bind `rate` and `minimum_biomass` per plankton class. The threshold is in the
-same units as the reference biomass ``B``.
-
-For ``E = \\max(0, B - B_{\\min})``, each inventory ``B_i`` loses the same fraction
-as the reference state. At positive biomass the linear and quadratic losses are
-
-```math
-L_i = m E \\frac{B_i}{B}, \\qquad L_i = q E^2 \\frac{B_i}{B}.
-```
-
-Losses are zero at or below the threshold.
-"""
-struct ThresholdMortality{Formulation<:Union{LinearMortality,QuadraticMortality}} <:
-       AbstractFormulation
-    formulation::Formulation
-end
-
-"""Linear source-to-destination remineralization formulation."""
 struct LinearRemineralization <: AbstractFormulation end
 
 # Shared authoring canonicalizers

@@ -182,6 +182,10 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
         "growth reference resource :$(process.reference_resource)",
     )
 
+    if !isnothing(process.rate_limit)
+        _resolve_pool(components, process.rate_limit.resource, id, "growth rate limit")
+    end
+
     light = formulation(process)
     if light isa Photoacclimation
         for name in process.plankton
@@ -270,15 +274,6 @@ function process_facts(process::NutrientUptake, id::Symbol, components::NamedTup
         _state_element(components, target),
         id,
         "nutrient uptake resource :$(process.resource)",
-    )
-    required = Tuple(
-        requirement.name for requirement in parameter_requirements(process.formulation)
-    )
-    missing_names = Tuple(name for name in required if !hasproperty(process.bindings, name))
-    isempty(missing_names) || throw(
-        ArgumentError(
-            "process :$id nutrient uptake requires explicit bindings for requirements $missing_names",
-        ),
     )
     return (; target, reference, resource=process.resource)
 end

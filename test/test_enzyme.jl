@@ -64,6 +64,32 @@ end
     @test all(isapprox.(grad, fd; rtol=1e-4, atol=1e-10))
 end
 
+@testset "Retained growth gradients at zero capacity and under resource limitation" begin
+    P, Parameter = Agate.Processes, Agate.Parameters.Parameter
+    definition = np_growth_definition(
+        0.0;
+        rate_limit=P.GrowthRateLimit(P.Linear(); resource=:N, rate_basis=:retained),
+        products=:N,
+        factor_parameters=(
+            product_fraction=Parameter(0.75),
+            uptake_coefficient=Parameter(1.0),
+            resource_yield=Parameter(0.5),
+        ),
+    )
+    model = Agate.Construction.construct(definition)
+    active = Agate.Runtime.active_parameters(
+        model; maximum_growth_rate=(:P_1,), uptake_coefficient=true
+    )
+    problem = Agate.Runtime.ode_problem(
+        model, (N=1.0, P_1=2.0), 1.0; p=active.values, active_parameters=active
+    )
+    index = Agate.Introspection.tracer_indices(model).P_1
+    growth(p) = initial_rhs(problem, p)[index]
+    # Retained production is 2 * min(0.25 * maximum_rate, 0.5 * uptake_coefficient).
+    @test reverse_gradient(growth, active.values) ≈ [0.5, 0.0]
+    @test reverse_gradient(growth, [8.0, 1.0]) ≈ [0.0, 1.0]
+end
+
 @testset "Enzyme quota uptake tendency gradient" begin
     bgc = Agate.Construction.construct(quota_definition())
     active = Agate.Runtime.active_parameters(bgc; maximum_nitrogen_uptake=(:P_1,))
