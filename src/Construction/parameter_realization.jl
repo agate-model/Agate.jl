@@ -1,7 +1,10 @@
+using ..Components: has_default_pft
+
 using ..Parameters:
     AllometricPalatability,
     BroadcastConsumerAcrossResources,
     InteractionMatrix,
+    ByPFT,
     ConstantDefault,
     DerivedDefault,
     NoDefault,
@@ -173,6 +176,31 @@ function materialize_parameter_default(
     return materialize_parameter_value(parameter, provider.value, T; from_default=true)
 end
 
+function materialize_parameter_default(
+    provider::ByPFT, parameter, layout, components, plankton_defaults
+)
+    labels = parameter_axis_names(parameter)
+    result = fill(layout.scalar_type(provider.fallback), length(labels))
+    for (pft, value) in pairs(provider.values)
+        indices = get(layout.pft_indices, pft, ())
+        isempty(indices) && has_default_pft(components, plankton_defaults, pft) && continue
+        # A consumer or resource axis can be a subset of the global size classes.
+        matched = false
+        for i in indices
+            j = findfirst(==(layout.size_classes[i]), labels)
+            isnothing(j) && continue
+            result[j] = value
+            matched = true
+        end
+        matched || throw(
+            ArgumentError(
+                "PFT :$pft has no entries on the axis of parameter :$(parameter.name)."
+            ),
+        )
+    end
+    return result
+end
+
 function _require_allometric_diameters(parameter, diameters, value, indices)
     value isa AllometricParam || return nothing
     labels = only(parameter.storage_labels)
@@ -224,15 +252,20 @@ function materialize_parameter_default(
 end
 
 function materialize_parameter_defaults(
-    plan, ::Type{T}, overrides::NamedTuple=(;)
-) where {T<:Real}
+    plan, layout, overrides, components, plankton_defaults
+)
+    T = layout.scalar_type
     entries = Pair{Symbol,Any}[]
     for (name, parameter) in pairs(plan.parameters)
         provider = parameter.definition.default
         (provider isa NoDefault || provider isa DerivedDefault) && continue
         override = hasproperty(overrides, name) ? getproperty(overrides, name) : nothing
         override !== nothing && !(override isa NamedTuple) && continue
-        if provider isa DiameterIndexedVectorDefault && override isa NamedTuple
+        value = if provider isa ByPFT
+            materialize_parameter_default(
+                provider, parameter, layout, components, plankton_defaults
+            )
+        elseif provider isa DiameterIndexedVectorDefault && override isa NamedTuple
             labels = parameter_axis_names(parameter)
             for key in keys(override)
                 key in labels || throw(
@@ -241,11 +274,11 @@ function materialize_parameter_defaults(
                     ),
                 )
             end
-            value = materialize_parameter_default(provider, parameter, T; override)
-            push!(entries, name => value)
+            materialize_parameter_default(provider, parameter, T; override)
         else
-            push!(entries, name => materialize_parameter_default(provider, parameter, T))
+            materialize_parameter_default(provider, parameter, T)
         end
+        push!(entries, name => value)
     end
     return (; entries...)
 end
@@ -362,11 +395,13 @@ end
 
 """Prepare ordinary parameter realization, retaining the numerical derivations and override provenance."""
 function _prepare_parameter_realization(
-    canonical, layout, plan, overrides; derivation_owner
+    canonical, layout, plan, overrides; derivation_owner, plankton_defaults
 )
     T = layout.scalar_type
     validate_override_keys(plan, overrides)
-    defaults = materialize_parameter_defaults(plan, T, overrides)
+    defaults = materialize_parameter_defaults(
+        plan, layout, overrides, canonical.components, plankton_defaults
+    )
     inputs = merge(defaults, materialize_parameter_overrides(plan, defaults, overrides, T))
     derivations = _prepare_derived_defaults(plan, layout, inputs; derivation_owner)
     constraints = parameter_constraints(canonical, layout, plan)

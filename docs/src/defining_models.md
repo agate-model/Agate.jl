@@ -96,6 +96,26 @@ The three named blocks have different jobs:
 to this growth model and couples it to OceanBioME's LOBSTER. To integrate
 a complete ecosystem with SciML, see [Onyx in a SciML box model](@ref sciml_box_model_example).
 
+## Setting defaults by plankton functional type
+
+Use [`ByPFT`](@ref Agate.Parameters.ByPFT) to give all size classes of a plankton
+functional type (PFT) the same starting value. Here we extend the growth model
+with two diatom classes and a picoplankton class. Their maximum growth rates
+are 0.8, 0.8 and 0.5 per day, respectively.
+
+```@example defining_models_first
+using Agate.Parameters: ByPFT
+
+rates = Parameter(ByPFT(0.5 / day; Diatom=0.8 / day))
+parameters = (; parameter_definitions..., growth_rate=rates)
+definition = ModelDefinition(; components, processes, parameter_definitions=parameters)
+model = construct(definition; plankton_pfts=(P=(Diatom=[5.0, 10.0], Pico=[1.0]),))
+model.parameters.growth_rate .* day
+```
+
+The same default works with a vector `ConstructionParameter`. Each class can
+still be overridden or selected independently.
+
 ## Adding biological interactions
 
 A plankton component does not have a fixed ecological role: the processes it

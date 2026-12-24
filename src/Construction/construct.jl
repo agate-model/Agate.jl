@@ -208,7 +208,12 @@ function _construct_process_definition(
         return named.process isa Processes.Grazing && named.process.fixed_links
     end
     prepare(layout) = _prepare_parameter_realization(
-        canonical, layout, parameter_plan, parameter_overrides; derivation_owner
+        canonical,
+        layout,
+        parameter_plan,
+        parameter_overrides;
+        derivation_owner,
+        plankton_defaults,
     )
     function lower(layout, prior=nothing)
         realization = fixed ? prepare(layout) : nothing

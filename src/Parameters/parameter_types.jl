@@ -4,6 +4,7 @@ export ConstructionParameter
 export parameter_definitions
 export DerivedDefault
 export NoDefault
+export ByPFT
 export DiameterIndexedVectorDefault
 export derive_default
 export prepare_default
@@ -124,6 +125,28 @@ end
 The parameter must be supplied by an override before construction can complete.
 """
 struct NoDefault <: AbstractDefaultProvider end
+
+"""
+    ByPFT(fallback; pft=value, ...)
+
+Give each entry of a vector parameter a numeric default by plankton functional type.
+Unlisted size classes and material pools receive `fallback`. Each class remains
+independently selectable and an exact class override takes precedence.
+
+Use PFT names from the realized layout or the model's declared defaults.
+A declared PFT omitted from a smaller configuration contributes no entries.
+"""
+struct ByPFT{Fallback,Values} <: AbstractDefaultProvider
+    fallback::Fallback
+    values::Values
+
+    function ByPFT(fallback; pfts...)
+        groups = values(pfts)
+        all(x -> x isa Real && !(x isa Bool) && isfinite(x), (fallback, groups...)) ||
+            throw(ArgumentError("ByPFT requires finite real scalar defaults."))
+        return new{typeof(fallback),typeof(groups)}(fallback, groups)
+    end
+end
 
 """Default provider for a diameter-indexed vector parameter.
 

@@ -7,6 +7,7 @@ using Agate.Runtime: active_parameters, realize_parameters
 using Test
 
 import Agate.Parameters:
+    ByPFT,
     DerivedDefault,
     ConstructionParameter,
     Parameter,
@@ -71,6 +72,10 @@ end
     end
 
     @testset "Overrides of indexed parameters" begin
+        @test_throws ArgumentError ByPFT(0.1; P=[0.2])
+        test_construction_error(
+            np_growth_definition(ByPFT(0.1; Typo=0.2)), "maximum_growth_rate", "Typo"
+        )
         pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
         realized(overrides) =
             npzd_model(; plankton_pfts=pfts, parameters=overrides, scalar_type=Float32).parameters
@@ -135,6 +140,9 @@ end
         )
         @test_throws ArgumentError construct(
             with_parameters(; base=ConstructionParameter(2.0; axes=:consumer))
+        )
+        test_construction_error(
+            with_parameters(; base=ConstructionParameter(ByPFT(1.0))), "base", "vector"
         )
         for (dependency, fragment) in (
             (:missing, "undeclared parameter :missing"),
@@ -357,7 +365,9 @@ end
     function definition(quality)
         parameter_definitions = (;
             base.parameter_definitions...,
-            assimilation_efficiency=ConstructionParameter([0.8, 0.5]; axes=:consumer),
+            assimilation_efficiency=ConstructionParameter(
+                ByPFT(0.5; Ciliate=0.8); axes=:consumer
+            ),
             quality,
             scale=ConstructionParameter(1.0),
             assimilation_matrix=Parameter(rule),
@@ -366,10 +376,14 @@ end
             base.components, base.processes, parameter_definitions
         )
     end
+    plankton_pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Ciliate=[10.0], Copepod=[20.0]))
     ambiguous = definition(ConstructionParameter(1.0; axes=:plankton))
-    test_construction_error(ambiguous, "assimilation_matrix", "quality", "plankton")
+    test_construction_error(
+        ambiguous, "assimilation_matrix", "quality", "plankton"; plankton_pfts
+    )
+    off_axis = definition(ConstructionParameter(ByPFT(1.0; Ciliate=0.5); axes=:resource))
+    test_construction_error(off_axis, "quality", "Ciliate"; plankton_pfts)
     model = definition(ConstructionParameter([0.25, 0.5, 1.0]; axes=:resource))
-    plankton_pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
     for T in (Float32, Float64)
         bgc = construct(model; plankton_pfts, scalar_type=T)
         @test bgc.parameters.assimilation_matrix == T[0.2 0.4 0.8; 0.125 0.25 0.5]
