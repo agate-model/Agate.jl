@@ -138,6 +138,26 @@ active = active_parameters(model; growth_rate=Shared(:Diatom))
 realize_parameters(active, [0.7 / day]) .* day
 ```
 
+A group can also follow an allometric law. Here one fitted prefactor controls
+both diatom rates through their cell volumes. The pico rate stays fixed.
+
+```@example defining_models_first
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+
+law = AllometricParam(PowerLaw(); prefactor=2 / day, exponent=-0.15)
+overrides = (growth_rate=(Diatom=law,),)
+scaled = construct(definition; plankton_pfts, parameter_overrides=overrides)
+active = active_parameters(scaled; growth_rate=(Diatom=(prefactor=true,),))
+realize_parameters(active, [1.8 / day]) .* day
+```
+
+Choose [`ByComponent`](@ref Agate.Parameters.ByComponent) when a trait belongs
+to the biological component across PFT changes. For example,
+`Parameter(ByComponent(0.5 / day; P=law))` applies the law to every PFT in
+`P`. Group names in overrides, coefficient selections and `Shared` then refer
+to components. An unqualified coefficient such as `growth_rate=(prefactor=true,)`
+always selects the fallback law.
+
 ## Adding biological interactions
 
 A plankton component does not have a fixed ecological role: the processes it

@@ -4,11 +4,12 @@ using ..Parameters:
     AllometricPalatability,
     BroadcastConsumerAcrossResources,
     InteractionMatrix,
-    ByPFT,
+    ByComponent,
+    GroupedDefault,
+    _group_value,
     ConstantDefault,
     DerivedDefault,
     NoDefault,
-    DiameterIndexedVectorDefault,
     prepare_default
 
 using ..Processes:
@@ -17,8 +18,7 @@ using ..Processes:
     parameter_constraints,
     validate_realized_parameters
 
-using ..Library.Allometry:
-    AbstractParamDef, AllometricParam, resolve_diameter_indexed_vector
+using ..Library.Allometry: AbstractParamDef, AllometricParam, resolve_param
 
 function validate_parameter_value(
     parameter, value, ::Type{T}; derived::Bool=false
@@ -90,40 +90,25 @@ end
 
 # Match on the local storage axis. A consumer or resource axis may contain only
 # some of the size classes and can also contain non-plankton pools.
-function _parameter_entries(name, labels, key, members; pft_only=false)
+function _parameter_entries(name, labels, key, members; group_only=false)
     group = [label for label in members if label in labels]
-    if !pft_only && key in labels
-        isempty(group) ||
-            throw(ArgumentError("ambiguous PFT and entity :$key for parameter :$name"))
+    if !group_only && key in labels
+        (isempty(group) || group == [key]) ||
+            throw(ArgumentError("ambiguous group and entity :$key for parameter :$name"))
         return (key,)
     end
     isempty(group) && throw(
         ArgumentError(
-            "no entries for :$key on parameter :$name; expected an applicable PFT or one of $labels",
+            "no entries for :$key on parameter :$name; expected an applicable group or one of $labels",
         ),
     )
     return group
 end
 
-function _pft_members(layout, pft)
-    return (layout.size_classes[i] for i in get(layout.pft_indices, pft, ()))
-end
-
-function _vector_overrides(parameter, layout, overrides)
-    labels = parameter_axis_names(parameter)
-    name = parameter.name
-    fixed = Dict{Int,layout.scalar_type}()
-    for (key, value) in pairs(overrides)
-        value isa Real && !(value isa Bool) && isfinite(value) ||
-            throw(ArgumentError("parameter :$name requires a finite real value for :$key"))
-        entries = _parameter_entries(name, labels, key, _pft_members(layout, key))
-        for label in entries
-            # Exact entries take precedence regardless of keyword order.
-            label !== key && hasproperty(overrides, label) && continue
-            fixed[findfirst(==(label), labels)] = value
-        end
-    end
-    return fixed
+function _group_members(layout, provider, key)
+    provider isa ByComponent && return get(layout.component_entities, key, nothing)
+    indices = get(layout.pft_indices, key, nothing)
+    return isnothing(indices) ? nothing : Tuple(layout.size_classes[i] for i in indices)
 end
 
 function materialize_parameter_value(
@@ -187,25 +172,7 @@ function materialize_parameter_default(
     return materialize_parameter_value(parameter, provider.value, T; from_default=true)
 end
 
-function materialize_parameter_default(
-    provider::ByPFT, parameter, layout, components, plankton_defaults
-)
-    labels = parameter_axis_names(parameter)
-    result = fill(layout.scalar_type(provider.fallback), length(labels))
-    for (pft, value) in pairs(provider.values)
-        !hasproperty(layout.pft_indices, pft) &&
-            has_default_pft(components, plankton_defaults, pft) &&
-            continue
-        members = _pft_members(layout, pft)
-        for label in _parameter_entries(parameter.name, labels, pft, members; pft_only=true)
-            result[findfirst(==(label), labels)] = value
-        end
-    end
-    return result
-end
-
-function _require_allometric_diameters(parameter, diameters, value, indices)
-    value isa AllometricParam || return nothing
+function _require_allometric_diameters(parameter, diameters, indices)
     labels = only(parameter.storage_labels)
     missing_labels = Tuple(
         labels[i] for i in indices if !(
@@ -222,20 +189,83 @@ function _require_allometric_diameters(parameter, diameters, value, indices)
     return nothing
 end
 
-# One set of governed entries serves construction and later coefficient updates.
-function _diameter_indexed_input(parameter, value, fixed)
-    parameter.naxes == 1 || throw(
-        ArgumentError("DiameterIndexedVectorDefault requires vector parameter storage.")
-    )
+# Record only live laws. Construction and coefficient updates use exactly the
+# same positions, even when the remaining classes are not contiguous.
+function _resolve_entries!(result, assigned, laws, parameter, group, value, indices)
+    isempty(indices) && return nothing
     diameters = parameter.storage_diameters
-    diameters === nothing && throw(
-        ArgumentError(
-            "parameter :$(parameter.name) has no realized diameter axis for DiameterIndexedVectorDefault",
-        ),
+    if value isa AllometricParam
+        _require_allometric_diameters(parameter, diameters, indices)
+        push!(laws, (; group, value, indices))
+    end
+    for i in indices
+        result[i] = resolve_param(eltype(result), value, diameters[i])
+        assigned[i] = true
+    end
+    return nothing
+end
+
+function _vector_input(parameter, layout, override, components, plankton_defaults)
+    provider = parameter.definition.default
+    labels = parameter_axis_names(parameter)
+    name = parameter.name
+    T = layout.scalar_type
+    laws = NamedTuple[]
+    whole = override isa AbstractParamDef
+    literal = provider isa ConstantDefault && !whole
+    result = if literal
+        materialize_parameter_default(provider, parameter, T)
+    else
+        Vector{T}(undef, length(labels))
+    end
+    length(result) == length(labels) || throw(
+        ArgumentError("parameter :$name default length does not match its planned axis")
     )
-    indices = Tuple(i for i in eachindex(diameters) if i ∉ keys(fixed))
-    _require_allometric_diameters(parameter, diameters, value, indices)
-    return (; value, diameters, indices)
+
+    # Apply class exceptions before groups, and user values before model defaults.
+    assigned = falses(length(labels))
+    overrides = override isa NamedTuple ? override : (;)
+    defaults = provider isa GroupedDefault && !whole ? provider.values : (;)
+    for (groups, authored) in ((overrides, false), (defaults, true))
+        for (key, value) in pairs(groups)
+            members = _group_members(layout, provider, key)
+            if authored
+                provider isa ByComponent && members === () && continue
+                !(provider isa ByComponent) &&
+                    isnothing(members) &&
+                    has_default_pft(components, plankton_defaults, key) &&
+                    continue
+            end
+            entries = _parameter_entries(
+                name, labels, key, something(members, ()); group_only=authored
+            )
+            _group_value(value) &&
+            !(value isa AllometricParam && key in labels && !authored) || throw(
+                ArgumentError(
+                    "expected a finite number for :$name.$key or a law for a group"
+                ),
+            )
+            indices = Tuple(
+                i for (i, label) in enumerate(labels) if !assigned[i] &&
+                    label in entries &&
+                    (label == key || !hasproperty(overrides, label))
+            )
+            _resolve_entries!(result, assigned, laws, parameter, key, value, indices)
+        end
+    end
+    if !literal
+        fallback = if whole
+            override
+        elseif provider isa GroupedDefault
+            provider.fallback
+        else
+            provider.value
+        end
+        indices = Tuple(i for i in eachindex(labels) if !assigned[i])
+        _resolve_entries!(result, assigned, laws, parameter, nothing, fallback, indices)
+    end
+    sort!(laws; by=law -> first(law.indices))
+    return result, Tuple(laws)
 end
 
 function materialize_parameter_inputs(
@@ -247,49 +277,25 @@ function materialize_parameter_inputs(
     for (name, parameter) in pairs(plan.parameters)
         provider = parameter.definition.default
         override = get(overrides, name, nothing)
-        if override isa AbstractParamDef
-            provider isa DiameterIndexedVectorDefault || throw(
-                ArgumentError(
-                    "parameter :$name requires a diameter-indexed default for a law override",
-                ),
-            )
-        elseif !isnothing(override) && !(override isa NamedTuple)
+        if !(override isa Union{Nothing,NamedTuple,AbstractParamDef})
             push!(inputs, name => materialize_parameter_value(parameter, override, T))
             continue
         elseif provider isa Union{NoDefault,DerivedDefault}
             isnothing(override) || throw(
                 ArgumentError(
-                    "parameter :$name has no direct default for partial overrides."
+                    "parameter :$name has no direct default for grouped or allometric overrides.",
                 ),
             )
             continue
         end
 
-        fixed =
-            override isa NamedTuple ? _vector_overrides(parameter, layout, override) : ()
-        value = if provider isa DiameterIndexedVectorDefault
-            law = override isa AbstractParamDef ? override : provider.value
-            input = _diameter_indexed_input(parameter, law, fixed)
-            law isa AllometricParam && push!(laws, name => input)
-            resolve_diameter_indexed_vector(
-                T, input.diameters, input.indices, law; default=T(provider.default)
-            )
-        elseif provider isa ByPFT
-            materialize_parameter_default(
-                provider, parameter, layout, components, plankton_defaults
-            )
+        if provider isa ConstantDefault && isnothing(override)
+            value = materialize_parameter_default(provider, parameter, T)
         else
-            materialize_parameter_default(provider, parameter, T)
-        end
-        if !isempty(fixed)
-            length(value) == only(parameter.storage_shape) || throw(
-                ArgumentError(
-                    "parameter :$name default length does not match its planned axis"
-                ),
+            value, active_laws = _vector_input(
+                parameter, layout, override, components, plankton_defaults
             )
-            for (i, entry) in fixed
-                value[i] = entry
-            end
+            isempty(active_laws) || push!(laws, name => active_laws)
         end
         push!(inputs, name => value)
     end
@@ -423,8 +429,21 @@ function _parameter_input_metadata(prepared, arch)
     else
         (; layout.size_classes, layout.size_class_diameters)
     end
+    # Equal class labels and initial values can mask different group memberships.
+    component_groups = (;
+        (
+            name => layout.component_entities for
+            (name, p) in pairs(plan.parameters) if p.definition.default isa ByComponent
+        )...,
+    )
     baseline = (;
-        prepared.scalar_type, context, outputs, input_axes, input_values, prepared.laws
+        prepared.scalar_type,
+        context,
+        outputs,
+        input_axes,
+        input_values,
+        prepared.laws,
+        component_groups,
     )
     return (; plan, prepared.bindings, prepared.derivations, baseline, cpu=arch isa CPU)
 end

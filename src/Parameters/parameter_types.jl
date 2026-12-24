@@ -1,3 +1,5 @@
+using ..Library.Allometry: AllometricParam
+
 export AbstractDefaultProvider
 export Parameter
 export ConstructionParameter
@@ -5,6 +7,7 @@ export parameter_definitions
 export DerivedDefault
 export NoDefault
 export ByPFT
+export ByComponent
 export DiameterIndexedVectorDefault
 export derive_default
 export prepare_default
@@ -126,28 +129,46 @@ The parameter must be supplied by an override before construction can complete.
 """
 struct NoDefault <: AbstractDefaultProvider end
 
-"""
-    ByPFT(fallback; pft=value, ...)
+_group_value(x) = x isa AllometricParam || (x isa Real && !(x isa Bool) && isfinite(x))
 
-Give each entry of a vector parameter a numeric default by plankton functional type.
-Unlisted size classes and material pools receive `fallback`. Each class remains
-independently selectable. An exact class override takes precedence over a PFT override.
-A scalar override replaces the entire vector, including the named PFT values.
-
-Use PFT names from the realized layout or the model's declared defaults.
-A declared PFT omitted from a smaller configuration contributes no entries.
-"""
-struct ByPFT{Fallback,Values} <: AbstractDefaultProvider
+struct GroupedDefault{Scope,Fallback,Values} <: AbstractDefaultProvider
     fallback::Fallback
     values::Values
 
-    function ByPFT(fallback; pfts...)
-        groups = values(pfts)
-        all(x -> x isa Real && !(x isa Bool) && isfinite(x), (fallback, groups...)) ||
-            throw(ArgumentError("ByPFT requires finite real scalar defaults."))
-        return new{typeof(fallback),typeof(groups)}(fallback, groups)
+    function GroupedDefault{Scope}(fallback; groups...) where {Scope}
+        entries = values(groups)
+        all(_group_value, (fallback, entries...)) || throw(
+            ArgumentError(
+                "group defaults must be finite real numbers or AllometricParam laws"
+            ),
+        )
+        return new{Scope,typeof(fallback),typeof(entries)}(fallback, entries)
     end
 end
+
+"""
+    ByPFT(fallback; pft=value, ...)
+
+Set vector defaults by plankton functional type. Each value may be a finite
+number or an allometric law. Only entries governed by a law need diameters.
+Unlisted classes and pools receive `fallback`. A declared PFT omitted from a
+smaller configuration contributes no entries.
+
+A named override replaces a group's default. An exact class value takes
+precedence over the group, and a whole-vector override replaces all defaults.
+Use [`ByComponent`](@ref) for traits that persist across changes in PFT names.
+"""
+const ByPFT = GroupedDefault{:pft}
+
+"""
+    ByComponent(fallback; component=value, ...)
+
+Like [`ByPFT`](@ref), but a group is a logical model component. Its defaults,
+named overrides and coefficient selections cover all its realized size classes,
+even when the component is split into multiple PFTs. Exact class overrides
+remain available.
+"""
+const ByComponent = GroupedDefault{:component}
 
 """Default provider for a diameter-indexed vector parameter.
 

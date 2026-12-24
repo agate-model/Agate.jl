@@ -209,10 +209,11 @@ end
     reduced = construct(family, removed)
     @test required_biogeochemical_tracers(reduced) == (:N, :D, :small_1, :grazer_1)
     @test reduced.parameters.maximum_growth_rate == [2e-5]
+    large = AllometricParam(PowerLaw(); prefactor=5e-5, exponent=0.0)
     resized, recipe = construct_plus_recipe(
         family;
         plankton_pfts=(P=(large=[8.0, 10.0, 12.0],),),
-        parameter_overrides=(maximum_growth_rate=(large_2=4e-5, large=5e-5),),
+        parameter_overrides=(maximum_growth_rate=(large_2=4e-5, large=large),),
     )
     @test resized.parameters.maximum_growth_rate == [5e-5, 4e-5, 5e-5, 2e-5]
     @test construct(family, decode_recipe(encode_recipe(recipe))).parameters ==

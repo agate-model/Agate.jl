@@ -73,11 +73,15 @@ end
 @inline function _update_parameter_value(
     input_values, baseline, coefficient_map::AllometricCoefficientMap
 )
-    return _replace_entries!(
-        _copy_baseline(baseline, input_values),
-        coefficient_map.indices,
-        coefficient_map.evaluate(input_values),
-    )
+    return _update_parameter_value(input_values, baseline, (coefficient_map,))
+end
+
+@inline function _update_parameter_value(input_values, baseline, laws::Tuple)
+    output = _copy_baseline(baseline, input_values)
+    foreach(laws) do law
+        _replace_entries!(output, law.indices, law.evaluate(input_values))
+    end
+    return output
 end
 
 @inline function _update_parameter_values(
@@ -127,36 +131,61 @@ end
     return _gather_runtime_vector!(p, resolved, parameter_map.runtime_map)
 end
 
-function _allometric_coefficient_map!(
+function _allometric_input!(
     input_values, labels, prepared, parameter, selection; applicable
 )
     name = parameter.name
-    law_metadata = get(prepared.laws, name, nothing)
-    !isnothing(law_metadata) && law_metadata.value.coeffs isa NamedTuple ||
-        throw(ArgumentError("parameter :$name has no active allometric law"))
-    law = law_metadata.value
-    T = eltype(input_values)
-    indices = law_metadata.indices
-    if !isnothing(applicable)
-        storage = only(parameter.storage_labels)
-        indices = filter(i -> storage[i] in applicable, indices)
-    end
-    isempty(indices) && throw(
-        ArgumentError("parameter :$name has no applicable SizeClasses governed by the law"),
-    )
-    diameters = T[law_metadata.diameters[i] for i in indices]
+    laws = get(prepared.laws, name, ())
     isempty(selection) && throw(ArgumentError("select at least one coefficient of :$name"))
-    coefficient_indices = map(keys(selection), values(selection)) do coefficient, selected
-        hasproperty(law.coeffs, coefficient) && selected === true ||
-            throw(ArgumentError("select a coefficient of :$name with $coefficient=true"))
-        value = getproperty(law.coeffs, coefficient)
-        value isa Real || throw(ArgumentError("coefficient :$coefficient must be scalar"))
-        _validate_parameter_input(value, name)
-        return _push_active_value!(labels, input_values, "$name.$coefficient", value)
+    # Flat keys select the fallback. Nested keys identify a named group law.
+    # Preserve user input order even when fallback and group keys are interleaved.
+    slots = [Pair{Symbol,Int}[] for _ in laws]
+    for (key, selected) in pairs(selection)
+        group = selected isa NamedTuple ? key : nothing
+        prefix = isnothing(group) ? string(name) : "$name.$group"
+        i = findfirst(law -> law.group === group, laws)
+        isnothing(i) && throw(ArgumentError("no active allometric law for $prefix"))
+        coeffs = laws[i].value.coeffs
+        entries = isnothing(group) ? (key => selected,) : pairs(selected)
+        isempty(entries) &&
+            throw(ArgumentError("select at least one coefficient of $prefix"))
+        for (coefficient, flag) in entries
+            coeffs isa NamedTuple && hasproperty(coeffs, coefficient) && flag === true ||
+                throw(
+                    ArgumentError("select a coefficient of $prefix with $coefficient=true")
+                )
+            value = getproperty(coeffs, coefficient)
+            value isa Real ||
+                throw(ArgumentError("coefficient :$coefficient must be scalar"))
+            _validate_parameter_input(value, name)
+            slot = _push_active_value!(labels, input_values, "$prefix.$coefficient", value)
+            push!(slots[i], coefficient => slot)
+        end
     end
-    positions = NamedTuple{keys(selection)}(coefficient_indices)
-    evaluate = _prepare_allometry(cast_paramdef(T, law), diameters, positions)
-    return AllometricCoefficientMap(collect(indices), evaluate, length(positions))
+
+    T = eltype(input_values)
+    storage = only(parameter.storage_labels)
+    maps = AllometricCoefficientMap[]
+    for (law, coefficients) in zip(laws, slots)
+        isempty(coefficients) && continue
+        indices = Int[
+            i for i in law.indices if isnothing(applicable) || storage[i] in applicable
+        ]
+        isempty(indices) && throw(ArgumentError("no applicable SizeClasses for :$name"))
+        diameters = T[parameter.storage_diameters[i] for i in indices]
+        evaluate = _prepare_allometry(
+            cast_paramdef(T, law.value), diameters, (; coefficients...)
+        )
+        push!(maps, AllometricCoefficientMap(indices, evaluate, length(coefficients)))
+    end
+    if length(maps) == 1
+        update = only(maps)
+        indices = update.indices
+    else
+        update = Tuple(maps)
+        indices = sort!([i for m in maps for i in m.indices])
+    end
+    return (; update, indices=Tuple((i,) for i in indices))
 end
 
 # Only construction-only inputs need dependency-specific applicability; runtime
@@ -184,14 +213,14 @@ function _construction_input_applicability(plan, parameter, metadata)
 end
 
 function _shared_input!(
-    input_values, labels, name, metadata, applicable, selector, baseline, pfts
+    input_values, labels, name, metadata, applicable, selector, baseline, groups
 )
     metadata.naxes == 1 ||
         throw(ArgumentError("Shared requires a vector parameter, got :$name"))
     axis = isnothing(applicable) ? only(metadata.labels) : applicable
     entries = Symbol[
         entry for key in selector.entries for
-        entry in _parameter_entries(name, axis, key, get(pfts, key, ()))
+        entry in _parameter_entries(name, axis, key, get(groups, key, ()))
     ]
     isempty(entries) && throw(ArgumentError("select at least one entry of :$name"))
     indices = _parameter_indices(name, metadata, Tuple(entries); applicable)
@@ -233,13 +262,12 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
                 applicable,
                 selector,
                 baseline,
-                bgc.metadata.pft_entities,
+                get(prepared.component_groups, name, bgc.metadata.pft_entities),
             )
         elseif selector isa NamedTuple
-            update = _allometric_coefficient_map!(
+            return _allometric_input!(
                 input_values, labels, prepared, parameter, selector; applicable
             )
-            return (; update, indices=Tuple((i,) for i in update.indices))
         end
         indices = _parameter_indices(name, metadata, selector; applicable)
         isempty(indices) && throw(ArgumentError("select at least one entry of :$name"))

@@ -153,6 +153,7 @@ Agate.Parameters.derive_default
 Agate.Parameters.prepare_default
 Agate.Parameters.NoDefault
 Agate.Parameters.ByPFT
+Agate.Parameters.ByComponent
 Agate.Parameters.DiameterIndexedVectorDefault
 Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources

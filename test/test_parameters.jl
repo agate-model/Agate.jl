@@ -7,6 +7,7 @@ using Agate.Runtime: Shared, active_parameters, realize_parameters
 using Test
 
 import Agate.Parameters:
+    ByComponent,
     ByPFT,
     DerivedDefault,
     ConstructionParameter,
@@ -628,6 +629,42 @@ end
             bgc = Agate.Runtime.parameterized(base_bgc, p; active_parameters=derived)
             @test bgc.parameters.maximum_growth_rate[1] == 0.1f0
         end
+    end
+    @testset "Group laws and fixed classes" begin
+        pfts = (P=(A=[1.0], B=[2.0, 3.0], C=[4.0]),)
+        flat = AllometricParam(PowerLaw(); prefactor=0.8, exponent=0.0)
+        grouped = construct(
+            np_growth_definition(ByPFT(law; B=flat));
+            plankton_pfts=pfts,
+            parameter_overrides=(maximum_growth_rate=(B_2=0.1,),),
+        )
+        active = active_parameters(
+            grouped; maximum_growth_rate=(B=(prefactor=true,), prefactor=true)
+        )
+        @test active.labels ==
+            ("maximum_growth_rate.B.prefactor", "maximum_growth_rate.prefactor")
+        scale = (π / 6 .* [1, 4] .^ 3) .^ -0.15
+        @test grouped.parameters.maximum_growth_rate ≈
+            [0.5 * scale[1], 0.8, 0.1, 0.5 * scale[2]]
+        x = [0.6, 0.2]
+        @test realize_parameters(active, x) ≈ [0.2 * scale[1], 0.6, 0.2 * scale[2]]
+        @test parameter_map_gradient(x, active.parameter_map, ones(3)) ≈ [1, sum(scale)]
+
+        # A component trait follows every PFT even when none bears its name.
+        split = construct(np_growth_definition(ByComponent(0; P=law)); plankton_pfts=pfts)
+        component = active_parameters(split; maximum_growth_rate=(P=(exponent=true,),))
+        @test realize_parameters(component, [0.0]) == fill(0.5, 4)
+        @test_throws ArgumentError active_parameters(
+            split; maximum_growth_rate=(B=(prefactor=true,),)
+        )
+
+        same = construct(np_growth_definition(ByComponent(0; P=0.5)); plankton_pfts=pfts)
+        shared = active_parameters(same; maximum_growth_rate=Shared(:P))
+        @test realize_parameters(shared, [0.2]) == fill(0.2, 4)
+        other = construct(np_growth_definition(ByPFT(0.5)); plankton_pfts=pfts)
+        @test_throws ArgumentError Agate.Runtime.parameterized(
+            other, fill(0.2, 4); active_parameters=shared
+        )
     end
     @testset "Standalone allometric coefficients" begin
         # A user-defined law uses the same map as a built-in law.

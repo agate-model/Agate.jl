@@ -200,7 +200,8 @@ end
     Shared(entries::Symbol...)
 
 Select one fitted value for several entries of a vector parameter. Each name
-identifies a PFT or an individual entry on that parameter's axis. Entries must
+identifies a group or individual entry on the parameter's axis. Groups are
+PFTs unless the default is `ByComponent`. Entries must
 be disjoint and have equal initial values. For example, use
 `active_parameters(bgc; specificity=Shared(:Z_1, :Z_2))` to fit one specificity
 for two consumers. Expand the input with [`realize_parameters`](@ref) before
@@ -247,7 +248,9 @@ parameterized(bgc, runtime_values; active_parameters=active)
 ```
 
 Use [`Shared`](@ref) to fit one value across vector entries. Coefficient selection
-respects explicit PFT and SizeClass overrides. Construction traits
+applies only to entries still governed by the selected law. For example,
+`maximum_growth_rate=(Diatom=(prefactor=true,), exponent=true)` selects the
+diatom prefactor and the fallback exponent. Construction traits
 follow their declared axes and live derived outputs. Input selection and the
 parameter map for derived inputs are prepared on the original CPU model;
 transport settings remain fixed. Treat the configured model as the baseline and
