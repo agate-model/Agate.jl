@@ -165,9 +165,8 @@ end
     # The split law gives 0.5 below the breakpoint and 0.5 * diameter / breakpoint above.
     for (law, selection, total, derivative) in
         ((linear, (; slope=true), 2.3, 17.0), (split, (; breakpoint=true), 2.375, -0.46875))
-        rate = DiameterIndexedVectorDefault(law; default=0)
         bgc = Agate.Construction.construct(
-            np_growth_definition(rate);
+            np_growth_definition(law);
             scalar_type=Float32,
             plankton_pfts=(P=(P=[2.0, 5.0, 10.0],),),
         )

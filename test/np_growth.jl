@@ -1,13 +1,10 @@
 using Agate.Library.Allometry: AllometricParam, PowerLaw
-using Agate.Parameters: DiameterIndexedVectorDefault
 
 isdefined(@__MODULE__, :np_growth_definition) || include("plankton_models.jl")
 
 growth_law(prefactor, exponent) = AllometricParam(PowerLaw(); prefactor, exponent)
 growth_rate(rate) = rate
-function growth_rate(prefactor, exponent)
-    return DiameterIndexedVectorDefault(growth_law(prefactor, exponent); default=0)
-end
+growth_rate(prefactor, exponent) = growth_law(prefactor, exponent)
 
 function np_column_grid(arch, FT; nz=4)
     return RectilinearGrid(arch, FT; size=nz, z=(-nz, 0), topology=(Flat, Flat, Bounded))

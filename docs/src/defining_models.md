@@ -138,8 +138,11 @@ active = active_parameters(model; growth_rate=Shared(:Diatom))
 realize_parameters(active, [0.7 / day]) .* day
 ```
 
-A group can also follow an allometric law. Here one fitted prefactor controls
-both diatom rates through their cell volumes. The pico rate stays fixed.
+Use `Parameter(law)` for a single allometric law or
+`ConstructionParameter(law; axes=:resource)` for a size-dependent resource trait.
+To apply a law to one PFT, pass it as a group default or override. Here one
+prefactor controls both diatom rates through their cell volumes. The pico rate
+stays fixed.
 
 ```@example defining_models_first
 using Agate.Library.Allometry: AllometricParam, PowerLaw

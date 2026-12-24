@@ -1,4 +1,4 @@
-using ..Library.Allometry: AllometricParam
+using ..Library.Allometry: AllometricParam, ConstantParam
 
 export AbstractDefaultProvider
 export Parameter
@@ -8,7 +8,6 @@ export DerivedDefault
 export NoDefault
 export ByPFT
 export ByComponent
-export DiameterIndexedVectorDefault
 export derive_default
 export prepare_default
 
@@ -30,18 +29,23 @@ struct ConstantDefault{Value} <: AbstractDefaultProvider
     value::Value
 end
 
+# A single law covers the whole vector unless a named override replaces entries.
+_default_provider(value) = ConstantDefault(value)
+_default_provider(value::ConstantParam) = ConstantDefault(value.value)
+_default_provider(law::AllometricParam) = ByPFT(law)
+
 """A runtime model parameter whose storage is determined by scientific process requirements.
 
 The stable parameter name is the key in the enclosing `parameters` NamedTuple. Scalar,
 vector, and matrix storage are inferred from the requirements that bind the parameter and their
 realized process applicability; process requirements therefore determine the storage axes.
+Pass an `AllometricParam` directly to evaluate a vector default at each class diameter.
 """
 struct Parameter{Default<:AbstractDefaultProvider}
     default::Default
 end
 
-"""Define a runtime parameter with a literal constant default."""
-Parameter(default) = Parameter(ConstantDefault(default))
+Parameter(default) = Parameter(_default_provider(default))
 
 """A construction-only parameter used to derive one or more runtime parameters.
 
@@ -49,7 +53,8 @@ Parameter(default) = Parameter(ConstantDefault(default))
 metadata, separately from the runtime parameter storage. Omitting `axes` defines a scalar. Use `axes=:plankton` for all realized
 SizeClasses, or an axis of a dependent runtime parameter (for example `axes=:consumer`
 or `axes=:resource`) to store values only for the entities on that axis. Shared inputs
-span the union of the matching axes of their dependent parameters.
+span the union of the matching axes of their dependent parameters. An
+`AllometricParam` default requires a vector axis with diameters.
 """
 struct ConstructionParameter{Default<:AbstractDefaultProvider,Axes}
     default::Default
@@ -64,9 +69,8 @@ function ConstructionParameter(
     return ConstructionParameter{Default,typeof(axes)}(default, axes)
 end
 
-"""Define a construction-only parameter with a literal constant default."""
 function ConstructionParameter(default; axes=nothing)
-    return ConstructionParameter(ConstantDefault(default); axes)
+    return ConstructionParameter(_default_provider(default); axes)
 end
 
 """Derive a parameter default from other resolved parameters.
@@ -169,19 +173,6 @@ even when the component is split into multiple PFTs. Exact class overrides
 remain available.
 """
 const ByComponent = GroupedDefault{:component}
-
-"""Default provider for a diameter-indexed vector parameter.
-
-The provider materializes `value` over the parameter's realized storage labels. For
-requirement-bound [`Parameter`](@ref) values those labels come from process applicability; for a
-[`ConstructionParameter`](@ref) they come from its explicit construction axis.
-"""
-struct DiameterIndexedVectorDefault{Value,Fallback} <: AbstractDefaultProvider
-    value::Value
-    default::Fallback
-end
-
-DiameterIndexedVectorDefault(value; default) = DiameterIndexedVectorDefault(value, default)
 
 """Return the keyed parameter definitions owned by a model family or direct source."""
 parameter_definitions(source) = (;)

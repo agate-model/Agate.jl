@@ -9,10 +9,10 @@ using Test
 import Agate.Parameters:
     ByComponent,
     ByPFT,
+    NoDefault,
     DerivedDefault,
     ConstructionParameter,
     Parameter,
-    DiameterIndexedVectorDefault,
     InteractionMatrix,
     derive_default,
     prepare_default
@@ -388,17 +388,20 @@ end
             base.components, base.processes, parameter_definitions
         )
     end
-    plankton_pfts = (P=(P=[1.0, 2.0], Q=[3.0]), Z=(Ciliate=[10.0], Copepod=[20.0]))
+    plankton_pfts = (P=(P=[1.0, 2.0], Q=[4.0]), Z=(Ciliate=[10.0], Copepod=[20.0]))
     ambiguous = definition(ConstructionParameter(1.0; axes=:plankton))
     test_construction_error(
         ambiguous, "assimilation_matrix", "quality", "plankton"; plankton_pfts
     )
     off_axis = definition(ConstructionParameter(ByPFT(1.0; Ciliate=0.5); axes=:resource))
     test_construction_error(off_axis, "quality", "Ciliate"; plankton_pfts)
-    model = definition(ConstructionParameter([0.25, 0.5, 1.0]; axes=:resource))
+    quality_law = AllometricParam((c, diameter) -> c.slope * diameter; slope=0.25)
+    model = definition(ConstructionParameter(quality_law; axes=:resource))
     for T in (Float32, Float64)
         bgc = construct(model; plankton_pfts, scalar_type=T)
         @test bgc.parameters.assimilation_matrix == T[0.2 0.4 0.8; 0.125 0.25 0.5]
+        slope = active_parameters(bgc; quality=(slope=true,))
+        @test realize_parameters(slope, T[0.125]) ≈ slope.runtime_parameters.values ./ 2
         @test_throws ArgumentError active_parameters(bgc; quality=Shared(:P))
         uniform = construct(
             model;
@@ -535,8 +538,7 @@ end
     base = npzd_definition()
     law = AllometricParam(PowerLaw(); prefactor=0.5, exponent=-0.15)
     parameter_definitions = merge(
-        base.parameter_definitions,
-        (; maximum_growth_rate=Parameter(DiameterIndexedVectorDefault(law; default=0))),
+        base.parameter_definitions, (; maximum_growth_rate=Parameter(law))
     )
     model = Agate.ModelDefinition(;
         components=base.components, processes=base.processes, parameter_definitions
@@ -667,6 +669,13 @@ end
         )
     end
     @testset "Standalone allometric coefficients" begin
+        supplied = construct(
+            np_growth_definition(NoDefault());
+            parameter_overrides=(maximum_growth_rate=law,),
+        )
+        active = active_parameters(supplied; maximum_growth_rate=(exponent=true,))
+        @test realize_parameters(active, [0.0]) == [0.5]
+
         # A user-defined law uses the same map as a built-in law.
         linear(c, diameter) = c.slope * diameter + c.intercept
         custom = AllometricParam(linear; slope=0.1, intercept=0.2)

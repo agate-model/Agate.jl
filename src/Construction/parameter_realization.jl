@@ -6,6 +6,7 @@ using ..Parameters:
     InteractionMatrix,
     ByComponent,
     GroupedDefault,
+    _default_provider,
     _group_value,
     ConstantDefault,
     DerivedDefault,
@@ -205,18 +206,18 @@ function _resolve_entries!(result, assigned, laws, parameter, group, value, indi
     return nothing
 end
 
-function _vector_input(parameter, layout, override, components, plankton_defaults)
-    provider = parameter.definition.default
+function _vector_input(
+    parameter, layout, provider, overrides, components, plankton_defaults
+)
     labels = parameter_axis_names(parameter)
     name = parameter.name
     T = layout.scalar_type
     laws = NamedTuple[]
-    whole = override isa AbstractParamDef
-    literal = provider isa ConstantDefault && !whole
-    result = if literal
-        materialize_parameter_default(provider, parameter, T)
-    else
+    grouped = provider isa GroupedDefault
+    result = if grouped
         Vector{T}(undef, length(labels))
+    else
+        materialize_parameter_default(provider, parameter, T)
     end
     length(result) == length(labels) || throw(
         ArgumentError("parameter :$name default length does not match its planned axis")
@@ -224,8 +225,7 @@ function _vector_input(parameter, layout, override, components, plankton_default
 
     # Apply class exceptions before groups, and user values before model defaults.
     assigned = falses(length(labels))
-    overrides = override isa NamedTuple ? override : (;)
-    defaults = provider isa GroupedDefault && !whole ? provider.values : (;)
+    defaults = grouped ? provider.values : (;)
     for (groups, authored) in ((overrides, false), (defaults, true))
         for (key, value) in pairs(groups)
             members = _group_members(layout, provider, key)
@@ -253,16 +253,11 @@ function _vector_input(parameter, layout, override, components, plankton_default
             _resolve_entries!(result, assigned, laws, parameter, key, value, indices)
         end
     end
-    if !literal
-        fallback = if whole
-            override
-        elseif provider isa GroupedDefault
-            provider.fallback
-        else
-            provider.value
-        end
+    if grouped
         indices = Tuple(i for i in eachindex(labels) if !assigned[i])
-        _resolve_entries!(result, assigned, laws, parameter, nothing, fallback, indices)
+        _resolve_entries!(
+            result, assigned, laws, parameter, nothing, provider.fallback, indices
+        )
     end
     sort!(laws; by=law -> first(law.indices))
     return result, Tuple(laws)
@@ -277,23 +272,31 @@ function materialize_parameter_inputs(
     for (name, parameter) in pairs(plan.parameters)
         provider = parameter.definition.default
         override = get(overrides, name, nothing)
-        if !(override isa Union{Nothing,NamedTuple,AbstractParamDef})
+        if override isa AbstractParamDef
+            provider = _default_provider(override)
+            override = nothing
+        elseif !isnothing(override) && !(override isa NamedTuple)
             push!(inputs, name => materialize_parameter_value(parameter, override, T))
-            continue
-        elseif provider isa Union{NoDefault,DerivedDefault}
-            isnothing(override) || throw(
-                ArgumentError(
-                    "parameter :$name has no direct default for grouped or allometric overrides.",
-                ),
-            )
             continue
         end
 
-        if provider isa ConstantDefault && isnothing(override)
+        if provider isa Union{NoDefault,DerivedDefault}
+            isnothing(override) || throw(
+                ArgumentError(
+                    "parameter :$name has no direct default for partial overrides."
+                ),
+            )
+            continue
+        elseif !(provider isa GroupedDefault) && isnothing(override)
             value = materialize_parameter_default(provider, parameter, T)
         else
             value, active_laws = _vector_input(
-                parameter, layout, override, components, plankton_defaults
+                parameter,
+                layout,
+                provider,
+                something(override, (;)),
+                components,
+                plankton_defaults,
             )
             isempty(active_laws) || push!(laws, name => active_laws)
         end
