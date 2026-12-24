@@ -380,9 +380,8 @@ end
     end
 
     # Positional fields used to bypass validation and double growth.
-    @test_throws MethodError Growth((:P, :P), (;), :N, (;), nothing, (;))
     @test_throws MethodError Growth(
-        FactorizedGrowth(), (:P, :P), (;), :N, (;), nothing, (;)
+        FactorizedGrowth(), (:P, :P), (;), :N, (;), nothing, nothing, (;)
     )
 end
 

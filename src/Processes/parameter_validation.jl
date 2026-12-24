@@ -2,6 +2,8 @@
     domain === :any && return true
     value isa Real && !(value isa Bool) && isfinite(value) || return false
     domain === :finite && return true
+    # Bounds apply to the parameter value independently of its AD perturbations.
+    value = SciMLBase.value(value)
     domain === :nonnegative && return value >= zero(value)
     domain === :positive && return value > zero(value)
     domain === :unit_interval && return zero(value) <= value <= one(value)

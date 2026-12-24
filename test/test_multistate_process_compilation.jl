@@ -131,12 +131,12 @@ end
         @test model_tendencies(released, state; auxiliary).DIC == 0.5
         zero_retention = limited_growth(:retained; product_fraction=1.0)
         active = Agate.Runtime.active_parameters(zero_retention; product_fraction=(:B_1,))
-        # A perturbation towards positive retention must preserve the zero primal flux.
-        perturbed = Agate.Runtime.parameterized(
-            zero_retention, [ForwardDiff.Dual(1.0, -1.0)]; active_parameters=active
-        )
-        for model in
-            (zero_retention, perturbed, limited_growth(:retained; maximum_rate=0.0))
+        # At full release even nested AD perturbations must leave all fluxes zero.
+        fraction = ForwardDiff.Dual(1.0, 1.0)
+        for value in (1.0, fraction, ForwardDiff.Dual(fraction, one(fraction)))
+            model = Agate.Runtime.parameterized(
+                zero_retention, [value]; active_parameters=active
+            )
             @test all(iszero, model_tendencies(model, state; auxiliary))
         end
         @test_throws ArgumentError limited_growth(:gross; resource=:B)

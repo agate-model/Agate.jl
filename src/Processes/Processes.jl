@@ -1,6 +1,8 @@
 """Scientific process authoring and setup-time validation and canonicalization."""
 module Processes
 
+import SciMLBase
+
 using ..Components:
     Plankton,
     Pool,

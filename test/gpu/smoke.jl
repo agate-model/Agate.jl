@@ -48,8 +48,22 @@ using .DiagnosticMetrics
         mu = 2e-5
         light = Agate.Processes.Light(Agate.Processes.Smith(); driver=:PAR)
         alpha = Agate.Parameters.Parameter(2e-6)
+        uptake = 4.0f-6
+        yields = Float32[0.75, 0.25]
         np = np_growth_definition(
-            mu; nutrient_tracer=:NO₃, factors=(; light), factor_parameters=(; alpha)
+            mu;
+            nutrient_tracer=:NO₃,
+            factors=(; light),
+            rate_limit=Agate.Processes.GrowthRateLimit(
+                Agate.Processes.Linear(); resource=:NO₃, rate_basis=:retained
+            ),
+            products=:NO₃,
+            factor_parameters=(;
+                alpha,
+                product_fraction=Agate.Parameters.Parameter(0.25),
+                uptake_coefficient=Agate.Parameters.Parameter(uptake),
+                resource_yield=Agate.Parameters.Parameter(yields),
+            ),
         )
         # Include a grazing interaction with a derived matrix to cover GPU adaptation
         # and consumption/product-routing kernels without relying on an external model.
@@ -110,6 +124,15 @@ using .DiagnosticMetrics
                 isapprox.(Array(interior(field)), reshape(expected, 1, 1, 4); rtol=1.0f-5)
             )
         end
+        # Only the second size class reaches its nitrate ceiling at every depth.
+        retained = only(
+            biogeochemical_fields(
+                model, Agate.Diagnostics.Biosynthesis; tracer=:P_2, specific=true
+            ),
+        )
+        compute!(retained)
+        ceiling = yields[2] * uptake * state.NO₃
+        @test all(isapprox.(Array(interior(retained)), ceiling; rtol=1.0f-5))
         time_step!(model, 60.0f0)
         @test model.clock.iteration == 1
         @test all(isfinite, Array(interior(model.tracers.P_1)))

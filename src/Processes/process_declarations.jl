@@ -325,8 +325,8 @@ The plankton reference state scales uptake capacity but is not itself transferre
 Omitted bindings use the local requirement names. Bind shared parameters explicitly
 at every use, including quota bounds shared with `QuotaResponse`.
 """
-struct NutrientUptake{Formulation<:QuotaRegulatedMonod} <: AbstractProcess
-    formulation::Formulation
+struct NutrientUptake <: AbstractProcess
+    formulation::QuotaRegulatedMonod
     plankton::Symbol
     target_state::Symbol
     resource::Symbol
@@ -339,7 +339,7 @@ struct NutrientUptake{Formulation<:QuotaRegulatedMonod} <: AbstractProcess
         resource::Symbol,
         bindings::NamedTuple=NamedTuple(),
     )
-        return new{typeof(formulation)}(
+        return new(
             formulation, plankton, target_state, resource, _canonical_bindings(bindings)
         )
     end
@@ -492,16 +492,15 @@ Optional multiplicative `factors` scale each source flux before it is subtracted
 the source and added to the destination. For example, `Temperature(Q10())` shares a
 temperature response across sources and `Temperature(Q10(:source))` uses one Q₁₀ per source.
 """
-struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple} <:
-       AbstractProcess
-    formulation::Formulation
+struct Remineralization{Factors<:NamedTuple} <: AbstractProcess
+    formulation::LinearRemineralization
     sources::Tuple
     destination::ProductTarget
     factors::Factors
     bindings::NamedTuple
 
     function Remineralization(
-        formulation::LinearRemineralization;
+        ::Linear;
         sources,
         destination,
         factors::NamedTuple=NamedTuple(),
@@ -513,8 +512,8 @@ struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple}
             ),
         )
         factors = _canonical_factors(factors)
-        return new{typeof(formulation),typeof(factors)}(
-            formulation,
+        return new{typeof(factors)}(
+            LinearRemineralization(),
             _canonical_participants(:sources, sources),
             destination,
             factors,
@@ -523,14 +522,10 @@ struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple}
     end
 end
 
-function Remineralization(::Linear; kwargs...)
-    return Remineralization(LinearRemineralization(); kwargs...)
-end
-
 factor_applicable(::Remineralization, ::Light) = true
 authored_parameter_bindings(process::Remineralization) = process.bindings
 
-"""Return the scientific formulation carried by a process or factor.
+"""Return the scientific formulation carried by a process, factor or rate limit.
 
 Processes resolve `Linear()` and `Quadratic()` to process-specific formulations at construction.
 """

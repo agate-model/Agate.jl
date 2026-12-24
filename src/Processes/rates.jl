@@ -128,10 +128,7 @@ end
 )
     potential = foldl(*, factors; init=maximum_rate)
     supported = resource_yield * linear_uptake(resource, coefficient)
-    # Squaring a zero retained fraction also zeros its first-order AD tangent.
-    if iszero(maximum_rate) || iszero(abs2(retained))
-        return zero(potential * supported * retained)
-    end
+    iszero(SciMLBase.value(retained)) && return zero(potential * supported * retained)
     return liebig_minimum(potential, supported / retained)
 end
 
