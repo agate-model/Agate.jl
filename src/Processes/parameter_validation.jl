@@ -170,9 +170,9 @@ function validate_parameter_constraints(parameters, constraints::Tuple, selectio
 end
 
 function _append_ordered_constraints!(
-    constraints, definition, layout, plan, named, path, refs, formulation
+    constraints, definition, layout, plan, named, path, refs, node
 )
-    rules = parameter_order_constraints(formulation)
+    rules = parameter_order_constraints(node)
     isempty(rules) && return nothing
     resolved_bindings = _bindings_from_refs(definition, refs)
     for (lower, upper) in rules
@@ -207,14 +207,7 @@ function _append_factor_constraints!(
     constraints, definition, layout, plan, named, path, factor, refs
 )
     _append_ordered_constraints!(
-        constraints,
-        definition,
-        layout,
-        plan,
-        named,
-        path,
-        refs.parameters,
-        formulation(factor),
+        constraints, definition, layout, plan, named, path, refs.parameters, factor
     )
     for (name, subfactor) in pairs(factor_subfactors(factor))
         _append_factor_constraints!(
@@ -400,14 +393,7 @@ function parameter_constraints(
         groups = isnothing(_binding_role(named.process)) ? (refs,) : values(refs)
         for group_refs in groups
             _append_ordered_constraints!(
-                constraints,
-                definition,
-                layout,
-                plan,
-                named,
-                (),
-                group_refs,
-                formulation(named),
+                constraints, definition, layout, plan, named, (), group_refs, named.process
             )
         end
         _append_product_constraints!(constraints, definition, layout, plan, named)

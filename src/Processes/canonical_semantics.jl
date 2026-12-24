@@ -271,15 +271,6 @@ function process_facts(process::NutrientUptake, id::Symbol, components::NamedTup
         id,
         "nutrient uptake resource :$(process.resource)",
     )
-    required = Tuple(
-        requirement.name for requirement in parameter_requirements(process.formulation)
-    )
-    missing_names = Tuple(name for name in required if !hasproperty(process.bindings, name))
-    isempty(missing_names) || throw(
-        ArgumentError(
-            "process :$id nutrient uptake requires explicit bindings for requirements $missing_names",
-        ),
-    )
     return (; target, reference, resource=process.resource)
 end
 

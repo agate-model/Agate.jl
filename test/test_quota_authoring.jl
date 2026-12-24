@@ -2,7 +2,14 @@ using Test
 
 using Agate.Construction: construct
 using Agate.Processes:
-    Growth, Liebig, ModelDefinition, Monod, NutrientResponse, NutrientLimitation
+    Growth,
+    Liebig,
+    ModelDefinition,
+    Monod,
+    NutrientResponse,
+    NutrientLimitation,
+    NutrientUptake,
+    QuotaRegulatedMonod
 
 @testset "Quota responses and uptake at construction" begin
     base = quota_definition()
@@ -31,7 +38,8 @@ using Agate.Processes:
         phosphorus=responses.phosphorus,
     ))
     model = construct(definition_with(; growth=mixed))
-    @test model_tendencies(model, quota_runtime_args()).P_1_carbon > 0
+    rates = model_tendencies(model, quota_runtime_args())
+    @test rates.P_1_carbon > 0
     for depleted in ((DIN=0.0,), (P_1_phosphorus=0.005,))
         @test model_tendencies(model, quota_runtime_args(; depleted...)).P_1_carbon == 0
     end
@@ -60,8 +68,20 @@ using Agate.Processes:
         "element :phosphorus",
         "expected :nitrogen",
     )
-    incomplete = quota_uptake(:nitrogen, :DIN, (maximum_rate=:maximum_nitrogen_uptake,))
+
+    # Standalone uptake can use local names. Shared parameters need explicit bindings.
+    uptake = NutrientUptake(
+        QuotaRegulatedMonod(); plankton=:P, target_state=:nitrogen, resource=:DIN
+    )
+    uptake_only(processes) = ModelDefinition(;
+        components=base.components,
+        processes,
+        parameter_definitions=map(name -> base.parameter_definitions[name], bindings),
+    )
+    single = construct(uptake_only((; uptake)))
+    without_light = Base.front(quota_runtime_args())
+    @test model_tendencies(single, without_light).DIN == rates.DIN < 0
     test_construction_error(
-        definition_with(; nitrogen_uptake=incomplete), "requires explicit bindings"
+        uptake_only((; uptake, other=uptake)), "bind every shared use explicitly"
     )
 end

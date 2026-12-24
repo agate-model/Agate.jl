@@ -40,14 +40,24 @@ function ParameterRequirement(
     return ParameterRequirement(name, axes, qualify, domain)
 end
 
-"""Return the parameter requirements in declaration order."""
+"""Return local parameter requirements in declaration order.
+
+Query the process or factor to include requirements selected by its configuration.
+Nested factors and products declare their own requirements.
+"""
 parameter_requirements(::AbstractFormulation) = ()
+function parameter_requirements(node::Union{AbstractProcess,AbstractFactor})
+    return parameter_requirements(formulation(node))
+end
 
 """Declare ordering constraints between local requirements as `lower => upper` pairs.
 
 The two requirements must resolve to the same realized one-dimensional participant axis.
 """
 parameter_order_constraints(::AbstractFormulation) = ()
+function parameter_order_constraints(node::Union{AbstractProcess,AbstractFactor})
+    return parameter_order_constraints(formulation(node))
+end
 function parameter_order_constraints(::Union{NormalizedDroop,QuotaRegulatedMonod})
     return (:minimum_quota => :maximum_quota,)
 end
@@ -249,7 +259,3 @@ struct ParameterBinding{Axes,AxisComponents}
     parameter::Symbol
     domain::Symbol
 end
-
-_requirement_source(node::Union{AbstractFormulation,Products,CoupledProduct,Growth}) = node
-_requirement_source(process::Consumption{<:PreferentialGrazing}) = process
-_requirement_source(node) = formulation(node)

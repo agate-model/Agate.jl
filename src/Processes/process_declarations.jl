@@ -232,45 +232,38 @@ struct Growth{
     additional_resources::AdditionalResources
     products::ProductRouting
     bindings::NamedTuple
-end
 
-function Growth(
-    formulation::Union{FactorizedGrowth,Photoacclimation}=FactorizedGrowth();
-    plankton,
-    reference_resource::Symbol,
-    factors::NamedTuple=NamedTuple(),
-    additional_resources::NamedTuple=NamedTuple(),
-    products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-)
-    for resource in values(additional_resources)
-        resource isa ExternalSource && continue
-        _canonical_participants(:additional_resources, resource)
-    end
-    return Growth(
-        formulation,
-        _canonical_participants(:plankton, plankton),
-        _canonical_factors(factors),
-        reference_resource,
-        _canonical_namedtuple(additional_resources),
-        _canonical_products(products),
-        _canonical_bindings(bindings),
-    )
-end
-
-# Preserve the original positional constructor for factorized growth.
-function Growth(
-    plankton::Tuple, factors, reference_resource, additional_resources, products, bindings
-)
-    return Growth(
-        FactorizedGrowth(),
+    function Growth(
+        formulation::Union{FactorizedGrowth,Photoacclimation}=FactorizedGrowth();
         plankton,
-        factors,
-        reference_resource,
-        additional_resources,
-        products,
-        bindings,
+        reference_resource::Symbol,
+        factors::NamedTuple=NamedTuple(),
+        additional_resources::NamedTuple=NamedTuple(),
+        products=nothing,
+        bindings::NamedTuple=NamedTuple(),
     )
+        for resource in values(additional_resources)
+            resource isa ExternalSource && continue
+            _canonical_participants(:additional_resources, resource)
+        end
+        factors = _canonical_factors(factors)
+        additional_resources = _canonical_namedtuple(additional_resources)
+        products = _canonical_products(products)
+        return new{
+            typeof(formulation),
+            typeof(factors),
+            typeof(additional_resources),
+            typeof(products),
+        }(
+            formulation,
+            _canonical_participants(:plankton, plankton),
+            factors,
+            reference_resource,
+            additional_resources,
+            products,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
 authored_parameter_bindings(process::Growth) = process.bindings
@@ -284,8 +277,9 @@ factor_applicable(process::AbstractProcess, ::MultiSourceFactor) = process isa G
 
 """Independent external nutrient uptake into one plankton inventory state.
 
-The plankton reference state scales uptake capacity but is not itself transferred. Parameter
-bindings are explicit because quota bounds are commonly shared with `QuotaResponse`.
+The plankton reference state scales uptake capacity but is not itself transferred.
+Omitted bindings use the local requirement names. Bind shared parameters explicitly
+at every use, including quota bounds shared with `QuotaResponse`.
 """
 struct NutrientUptake{Formulation<:QuotaRegulatedMonod} <: AbstractProcess
     formulation::Formulation
@@ -293,18 +287,18 @@ struct NutrientUptake{Formulation<:QuotaRegulatedMonod} <: AbstractProcess
     target_state::Symbol
     resource::Symbol
     bindings::NamedTuple
-end
 
-function NutrientUptake(
-    formulation::QuotaRegulatedMonod;
-    plankton::Symbol,
-    target_state::Symbol,
-    resource::Symbol,
-    bindings::NamedTuple,
-)
-    return NutrientUptake(
-        formulation, plankton, target_state, resource, _canonical_bindings(bindings)
+    function NutrientUptake(
+        formulation::QuotaRegulatedMonod;
+        plankton::Symbol,
+        target_state::Symbol,
+        resource::Symbol,
+        bindings::NamedTuple=NamedTuple(),
     )
+        return new{typeof(formulation)}(
+            formulation, plankton, target_state, resource, _canonical_bindings(bindings)
+        )
+    end
 end
 
 authored_parameter_bindings(process::NutrientUptake) = process.bindings
@@ -346,50 +340,44 @@ struct Consumption{
     bindings::NamedTuple
     assimilation_basis::Symbol
     fixed_links::Bool
-end
 
-function Consumption(formulation, consumers, resources, factors, products, bindings)
-    return Consumption(
-        formulation, consumers, resources, factors, products, bindings, :prey, false
+    function Consumption(
+        formulation::ConsumptionFormulation;
+        consumers,
+        resources,
+        factors::NamedTuple=NamedTuple(),
+        unassimilated_products=nothing,
+        bindings::NamedTuple=NamedTuple(),
+        assimilation_basis::Symbol=:prey,
+        fixed_links::Bool=false,
     )
-end
-
-function Consumption(
-    formulation::ConsumptionFormulation;
-    consumers,
-    resources,
-    factors::NamedTuple=NamedTuple(),
-    unassimilated_products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-    assimilation_basis::Symbol=:prey,
-    fixed_links::Bool=false,
-)
-    fixed_links &&
-        !(formulation isa GrazingFormulation) &&
-        throw(ArgumentError("fixed_links requires living prey"))
-    assimilation_basis in (:prey, :consumer) ||
-        throw(ArgumentError("assimilation_basis must be :prey or :consumer"))
-    if assimilation_basis === :consumer
-        formulation isa GrazingFormulation ||
-            throw(ArgumentError("consumer-based assimilation requires living prey"))
-        isnothing(unassimilated_products) && throw(
-            ArgumentError("consumer-based assimilation requires unassimilated_products")
+        fixed_links &&
+            !(formulation isa GrazingFormulation) &&
+            throw(ArgumentError("fixed_links requires living prey"))
+        assimilation_basis in (:prey, :consumer) ||
+            throw(ArgumentError("assimilation_basis must be :prey or :consumer"))
+        if assimilation_basis === :consumer
+            formulation isa GrazingFormulation ||
+                throw(ArgumentError("consumer-based assimilation requires living prey"))
+            isnothing(unassimilated_products) && throw(
+                ArgumentError(
+                    "consumer-based assimilation requires unassimilated_products"
+                ),
+            )
+        end
+        factors = _canonical_factors(factors)
+        products = _canonical_products(unassimilated_products)
+        return new{typeof(formulation),typeof(factors),typeof(products)}(
+            formulation,
+            _canonical_participants(:consumers, consumers),
+            _canonical_participants(:resources, resources),
+            factors,
+            products,
+            _canonical_bindings(bindings),
+            assimilation_basis,
+            fixed_links,
         )
     end
-    consumer_refs = _canonical_participants(:consumers, consumers)
-    resource_refs = _canonical_participants(:resources, resources)
-    canonical = _canonical_factors(factors)
-    products = _canonical_products(unassimilated_products)
-    return Consumption(
-        formulation,
-        consumer_refs,
-        resource_refs,
-        canonical,
-        products,
-        _canonical_bindings(bindings),
-        assimilation_basis,
-        fixed_links,
-    )
 end
 
 authored_parameter_bindings(process::Consumption) = process.bindings
@@ -413,31 +401,24 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
     factors::Factors
     products::ProductRouting
     bindings::NamedTuple
-end
 
-function Mortality(
-    formulation::AbstractFormulation;
-    plankton,
-    factors::NamedTuple=NamedTuple(),
-    products=nothing,
-    bindings::NamedTuple=NamedTuple(),
-)
-    plankton_refs = _canonical_participants(:plankton, plankton)
-    product_spec = _canonical_products(products)
-    return Mortality(
-        formulation,
-        plankton_refs,
-        _canonical_factors(factors),
-        product_spec,
-        _canonical_bindings(bindings),
+    function Mortality(
+        formulation::AbstractFormulation;
+        plankton,
+        factors::NamedTuple=NamedTuple(),
+        products=nothing,
+        bindings::NamedTuple=NamedTuple(),
     )
-end
-
-# Preserve the original positional constructor for factor-free mortality.
-function Mortality(
-    formulation::AbstractFormulation, plankton::Tuple, products, bindings::NamedTuple
-)
-    return Mortality(formulation, plankton, NamedTuple(), products, bindings)
+        factors = _canonical_factors(factors)
+        products = _canonical_products(products)
+        return new{typeof(formulation),typeof(factors),typeof(products)}(
+            formulation,
+            _canonical_participants(:plankton, plankton),
+            factors,
+            products,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
 authored_parameter_bindings(process::Mortality) = process.bindings
@@ -455,36 +436,28 @@ struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple}
     destination::ProductTarget
     factors::Factors
     bindings::NamedTuple
-end
 
-function Remineralization(
-    formulation::LinearRemineralization;
-    sources,
-    destination,
-    factors::NamedTuple=NamedTuple(),
-    bindings::NamedTuple=NamedTuple(),
-)
-    source_refs = _canonical_participants(:sources, sources)
-    destination isa ProductTarget || throw(
-        ArgumentError("remineralization `destination` must be a Symbol or CoupledProduct"),
-    )
-    return Remineralization(
-        formulation,
-        source_refs,
+    function Remineralization(
+        formulation::LinearRemineralization;
+        sources,
         destination,
-        _canonical_factors(factors),
-        _canonical_bindings(bindings),
+        factors::NamedTuple=NamedTuple(),
+        bindings::NamedTuple=NamedTuple(),
     )
-end
-
-# Preserve the original positional constructor for factor-free transfers.
-function Remineralization(
-    formulation::LinearRemineralization,
-    sources::Tuple,
-    destination::Symbol,
-    bindings::NamedTuple,
-)
-    return Remineralization(formulation, sources, destination, NamedTuple(), bindings)
+        destination isa ProductTarget || throw(
+            ArgumentError(
+                "remineralization `destination` must be a Symbol or CoupledProduct"
+            ),
+        )
+        factors = _canonical_factors(factors)
+        return new{typeof(formulation),typeof(factors)}(
+            formulation,
+            _canonical_participants(:sources, sources),
+            destination,
+            factors,
+            _canonical_bindings(bindings),
+        )
+    end
 end
 
 factor_applicable(::Remineralization, ::Light) = true

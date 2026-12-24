@@ -146,6 +146,7 @@ end
         plankton=:P, reference_resource=:N, factors=(light=light, nutrients=response)
     )
     @test formulation(light) isa Smith
+    @test only(parameter_requirements(light)).name === :alpha
     @test last(factor_inputs(light)).requirement_name === :maximum_rate
     @test last(factor_inputs(Light(Geider(); driver=:PAR))).requirement_name ===
         :maximum_rate
@@ -204,6 +205,8 @@ end
         temperature = Temperature(
             TestPeakedTemperature(); bindings=(; minimum=:cold_limit, maximum=:warm_limit)
         )
+        @test Agate.Processes.parameter_order_constraints(temperature) ==
+            (:minimum => :maximum,)
         component_input = only(
             factor_inputs(Temperature(TestPeakedTemperature(); component=:T))
         )
@@ -376,12 +379,11 @@ end
         @test_throws ArgumentError build_process()
     end
 
-    # The original factor-free positional constructor remains supported.
-    products = Products(:D)
-    bindings = (rate=:loss,)
-    mortality = Mortality(LinearMortality(), (:P,), products, bindings)
-    @test (mortality.plankton, mortality.factors, mortality.products, mortality.bindings) ==
-        ((:P,), (;), products, bindings)
+    # Positional fields used to bypass validation and double growth.
+    @test_throws MethodError Growth((:P, :P), (;), :N, (;), nothing, (;))
+    @test_throws MethodError Growth(
+        FactorizedGrowth(), (:P, :P), (;), :N, (;), nothing, (;)
+    )
 end
 
 @testset "Built-in parameter domains" begin
@@ -447,6 +449,8 @@ end
     )
     for (law, loss) in ((LinearMortality(), 0.2), (QuadraticMortality(), 0.4))
         mortality = Mortality(ThresholdMortality(law); plankton=:P, products=:DOC)
+        @test map(r -> r.name, parameter_requirements(mortality)) ==
+            (:rate, :minimum_biomass)
         definition = ModelDefinition(;
             components=(; P, DOC=Pool(:carbon)),
             processes=(; mortality),

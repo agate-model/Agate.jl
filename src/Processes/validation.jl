@@ -133,7 +133,7 @@ function _validate_factor_for_process(
     # of the model parameter names chosen by its authored bindings.
     for input in _resolve_factor_inputs(factor)
         input isa FactorProcessRequirement || continue
-        requirements = parameter_requirements(_requirement_source(process))
+        requirements = parameter_requirements(process)
         any(
             requirement ->
                 requirement.name === input.requirement_name &&

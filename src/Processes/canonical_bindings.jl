@@ -76,7 +76,7 @@ function _append_parameter_uses!(
     path::Tuple,
     node;
     context::NamedTuple=NamedTuple(),
-    requirements=parameter_requirements(_requirement_source(node)),
+    requirements=parameter_requirements(node),
 )
     names = Tuple(requirement.name for requirement in requirements)
     bindings = _resolve_authored_bindings(node, requirements)
