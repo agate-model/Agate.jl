@@ -8,6 +8,7 @@ using Agate.Construction:
     decode_recipe,
     plankton_realization
 using Agate.Introspection: model_settings
+using Agate.Parameters: ByPFT, Parameter
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Test
 
@@ -171,7 +172,10 @@ function Agate.ModelFamilies.process_definitions(::DefaultPFTNPZFamily)
     return Agate.ModelFamilies.process_definitions(TestNPZFamily())
 end
 function Agate.Parameters.parameter_definitions(::DefaultPFTNPZFamily)
-    return Agate.Parameters.parameter_definitions(TestNPZFamily())
+    return (;
+        Agate.Parameters.parameter_definitions(TestNPZFamily())...,
+        maximum_growth_rate=Parameter(ByPFT(2e-5; large=3e-5)),
+    )
 end
 function Agate.ModelFamilies.default_plankton_pfts(::DefaultPFTNPZFamily)
     return (P=(small=[2.0], large=[10.0]), Z=(grazer=[20.0],))
@@ -202,11 +206,30 @@ end
     @test keys(removed.plankton_pfts.P) == (:small,)
     @test removed.plankton_pfts.Z.grazer.diameters ==
         baseline.plankton_pfts.Z.grazer.diameters
-    @test required_biogeochemical_tracers(construct(family, removed)) ==
-        (:N, :D, :small_1, :grazer_1)
+    reduced = construct(family, removed)
+    @test required_biogeochemical_tracers(reduced) == (:N, :D, :small_1, :grazer_1)
+    @test reduced.parameters.maximum_growth_rate == [2e-5]
+    large = AllometricParam(PowerLaw(); prefactor=5e-5, exponent=0.0)
+    resized, recipe = construct_plus_recipe(
+        family;
+        plankton_pfts=(P=(large=[8.0, 10.0, 12.0],),),
+        parameter_overrides=(maximum_growth_rate=(large_2=4e-5, large=large),),
+    )
+    @test resized.parameters.maximum_growth_rate == [5e-5, 4e-5, 5e-5, 2e-5]
+    @test construct(family, decode_recipe(encode_recipe(recipe))).parameters ==
+        resized.parameters
+    @test_throws ArgumentError construct(
+        family;
+        plankton_pfts=(P=(large=0,),),
+        parameter_overrides=(maximum_growth_rate=(large=5e-5,),),
+    )
+    uniform = construct(family; parameter_overrides=(maximum_growth_rate=2e-5,))
+    @test uniform.parameters.maximum_growth_rate == [2e-5, 2e-5]
+
     no_z = capture_model_recipe(family; plankton_pfts=(; Z=0))
     @test isempty(no_z.plankton_pfts.Z)
     no_z_model = construct(family, no_z)
+    @test no_z_model.parameters.maximum_growth_rate == [3e-5, 2e-5]
     @test required_biogeochemical_tracers(no_z_model) == (:N, :D, :large_1, :small_1)
     @test required_biogeochemical_tracers(construct(family; plankton_pfts=(; Z=0))) ==
         required_biogeochemical_tracers(construct(family, no_z))

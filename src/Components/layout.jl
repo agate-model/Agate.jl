@@ -112,10 +112,18 @@ end
 # `0` removes a group or PFT; a missing key inherits the corresponding default.
 _is_zero_pft(value) = value isa Integer && !(value isa Bool) && iszero(value)
 
-function _intrinsic_pft_default(components, plankton)
+function _component_pft_defaults(components, defaults, plankton)
+    hasproperty(defaults, plankton) && return getproperty(defaults, plankton)
     structure = size_structure(getproperty(components, plankton))
     isnothing(structure) && return nothing
     return _is_zero_pft(structure) ? (;) : NamedTuple{(plankton,)}((structure,))
+end
+
+function has_default_pft(components, defaults, pft)
+    return any(_plankton_names(components)) do plankton
+        groups = _component_pft_defaults(components, defaults, plankton)
+        return groups isa NamedTuple && hasproperty(groups, pft)
+    end
 end
 
 """Resolve PFT overrides against named family defaults or intrinsic component sizes.
@@ -146,11 +154,7 @@ function canonicalize_plankton_realization(
         provided = !isnothing(plankton_pfts) && hasproperty(plankton_pfts, plankton)
         authored = provided ? getproperty(plankton_pfts, plankton) : nothing
         named_default = hasproperty(defaults, plankton)
-        base = if named_default
-            getproperty(defaults, plankton)
-        else
-            _intrinsic_pft_default(components, plankton)
-        end
+        base = _component_pft_defaults(components, defaults, plankton)
         _is_zero_pft(base) && (base = (;))
         if complete
             provided || throw(ArgumentError("complete plankton_pfts is missing :$plankton"))

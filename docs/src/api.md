@@ -152,7 +152,8 @@ Agate.Parameters.DerivedDefault
 Agate.Parameters.derive_default
 Agate.Parameters.prepare_default
 Agate.Parameters.NoDefault
-Agate.Parameters.DiameterIndexedVectorDefault
+Agate.Parameters.ByPFT
+Agate.Parameters.ByComponent
 Agate.Parameters.AllometricPalatability
 Agate.Parameters.BroadcastConsumerAcrossResources
 Agate.Parameters.InteractionMatrix
@@ -311,14 +312,19 @@ protection = ConstructionParameter(0.0; axes=:resource)
 ```
 
 `optimum_predator_prey_ratio=true` selects each consumer independently and
-`protection=true` selects the resources. `DerivedDefault` declares dependencies as a
-plain tuple of names. Shared inputs span the applicable axes of their live outputs.
+`protection=true` selects the resources. To fit one ratio for both consumers, use
+`optimum_predator_prey_ratio=Shared(:Z)` with [`Shared`](@ref Agate.Runtime.Shared).
+You can also share one value across PFTs, for example `Shared(:Dino, :Zoo)`.
+A recipe records the model configuration. Reapply the selection after reconstruction.
+
+`DerivedDefault` declares dependencies as a plain tuple of names. Inputs used by
+multiple outputs span the applicable axes of their live outputs.
 Model authors choose their own parameter names; `AllometricPalatability(; ratio=:preferred_ratio)`
 binds a different name to its predator-ratio input.
 
 ### Numerical evaluation and gradients
 
-All selections return an `ActiveParameterSet`. For direct runtime selections,
+All selections return an `ActiveParameterSet`. For independent runtime entries,
 `active.parameter_map` is `identity` and the selected values are already in runtime
 order. Pass them directly to `parameterized` or `ode_problem`:
 
@@ -328,7 +334,7 @@ runtime = parameterized(bgc, copy(active.values); active_parameters=active)
 ```
 
 The set's `labels` and `values` describe the independent inputs in selection
-order. When these inputs govern an allometric law or a live derived default,
+order. For shared entries, allometric coefficients or inputs to a live derived default,
 `realize_parameters(active, input_values)` evaluates the parameter map and checks
 runtime domains and coupled constraints. The resulting vector follows
 `active.runtime_parameters.labels`. Pass this runtime vector, rather than the
@@ -352,6 +358,7 @@ See the [forward-mode box model](@ref forward_mode_ad_box_model_example),
 
 ```@docs
 Agate.Runtime.active_parameters
+Agate.Runtime.Shared
 Agate.Runtime.ActiveParameterSet
 Agate.Runtime.realize_parameters
 Agate.Runtime.parameterized

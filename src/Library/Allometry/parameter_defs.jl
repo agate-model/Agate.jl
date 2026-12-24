@@ -215,69 +215,6 @@ Resolve a scalar, boolean, or explicit parameter definition at one diameter.
 end
 
 """
-    resolve_diameter_vector(T, diameters, value)
-
-Resolve a scalar or parameter definition across all diameters.
-
-!!! formulation
-    ```math
-    out_i = resolve\\_param(T, value, d_i)
-    ```
-
-    where ``d_i`` is `diameters[i]`.
-
-# Arguments
-- `T`: target scalar type.
-- `diameters`: diameter vector.
-- `value`: scalar or parameter definition to resolve.
-"""
-function resolve_diameter_vector(
-    ::Type{T}, diameters::AbstractVector, value
-) where {T<:Real}
-    n = length(diameters)
-    out = Vector{T}(undef, n)
-    @inbounds for i in 1:n
-        out[i] = resolve_param(T, value, diameters[i])
-    end
-    return out
-end
-
-"""
-    resolve_diameter_indexed_vector(T, diameters, indices, value; default)
-
-Resolve a scalar or parameter definition over a subset of diameters.
-
-!!! formulation
-    ```math
-    out_i = \\begin{cases}
-        resolve\\_param(T, value, d_i), & i \\in indices \\
-        default, & otherwise
-    \\end{cases}
-    ```
-
-    This is useful for parameters that apply only to selected model SizeClasses,
-    such as producer-only growth rates or consumer-only grazing rates.
-
-# Arguments
-- `T`: target scalar type.
-- `diameters`: ordered diameter collection.
-- `indices`: indices to resolve from `value`.
-- `value`: scalar or parameter definition to resolve at selected indices.
-- `default`: value assigned outside `indices`.
-"""
-function resolve_diameter_indexed_vector(
-    ::Type{T}, diameters, indices, value; default::T
-) where {T<:Real}
-    n = length(diameters)
-    _validate_indices(indices, n)
-    out = fill(default, n)
-    @inbounds for i in indices
-        out[i] = resolve_param(T, value, diameters[i])
-    end
-    return out
-end
-
-"""
     cast_paramdef(T, p)
 
 Cast numeric entries inside a parameter definition to scalar type `T`.

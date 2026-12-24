@@ -9,7 +9,6 @@ using Agate.Library.Allometry:
     allometric_palatability_unimodal,
     allometric_scaling_power,
     palatability_matrix_allometric_axes,
-    resolve_diameter_indexed_vector,
     resolve_param
 using Agate.Library.Nutrients:
     frank_tnorm,
@@ -47,8 +46,6 @@ end
 
 @testset "Allometry accepts realized diameter tuples" begin
     diameters = (1.0, 2.0)
-    @test resolve_diameter_indexed_vector(Float64, diameters, (2,), 3.0; default=0.0) ==
-        [0.0, 3.0]
     matrix(protection; kwargs...) = palatability_matrix_allometric_axes(
         Float64,
         diameters;
@@ -61,12 +58,10 @@ end
     )
     unprotected(prey, predator; protection, kwargs...) =
         allometric_palatability_unimodal(prey, predator; kwargs...)
+    @test_throws ArgumentError matrix([0.0, 0.0]; consumer_indices=(true,))
     @test matrix([0.0, 0.0]) == [1.0 0.5]
     @test matrix([0.25, 0.5]) == [0.75 0.25]
     @test matrix([0.25, 0.5]; palatability_rule=unprotected) == [1.0 0.5]
-    @test_throws ArgumentError resolve_diameter_indexed_vector(
-        Float64, diameters, (true,), 3.0; default=0.0
-    )
 end
 
 @testset "Log-Gaussian palatability" begin

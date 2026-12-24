@@ -155,9 +155,8 @@ end
 
 function _storage_diameters(naxes, labels, diameter_by_entity)
     naxes == 1 || return nothing
-    axis = only(labels)
-    all(label -> haskey(diameter_by_entity, label), axis) || return nothing
-    return Tuple(diameter_by_entity[label] for label in axis)
+    # A resource axis can include both plankton and pools without diameters.
+    return Tuple(get(diameter_by_entity, label, nothing) for label in only(labels))
 end
 
 function _planned_parameter(

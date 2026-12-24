@@ -96,6 +96,71 @@ The three named blocks have different jobs:
 to this growth model and couples it to OceanBioME's LOBSTER. To integrate
 a complete ecosystem with SciML, see [Onyx in a SciML box model](@ref sciml_box_model_example).
 
+## Setting defaults by plankton functional type
+
+Use [`ByPFT`](@ref Agate.Parameters.ByPFT) to give all size classes of a plankton
+functional type (PFT) the same starting value. Here we extend the growth model
+with two diatom classes and a picoplankton class. Their maximum growth rates
+are 0.8, 0.8 and 0.5 per day, respectively.
+
+```@example defining_models_first
+using Agate.Parameters: ByPFT
+
+rates = Parameter(ByPFT(0.5 / day; Diatom=0.8 / day))
+parameters = (; parameter_definitions..., growth_rate=rates)
+definition = ModelDefinition(; components, processes, parameter_definitions=parameters)
+plankton_pfts = (P=(Diatom=[5.0, 10.0], Pico=[1.0]),)
+model = construct(definition; plankton_pfts)
+model.parameters.growth_rate .* day
+```
+
+A named override can target a PFT or a single class. A class takes precedence
+over its PFT in either order. Here the diatom rates become 0.6 and 0.9 per day.
+
+```@example defining_models_first
+overrides = (growth_rate=(Diatom_2=0.9 / day, Diatom=0.6 / day),)
+updated = construct(definition; plankton_pfts, parameter_overrides=overrides)
+updated.parameters.growth_rate .* day
+```
+
+This works for vector `Parameter` and `ConstructionParameter` inputs with direct
+defaults. Explicit values also stay fixed when fitting an allometric law.
+Names refer to the realized PFTs on the parameter's axis. A scalar override
+sets the entire vector.
+
+Identical defaults leave classes independently selectable. To fit one value
+for both diatoms in the original model, use [`Shared`](@ref Agate.Runtime.Shared).
+
+```@example defining_models_first
+using Agate.Runtime: Shared, active_parameters, realize_parameters
+
+active = active_parameters(model; growth_rate=Shared(:Diatom))
+realize_parameters(active, [0.7 / day]) .* day
+```
+
+Use `Parameter(law)` for a single allometric law or
+`ConstructionParameter(law; axes=:resource)` for a size-dependent resource trait.
+To apply a law to one PFT, pass it as a group default or override. Here one
+prefactor controls both diatom rates through their cell volumes. The pico rate
+stays fixed.
+
+```@example defining_models_first
+using Agate.Library.Allometry: AllometricParam, PowerLaw
+
+law = AllometricParam(PowerLaw(); prefactor=2 / day, exponent=-0.15)
+overrides = (growth_rate=(Diatom=law,),)
+scaled = construct(definition; plankton_pfts, parameter_overrides=overrides)
+active = active_parameters(scaled; growth_rate=(Diatom=(prefactor=true,),))
+realize_parameters(active, [1.8 / day]) .* day
+```
+
+Choose [`ByComponent`](@ref Agate.Parameters.ByComponent) when a trait belongs
+to the biological component across PFT changes. For example,
+`Parameter(ByComponent(0.5 / day; P=law))` applies the law to every PFT in
+`P`. Group names in overrides, coefficient selections and `Shared` then refer
+to components. An unqualified coefficient such as `growth_rate=(prefactor=true,)`
+always selects the fallback law.
+
 ## Adding biological interactions
 
 A plankton component does not have a fixed ecological role: the processes it

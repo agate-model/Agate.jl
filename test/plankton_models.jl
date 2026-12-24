@@ -189,8 +189,7 @@ end
 
 function Agate.Parameters.parameter_definitions(::TestMortalityFamily)
     Params = Agate.Parameters
-    share = Params.DiameterIndexedVectorDefault(1.0; default=1.0)
-    return (rate=Params.Parameter([0.5, 1.0]), share=Params.Parameter(share))
+    return (rate=Params.Parameter([0.5, 1.0]), share=Params.Parameter(1.0))
 end
 
 mortality_state(p1=2.0, p2=3.0) = (PON=0.0, DON=0.0, P_1=p1, P_2=p2)
