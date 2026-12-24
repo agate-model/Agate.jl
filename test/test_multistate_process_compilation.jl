@@ -1,6 +1,7 @@
 using Agate.Diagnostics:
     NPP, GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
 using Test
+using ForwardDiff
 
 using Agate.Components: Plankton, Pool
 using Agate.Parameters: Parameter
@@ -10,6 +11,7 @@ using Agate.Processes:
     ExternalSource,
     Geider,
     Growth,
+    GrowthRateLimit,
     HeterotrophicConsumption,
     IvlevGrazing,
     Liebig,
@@ -77,6 +79,76 @@ end
         test_tendencies(model, (P_1=2.0, DIC=10.0), (P_1=1.0, DIC=-1.0))
     end
 
+    @testset "Resource ceilings on gross and retained growth" begin
+        function limited_growth(rate_basis; resource=:O2, overrides...)
+            rate_limit = GrowthRateLimit(
+                Linear(); resource, rate_basis, bindings=(uptake_coefficient=:k,)
+            )
+            growth = Growth(;
+                plankton=:B,
+                reference_resource=:DOC,
+                factors=(temperature=Temperature(Q10()),),
+                rate_limit,
+                products=:DIC,
+            )
+            definition = ModelDefinition(;
+                components=(
+                    B=singleton_plankton(;
+                        states=(carbon=:carbon,), reference_state=:carbon
+                    ),
+                    DOC=Pool(:carbon),
+                    DIC=Pool(:carbon),
+                    O2=Pool(:oxygen),
+                ),
+                processes=(; growth),
+                parameter_definitions=(
+                    maximum_rate=Parameter(2.0),
+                    product_fraction=Parameter(0.75),
+                    q10=Parameter(2.0),
+                    reference_temperature=Parameter(20.0),
+                    k=Parameter(2.0),
+                    resource_yield=Parameter(0.5),
+                ),
+            )
+            return Agate.Construction.construct(
+                definition; parameter_overrides=(; overrides...)
+            )
+        end
+        state = (B_1=2.0, DOC=10.0, DIC=0.0, O2=0.25)
+        auxiliary = (temperature=30.0,)
+        for (basis, uptake) in ((:gross, 0.5), (:retained, 2.0))
+            model = limited_growth(basis)
+            expected = (B_1=uptake / 4, DOC=-uptake, DIC=3uptake / 4, O2=0.0)
+            test_tendencies(model, state, expected; auxiliary)
+            @test only(diagnostic_at(model, state, Temperature; auxiliary)) == 2
+            @test only(
+                diagnostic_at(model, state, Biosynthesis; auxiliary, specific=true)
+            ) ≈ uptake / 8
+            @test all(iszero, model_tendencies(model, (; state..., O2=-1.0); auxiliary))
+            @test model_tendencies(model, (; state..., O2=5.0); auxiliary).B_1 == 2
+        end
+        released = limited_growth(:gross; product_fraction=1.0)
+        @test model_tendencies(released, state; auxiliary).DIC == 0.5
+        zero_retention = limited_growth(:retained; product_fraction=1.0)
+        active = Agate.Runtime.active_parameters(zero_retention; product_fraction=(:B_1,))
+        # A perturbation towards positive retention must preserve the zero primal flux.
+        perturbed = Agate.Runtime.parameterized(
+            zero_retention, [ForwardDiff.Dual(1.0, -1.0)]; active_parameters=active
+        )
+        for model in
+            (zero_retention, perturbed, limited_growth(:retained; maximum_rate=0.0))
+            @test all(iszero, model_tendencies(model, state; auxiliary))
+        end
+        @test_throws ArgumentError limited_growth(:gross; resource=:B)
+        @test_throws ArgumentError GrowthRateLimit(
+            Linear(); resource=:O2, rate_basis=:other
+        )
+        retained = GrowthRateLimit(Linear(); resource=:O2, rate_basis=:retained)
+        @test_throws ArgumentError Growth(;
+            plankton=:B, reference_resource=:DOC, rate_limit=retained
+        )
+    end
+
     @testset "Parker and Monod share a positive half-saturation" begin
         growth(resource, formulation; kwargs...) = Growth(;
             plankton=:P,
@@ -141,12 +213,15 @@ end
             phosphorus_supply=phosphorus;
             factors=(; nutrients),
             nitrite=Pool(:nitrogen),
+            rate_limit=nothing,
+            parameters=(;),
         )
             growth = Growth(;
                 plankton=:P,
                 reference_resource=:DIC,
                 additional_resources=(nitrogen=supply, phosphorus=phosphorus_supply),
                 factors,
+                rate_limit,
             )
             return ModelDefinition(;
                 components=(
@@ -170,6 +245,7 @@ end
                     ammonium_half_saturation=Parameter(1.0),
                     oxidised_half_saturation=Parameter(2.0),
                     inhibition=Parameter(log(4 / 3)),
+                    parameters...,
                 ),
             )
         end
@@ -197,6 +273,19 @@ end
         test_tendencies(reordered, state, model_tendencies(model, state))
         starved = merge(state, (NH4=0.0, NO2=0.0, NO3=0.0))
         @test all(iszero, model_tendencies(model, starved))
+        # Halving gross growth must halve every withdrawal without changing source shares.
+        limited = Agate.Construction.construct(
+            definition(;
+                rate_limit=GrowthRateLimit(Linear(); resource=:DIC),
+                parameters=(
+                    uptake_coefficient=Parameter(0.08), resource_yield=Parameter(0.5)
+                ),
+            ),
+        )
+        test_tendencies(limited, state, map(x -> x / 2, model_tendencies(model, state)))
+        @test all(iszero, model_tendencies(limited, starved))
+        @test diagnostic_at(limited, state, Agate.Processes.AbstractFactor) == factors
+
         ammonium = merge(starved, (NH4=1.0,))
         test_tendencies(model, ammonium, (P_1=1.0, NH4=-0.25, NO2=0.0, NO3=0.0))
         nitrate = merge(starved, (NO3=2.0,))

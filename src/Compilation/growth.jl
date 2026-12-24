@@ -1,11 +1,29 @@
 function _growth_rates(named::CanonicalProcess, context::CompileContext, participant)
-    axis_positions = (plankton=participant.position,)
-    rate_factors = _factor_ops(context, named, axis_positions)
-    operands = (
-        input_operand(context.layout, participant.tracer),
-        parameter_operand(named.binding_refs.process.maximum_rate, context, axis_positions),
-    )
-    return RateOp(formulation(named.process), operands; factors=rate_factors), nothing
+    positions = (plankton=participant.position,)
+    rate_factors = _factor_ops(context, named, positions)
+    biomass = input_operand(context.layout, participant.tracer)
+    refs = named.binding_refs.process
+    maximum_rate = parameter_operand(refs.maximum_rate, context, positions)
+    limit = named.process.rate_limit
+    if isnothing(limit)
+        operands = (biomass, maximum_rate)
+        return RateOp(formulation(named), operands; factors=rate_factors), nothing
+    end
+
+    target = _scalar_component_target(context.layout, limit.resource)
+    resource = input_operand(context.layout, target)
+    parameters = map(values(named.binding_refs.rate_limit)) do ref
+        return parameter_operand(ref, context, positions)
+    end
+    retained = if limit.rate_basis === :retained
+        fraction = parameter_operand(refs.product_fraction, context, positions)
+        (ComplementOp((fraction,)),)
+    else
+        ()
+    end
+    operands = (TupleOp(rate_factors), maximum_rate, resource, parameters..., retained...)
+    capacity = FactorOp(formulation(limit), operands)
+    return RateOp(formulation(named), (biomass, capacity)), nothing
 end
 
 function _growth_rates(
@@ -41,6 +59,11 @@ end
 
 # Expose the capacity factors once per class for diagnostic selectors.
 growth_factors(rate::RateOp) = rate.factors
+# A limited rate carries its factors inside the specific growth operand.
+function growth_factors(rate::RateOp{FactorizedGrowth,<:Tuple{Any,FactorOp}})
+    capacity = last(rate.operands)
+    return first(capacity.operands).operands
+end
 function growth_factors(rate::RateOp{<:PhotoacclimationRate{:carbon}})
     return first(rate.operands).operands
 end

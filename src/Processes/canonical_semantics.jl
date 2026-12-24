@@ -182,6 +182,10 @@ function process_facts(process::Growth, id::Symbol, components::NamedTuple)
         "growth reference resource :$(process.reference_resource)",
     )
 
+    if !isnothing(process.rate_limit)
+        _resolve_pool(components, process.rate_limit.resource, id, "growth rate limit")
+    end
+
     light = formulation(process)
     if light isa Photoacclimation
         for name in process.plankton

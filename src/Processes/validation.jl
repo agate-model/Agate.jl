@@ -47,6 +47,9 @@ function _collect_process_component_references(process::AbstractProcess)
     for values_for_role in values(participants(process))
         append!(references, values_for_role)
     end
+    if process isa Growth && !isnothing(process.rate_limit)
+        push!(references, process.rate_limit.resource)
+    end
     for factor in values(factors(process))
         append!(references, _collect_factor_component_references(factor))
     end

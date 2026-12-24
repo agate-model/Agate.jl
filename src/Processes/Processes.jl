@@ -33,6 +33,7 @@ using ..Library.Nutrients:
     frank_tnorm,
     wroblewski1977_limitation,
     liebig_minimum,
+    linear_uptake,
     monod_limitation,
     normalized_droop_limitation,
     parker1993_limitation,
@@ -58,8 +59,8 @@ export Smith,
     Q10
 export Linear, Quadratic, PreferentialGrazing, IvlevGrazing, HeterotrophicConsumption
 export Light, NutrientLimitation, Temperature
-export Growth,
-    ExternalSource, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake
+export Growth, GrowthRateLimit, ExternalSource, Photoacclimation
+export NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, CoupledProduct, Remineralization
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement

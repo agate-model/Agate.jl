@@ -178,6 +178,7 @@ Select a linear rate law for the enclosing process.
 
 - `Mortality` removes each inventory in proportion to its biomass.
 - `Remineralization` transfers material in proportion to each source concentration.
+- `GrowthRateLimit` sets a ceiling proportional to nonnegative resource availability.
 - `Consumption` applies a consumer-indexed `rate` to each prey link, multiplied by
   palatability, prey biomass and consumer biomass.
 
@@ -193,6 +194,7 @@ biomass and ``q`` is the quadratic mortality coefficient.
 """
 struct Quadratic end
 
+struct LinearGrowthLimit <: AbstractFormulation end
 struct LinearGrazing <: AbstractFormulation end
 
 """Heterotrophic consumption of substitutable substrates with shared consumer

@@ -110,6 +110,7 @@ Agate.Processes.Quadratic
 Agate.Processes.AbstractProcess
 Agate.Processes.AbstractFactor
 Agate.Processes.Growth
+Agate.Processes.GrowthRateLimit
 Agate.Processes.ExternalSource
 Agate.Processes.Photoacclimation
 Agate.Processes.Light

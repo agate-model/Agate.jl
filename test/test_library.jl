@@ -14,6 +14,7 @@ using Agate.Library.Nutrients:
     frank_tnorm,
     wroblewski1977_limitation,
     liebig_minimum,
+    linear_uptake,
     monod_limitation,
     normalized_droop_limitation,
     parker1993_limitation,
@@ -96,6 +97,8 @@ end
     T = Float32
 
     @test Agate.Library.Allometry.allometric_scaling_power(T(1), T(-0.1), T(2)) isa T
+    @test linear_uptake(T(3), T(2)) === T(6)
+    @test linear_uptake(T(-1), T(2)) === zero(T)
     @test Agate.Library.Nutrients.monod_limitation(T(1), T(0.5)) isa T
     @test wroblewski1977_limitation(T(1), T(0.5), T(0.5), T(2)) isa T
     @test parker1993_limitation(T(1), T(0.5), T(0.5), T(0.25)) isa T

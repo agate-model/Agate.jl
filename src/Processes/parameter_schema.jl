@@ -43,10 +43,10 @@ end
 """Return local parameter requirements in declaration order.
 
 Query the process or factor to include requirements selected by its configuration.
-Nested factors and products declare their own requirements.
+Nested factors, rate limits and products declare their own requirements.
 """
 parameter_requirements(::AbstractFormulation) = ()
-function parameter_requirements(node::Union{AbstractProcess,AbstractFactor})
+function parameter_requirements(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit})
     return parameter_requirements(formulation(node))
 end
 
@@ -55,7 +55,9 @@ end
 The two requirements must resolve to the same realized one-dimensional participant axis.
 """
 parameter_order_constraints(::AbstractFormulation) = ()
-function parameter_order_constraints(node::Union{AbstractProcess,AbstractFactor})
+function parameter_order_constraints(
+    node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}
+)
     return parameter_order_constraints(formulation(node))
 end
 function parameter_order_constraints(::Union{NormalizedDroop,QuotaRegulatedMonod})
@@ -63,6 +65,12 @@ function parameter_order_constraints(::Union{NormalizedDroop,QuotaRegulatedMonod
 end
 function parameter_requirements(::FactorizedGrowth)
     return (ParameterRequirement(:maximum_rate, (:plankton,); domain=:nonnegative),)
+end
+function parameter_requirements(::LinearGrowthLimit)
+    return (
+        ParameterRequirement(:uptake_coefficient; domain=:nonnegative),
+        ParameterRequirement(:resource_yield, (:plankton,); domain=:positive),
+    )
 end
 function parameter_requirements(::Photoacclimation{Geider})
     return (

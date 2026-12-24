@@ -204,9 +204,41 @@ the share released in products. Growth factors still determine limitation.
 """
 struct ExternalSource end
 
+"""
+    GrowthRateLimit(Linear(); resource, rate_basis=:gross, bindings=(;))
+
+Limit specific growth after applying all growth factors. The ceiling is
+``Y k \\max(0, R)``, where ``R`` is the concentration in the named `resource` pool,
+`uptake_coefficient` is the scalar ``k`` and `resource_yield` is the positive
+plankton-specific yield ``Y``. The limit itself never withdraws the resource.
+
+The default `:gross` caps uptake before product routing. Use `:retained` to cap
+biomass production after release to products. Zero retention then stops uptake.
+"""
+struct GrowthRateLimit
+    formulation::LinearGrowthLimit
+    resource::Symbol
+    rate_basis::Symbol
+    bindings::NamedTuple
+
+    function GrowthRateLimit(
+        ::Linear;
+        resource::Symbol,
+        rate_basis::Symbol=:gross,
+        bindings::NamedTuple=NamedTuple(),
+    )
+        rate_basis in (:gross, :retained) ||
+            throw(ArgumentError("GrowthRateLimit rate_basis must be :gross or :retained"))
+        return new(LinearGrowthLimit(), resource, rate_basis, _canonical_bindings(bindings))
+    end
+end
+
+authored_parameter_bindings(limit::GrowthRateLimit) = limit.bindings
+
 """Plankton growth with elemental resources and optional multiplicative factors.
 
-`Growth(; ...)` multiplies the maximum rate by each factor.
+`Growth(; ...)` multiplies the maximum rate by each factor. Optionally pass
+`rate_limit=GrowthRateLimit(Linear(); resource=:O2)` to cap the resulting rate.
 `Growth(Photoacclimation(Geider(); driver=:PAR); ...)` applies factors before
 light limitation and evolves chlorophyll alongside carbon.
 
@@ -224,6 +256,7 @@ struct Growth{
     Factors<:NamedTuple,
     AdditionalResources<:NamedTuple,
     ProductRouting,
+    RateLimit,
 } <: AbstractProcess
     formulation::Formulation
     plankton::Tuple
@@ -231,6 +264,7 @@ struct Growth{
     reference_resource::Symbol
     additional_resources::AdditionalResources
     products::ProductRouting
+    rate_limit::RateLimit
     bindings::NamedTuple
 
     function Growth(
@@ -238,10 +272,18 @@ struct Growth{
         plankton,
         reference_resource::Symbol,
         factors::NamedTuple=NamedTuple(),
+        rate_limit::Union{Nothing,GrowthRateLimit}=nothing,
         additional_resources::NamedTuple=NamedTuple(),
         products=nothing,
         bindings::NamedTuple=NamedTuple(),
     )
+        if !isnothing(rate_limit)
+            formulation isa FactorizedGrowth ||
+                throw(ArgumentError("rate_limit requires factorized growth"))
+            rate_limit.rate_basis === :retained &&
+                isnothing(products) &&
+                throw(ArgumentError("a retained growth rate limit requires products"))
+        end
         for resource in values(additional_resources)
             resource isa ExternalSource && continue
             _canonical_participants(:additional_resources, resource)
@@ -254,6 +296,7 @@ struct Growth{
             typeof(factors),
             typeof(additional_resources),
             typeof(products),
+            typeof(rate_limit),
         }(
             formulation,
             _canonical_participants(:plankton, plankton),
@@ -261,6 +304,7 @@ struct Growth{
             reference_resource,
             additional_resources,
             products,
+            rate_limit,
             _canonical_bindings(bindings),
         )
     end
@@ -490,8 +534,7 @@ authored_parameter_bindings(process::Remineralization) = process.bindings
 
 Processes resolve `Linear()` and `Quadratic()` to process-specific formulations at construction.
 """
-formulation(process::AbstractProcess) = process.formulation
-formulation(factor::AbstractFactor) = factor.formulation
+formulation(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}) = node.formulation
 
 """Return the named multiplicative factors attached to a process."""
 factors(::AbstractProcess) = NamedTuple()

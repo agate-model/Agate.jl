@@ -209,5 +209,12 @@ function _collect_process_binding_refs!(
         _collect_product_binding_refs!(uses, seen, named, product_path(process), products)
     end
 
-    return (; process=process_refs, factors=factor_refs, products=product_refs)
+    refs = (; process=process_refs, factors=factor_refs, products=product_refs)
+    if process isa Growth && !isnothing(process.rate_limit)
+        rate_limit = _append_parameter_uses!(
+            uses, seen, named, (:rate_limit,), process.rate_limit
+        )
+        return (; refs..., rate_limit)
+    end
+    return refs
 end

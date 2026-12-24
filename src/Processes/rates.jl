@@ -116,6 +116,25 @@ end
 @inline factor_value(::Q10, temperature, q10, reference_temperature) =
     q10_temperature_factor(temperature, q10, reference_temperature)
 
+# Express the ceiling on the gross basis so the usual routes share one flux.
+@inline function factor_value(
+    ::LinearGrowthLimit,
+    factors::Tuple,
+    maximum_rate,
+    resource,
+    coefficient,
+    resource_yield,
+    retained=one(maximum_rate),
+)
+    potential = foldl(*, factors; init=maximum_rate)
+    supported = resource_yield * linear_uptake(resource, coefficient)
+    # Squaring a zero retained fraction also zeros its first-order AD tangent.
+    if iszero(maximum_rate) || iszero(abs2(retained))
+        return zero(potential * supported * retained)
+    end
+    return liebig_minimum(potential, supported / retained)
+end
+
 """Evaluate the unmodified plankton-growth scale before sibling factors."""
 @inline process_rate(::FactorizedGrowth, biomass, maximum_rate) = maximum_rate * biomass
 
