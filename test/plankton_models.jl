@@ -111,7 +111,7 @@ function npzd_definition()
         Z=nitrogen_plankton([20.0, 100.0]),
     )
     remineralization = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
+        Agate.Processes.Linear();
         sources=:D,
         destination=:N,
         bindings=(rate=:detritus_remineralization,),
@@ -169,7 +169,7 @@ function npzd_growth_fixture(; mu=0.7 / day, kwargs...)
 end
 
 Base.@kwdef struct TestMortalityFamily{L,D} <: Agate.ModelFamilies.AbstractModelFamily
-    law::L = Agate.Processes.LinearMortality()
+    law::L = Agate.Processes.Linear()
     destinations::D = (solid=:PON, dissolved=:DON)
 end
 Agate.Construction.family_id(::TestMortalityFamily) = :TestMortality

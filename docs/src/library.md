@@ -58,9 +58,10 @@ Agate.Processes.HeterotrophicConsumption
 
 ## Mortality and remineralization
 
+See [`Agate.Processes.Mortality`](@ref) for linear and quadratic losses across inventories.
+
 ```@docs
 Agate.Library.Mortality.linear_loss
-Agate.Processes.QuadraticMortality
 Agate.Library.Remineralization.linear_remineralization
 ```
 

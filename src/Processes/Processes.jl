@@ -56,8 +56,7 @@ export Smith,
     Liebig,
     FrankTNorm,
     Q10
-export PreferentialGrazing, IvlevGrazing, LinearGrazing, HeterotrophicConsumption
-export LinearMortality, QuadraticMortality, ThresholdMortality, LinearRemineralization
+export Linear, Quadratic, PreferentialGrazing, IvlevGrazing, HeterotrophicConsumption
 export Light, NutrientLimitation, Temperature
 export Growth,
     ExternalSource, Photoacclimation, NutrientResponse, QuotaResponse, NutrientUptake

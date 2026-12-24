@@ -309,10 +309,11 @@ const ConsumptionFormulation = Union{GrazingFormulation,HeterotrophicConsumption
 """Consumer-resource process with optional factors and unassimilated products.
 
 For `PreferentialGrazing` and `IvlevGrazing`, `maximum_rate` is one consumer-level ingestion
-capacity shared across all declared prey. `LinearGrazing` instead applies an independent linear
-grazing `rate` to each consumer-resource link. For `HeterotrophicConsumption`, `maximum_rate` is likewise one
-consumer-level uptake capacity shared across substitutable substrates. When one living-prey
-consumption process routes multi-element unassimilated products from multiple resources,
+capacity shared across all declared prey. `Linear()` applies an independent grazing `rate`
+to each consumer-resource link in inverse-concentration inverse-time units.
+For `HeterotrophicConsumption`, `maximum_rate` is one consumer-level uptake capacity
+shared across substitutable substrates. When one living-prey consumption process
+routes multi-element unassimilated products from multiple resources,
 its destinations cover the union of their represented Elements.
 
 By default, `assimilation_basis=:prey` retains the same fraction of each prey
@@ -380,6 +381,8 @@ struct Consumption{
     end
 end
 
+Consumption(::Linear; kwargs...) = Consumption(LinearGrazing(); kwargs...)
+
 authored_parameter_bindings(process::Consumption) = process.bindings
 
 """Type alias for living-prey consumption."""
@@ -387,12 +390,25 @@ const Grazing = Consumption{<:GrazingFormulation}
 
 """Plankton mortality process with optional multiplicative factors and products.
 
+Select `Linear()` or `Quadratic()`. To apply the law only above a threshold,
+bind `minimum_biomass` as in
+`Mortality(Linear(); plankton=:P, bindings=(rate=:m, minimum_biomass=:floor))`.
+Both parameters are indexed by plankton class. With reference biomass ``B`` and
+excess ``E = \\max(0, B - B_{\\min})``, the losses for inventory ``B_i`` are
+
+```math
+L_i = m E \\frac{B_i}{B}, \\qquad L_i = q E^2 \\frac{B_i}{B}.
+```
+
+With a threshold, losses and specific rates are zero at or below it. Without a
+threshold, the linear specific rate remains ``m`` even at zero biomass.
+
 Factors modify the shared specific loss intensity, including all state losses and product fluxes.
 When one mortality process routes multi-element products from multiple plankton, its
 destinations cover the union of their represented Elements.
 An external formulation defines `parameter_requirements` and a
-`process_rate(formulation, inventory, reference, parameter_values...)` method; the
-process retains the same conservative routing across all formulations.
+`process_rate(formulation, inventory, reference, parameter_values...)` method.
+The process retains the same conservative routing across all formulations.
 """
 struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRouting} <:
        AbstractProcess
@@ -420,6 +436,9 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
         )
     end
 end
+
+Mortality(::Linear; kwargs...) = Mortality(LinearMortality(); kwargs...)
+Mortality(::Quadratic; kwargs...) = Mortality(QuadraticMortality(); kwargs...)
 
 authored_parameter_bindings(process::Mortality) = process.bindings
 
@@ -460,10 +479,17 @@ struct Remineralization{Formulation<:LinearRemineralization,Factors<:NamedTuple}
     end
 end
 
+function Remineralization(::Linear; kwargs...)
+    return Remineralization(LinearRemineralization(); kwargs...)
+end
+
 factor_applicable(::Remineralization, ::Light) = true
 authored_parameter_bindings(process::Remineralization) = process.bindings
 
-"""Return the scientific formulation carried by a process or factor."""
+"""Return the scientific formulation carried by a process or factor.
+
+Processes resolve `Linear()` and `Quadratic()` to process-specific formulations at construction.
+"""
 formulation(process::AbstractProcess) = process.formulation
 formulation(factor::AbstractFactor) = factor.formulation
 

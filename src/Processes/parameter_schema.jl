@@ -203,19 +203,16 @@ function parameter_requirements(::HeterotrophicConsumption)
         ParameterRequirement(:assimilation, (:consumer, :resource); domain=:unit_interval),
     )
 end
-function parameter_requirements(::LinearMortality)
+function parameter_requirements(::BuiltinMortality)
     return (
         ParameterRequirement(:rate, (:plankton,); qualify=:plankton, domain=:nonnegative),
     )
 end
-function parameter_requirements(::QuadraticMortality)
+function parameter_requirements(process::Mortality{<:BuiltinMortality})
+    requirements = parameter_requirements(formulation(process))
+    hasproperty(process.bindings, :minimum_biomass) || return requirements
     return (
-        ParameterRequirement(:rate, (:plankton,); qualify=:plankton, domain=:nonnegative),
-    )
-end
-function parameter_requirements(f::ThresholdMortality)
-    return (
-        parameter_requirements(f.formulation)...,
+        requirements...,
         ParameterRequirement(
             :minimum_biomass, (:plankton,); qualify=:plankton, domain=:nonnegative
         ),

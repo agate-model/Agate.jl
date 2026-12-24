@@ -13,8 +13,7 @@ using Agate.Processes:
     HeterotrophicConsumption,
     IvlevGrazing,
     Liebig,
-    LinearGrazing,
-    LinearMortality,
+    Linear,
     Monod,
     Mortality,
     ModelDefinition,
@@ -26,7 +25,7 @@ using Agate.Processes:
     PreferentialGrazing,
     Products,
     Q10,
-    QuadraticMortality,
+    Quadratic,
     Temperature,
     Wroblewski1977
 
@@ -617,7 +616,7 @@ end
         )
         processes = (
             mortality=Mortality(
-                LinearMortality();
+                Linear();
                 plankton=:P,
                 bindings=(rate=:mortality_rate,),
                 products=Products((organic=(carbon=:DOC, nitrogen=:DON, phosphorus=:DOP),)),
@@ -684,8 +683,7 @@ end
 
         # Match reference-state loss intensity (0.1). The quadratic case then
         # verifies that every state uses carbon intensity, not its own inventory squared.
-        for (formulation, mortality_rate) in
-            ((LinearMortality(), 0.1), (QuadraticMortality(), 0.01))
+        for (formulation, mortality_rate) in ((Linear(), 0.1), (Quadratic(), 0.01))
             mortality = Mortality(
                 formulation;
                 plankton=:P,
@@ -817,7 +815,7 @@ end
     )
 
     mortality = Mortality(
-        LinearMortality(); plankton=(:P1, :P2), products, bindings=(rate=:mortality_rate,)
+        Linear(); plankton=(:P1, :P2), products, bindings=(rate=:mortality_rate,)
     )
     test_tendencies(
         build(mortality, (mortality_rate=Parameter(0.1),)),
@@ -827,7 +825,7 @@ end
 
     @test_throws r"fixed composition" build(
         Consumption(
-            LinearGrazing();
+            Linear();
             consumers=:Z,
             resources=(:P1, :P2),
             unassimilated_products=products,
@@ -866,9 +864,7 @@ end
         components,
         processes=(
             transfer=Mortality(
-                LinearMortality();
-                plankton=(:P1, :P2),
-                products=Products((organic=(carbon=:DOC,),)),
+                Linear(); plankton=(:P1, :P2), products=Products((organic=(carbon=:DOC,),))
             ),
         ),
         parameter_definitions=(p2_n2c=Parameter(0.2), mortality_rate=Parameter(0.1)),
@@ -957,7 +953,7 @@ end
             (maximum_rate=Parameter(1.0), ivlev_coefficient=Parameter(0.5)),
             1 - exp(-1.0),
         ),
-        (LinearGrazing(), (rate=Parameter(1.0),), 2.0),
+        (Linear(), (rate=Parameter(1.0),), 2.0),
     )
         definition = ModelDefinition(;
             components,
@@ -1043,7 +1039,7 @@ end
     )
     products = Products((organic=(; carbon=:DOC, nitrogen, silicon=:opal),))
     grazing = Consumption(
-        LinearGrazing();
+        Linear();
         consumers=:Z,
         resources=(:P, :Q),
         assimilation_basis=:consumer,
@@ -1087,6 +1083,6 @@ end
         )
     end
     @test_throws ArgumentError Consumption(
-        LinearGrazing(); consumers=:Z, resources=:P, assimilation_basis=:consumer
+        Linear(); consumers=:Z, resources=:P, assimilation_basis=:consumer
     )
 end

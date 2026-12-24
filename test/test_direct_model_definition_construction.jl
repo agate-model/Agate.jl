@@ -18,7 +18,7 @@ using Agate.Processes:
     Consumption,
     Growth,
     Light,
-    LinearMortality,
+    Linear,
     ModelDefinition,
     Mortality,
     NutrientResponse,
@@ -268,9 +268,9 @@ end
     )
 
     # Z shares the parameter but only P must leave room for the fixed 0.25.
-    mortality = Mortality(LinearMortality(); plankton=:P, products)
+    mortality = Mortality(Linear(); plankton=:P, products)
     z_loss = Mortality(
-        LinearMortality();
+        Linear();
         plankton=:Z,
         bindings=(rate=:z_rate,),
         products=base.processes.mortality.products,
@@ -319,7 +319,7 @@ end
         fractions=(solid=:share, other=:share),
         fraction_axes=(solid=:plankton, other=:plankton),
     )
-    mortality = Mortality(LinearMortality(); plankton=:P, products)
+    mortality = Mortality(Linear(); plankton=:P, products)
     definition = ModelDefinition(;
         components=(; base.components..., XON=Pool(:nitrogen)),
         processes=(; mortality),
@@ -338,7 +338,7 @@ end
 
 @testset "A selected rate cannot bypass the target fraction domain" begin
     base = ModelDefinition(TestMortalityFamily())
-    loss = Mortality(LinearMortality(); plankton=:P, bindings=(rate=:share,))
+    loss = Mortality(Linear(); plankton=:P, bindings=(rate=:share,))
     source = construct(
         ModelDefinition(;
             base.components,
@@ -380,7 +380,7 @@ end
     )
     processes = (
         mortality_P=Mortality(
-            LinearMortality();
+            Linear();
             plankton=:P,
             bindings=(rate=:linear_mortality,),
             products=Products(

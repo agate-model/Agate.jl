@@ -4,12 +4,12 @@
 @inline process_rate(::QuadraticMortality, inventory, reference, coefficient) =
     coefficient * reference * inventory
 @inline function process_rate(
-    f::ThresholdMortality, inventory, reference, coefficient, minimum_biomass
+    f::BuiltinMortality, inventory, reference, coefficient, minimum_biomass
 )
     excess = reference - minimum_biomass
     excess > zero(excess) || return zero(inventory * coefficient * excess)
     available = inventory * (excess / reference)
-    return process_rate(f.formulation, available, excess, coefficient)
+    return process_rate(f, available, excess, coefficient)
 end
 
 """Evaluate a factor from its authoritative semantic operand order.

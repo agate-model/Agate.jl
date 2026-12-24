@@ -58,7 +58,7 @@ using .DiagnosticMetrics
         )
         grazing, grazing_parameters = npz_grazing(:NO₃)
         mortality = Agate.Processes.Mortality(
-            Agate.Processes.LinearMortality();
+            Agate.Processes.Linear();
             plankton=:P,
             bindings=(rate=:mortality_rate,),
             products=Agate.Processes.Products(:NO₃),
