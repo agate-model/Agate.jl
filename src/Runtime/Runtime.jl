@@ -10,7 +10,7 @@ using ..Processes: parameter_domain_valid, validate_parameter_constraints
 
 export parameterized
 export ode_problem
-export active_parameters, realize_parameters
+export active_parameters, realize_parameters, Shared
 
 function realize_parameters end
 

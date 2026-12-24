@@ -131,7 +131,8 @@ struct NoDefault <: AbstractDefaultProvider end
 
 Give each entry of a vector parameter a numeric default by plankton functional type.
 Unlisted size classes and material pools receive `fallback`. Each class remains
-independently selectable and an exact class override takes precedence.
+independently selectable. An exact class override takes precedence over a PFT override.
+A scalar override replaces the entire vector, including the named PFT values.
 
 Use PFT names from the realized layout or the model's declared defaults.
 A declared PFT omitted from a smaller configuration contributes no entries.

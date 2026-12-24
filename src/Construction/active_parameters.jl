@@ -2,7 +2,7 @@ using ..Library.Allometry: cast_paramdef
 using ..Parameters: _parameter_scalar_type
 using ..Processes: ParameterPlan, constraint_is_active
 import ..Runtime: active_parameters, _realize_parameters
-using ..Runtime: ActiveParameterSet, _direct_active_parameters
+using ..Runtime: ActiveParameterSet, Shared, _direct_active_parameters
 using ..Runtime:
     _parameter_metadata,
     _parameter_indices,
@@ -183,6 +183,28 @@ function _construction_input_applicability(plan, parameter, metadata)
     return Tuple(label for label in labels if label in applicable)
 end
 
+function _shared_input!(
+    input_values, labels, name, metadata, applicable, selector, baseline, pfts
+)
+    metadata.naxes == 1 ||
+        throw(ArgumentError("Shared requires a vector parameter, got :$name"))
+    axis = isnothing(applicable) ? only(metadata.labels) : applicable
+    entries = Symbol[
+        entry for key in selector.entries for
+        entry in _parameter_entries(name, axis, key, get(pfts, key, ()))
+    ]
+    isempty(entries) && throw(ArgumentError("select at least one entry of :$name"))
+    indices = _parameter_indices(name, metadata, Tuple(entries); applicable)
+    positions = [only(i) for i in indices]
+    value = baseline[first(positions)]
+    all(i -> baseline[i] == value, positions) ||
+        throw(ArgumentError("shared entries of :$name must have equal initial values"))
+    label = "$name[$(join(selector.entries, ", "))]"
+    slot = _push_active_value!(labels, input_values, label, value)
+    update = (; indices=positions, positions=fill(slot, length(positions)))
+    return (; update, indices)
+end
+
 function _prepare_input_map(bgc, prepared, selection, derived_outputs)
     T = prepared.scalar_type
     T <: AbstractFloat ||
@@ -202,7 +224,18 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
         _validate_parameter_input(baseline, name)
         metadata = _parameter_metadata(bgc, name)
         applicable = _construction_input_applicability(prepared.plan, parameter, metadata)
-        if selector isa NamedTuple
+        if selector isa Shared
+            return _shared_input!(
+                input_values,
+                labels,
+                name,
+                metadata,
+                applicable,
+                selector,
+                baseline,
+                bgc.metadata.pft_entities,
+            )
+        elseif selector isa NamedTuple
             update = _allometric_coefficient_map!(
                 input_values, labels, prepared, parameter, selector; applicable
             )
@@ -294,14 +327,14 @@ function _mapped_active_parameters(bgc, prepared, selection)
     )
 end
 
-# Direct runtime selections use the identity map. Only coefficients and
-# inputs to live derivations require a prepared parameter map.
+# Independent runtime entries use the identity map. Shared entries, coefficients
+# and inputs to live derivations require a prepared parameter map.
 function active_parameters(bgc; kwargs...)
     selection = (; kwargs...)
     requires_parameter_map = any(keys(selection)) do name
         metadata = _parameter_metadata(bgc, name)
         return !metadata.runtime_bound ||
-               getproperty(selection, name) isa NamedTuple ||
+               getproperty(selection, name) isa Union{Shared,NamedTuple} ||
                !isempty(metadata.derived_runtime_parameters)
     end
     requires_parameter_map || return _direct_active_parameters(bgc, selection)

@@ -243,7 +243,7 @@ function _construct_process_definition(
     explicit_override_keys = prepared.explicit_override_keys
 
     runtime_parameters = runtime_parameter_values(parameter_plan, resolved_parameters)
-    parameter_inputs = _parameter_input_metadata(prepared, parameter_overrides, arch)
+    parameter_inputs = _parameter_input_metadata(prepared, arch)
     # A host-side constraint can also depend on unselected entries of device arrays.
     if !(arch isa CPU) && !isempty(constraints)
         parameter_inputs = (; parameter_inputs..., host_parameters=runtime_parameters)

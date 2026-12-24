@@ -109,12 +109,34 @@ using Agate.Parameters: ByPFT
 rates = Parameter(ByPFT(0.5 / day; Diatom=0.8 / day))
 parameters = (; parameter_definitions..., growth_rate=rates)
 definition = ModelDefinition(; components, processes, parameter_definitions=parameters)
-model = construct(definition; plankton_pfts=(P=(Diatom=[5.0, 10.0], Pico=[1.0]),))
+plankton_pfts = (P=(Diatom=[5.0, 10.0], Pico=[1.0]),)
+model = construct(definition; plankton_pfts)
 model.parameters.growth_rate .* day
 ```
 
-The same default works with a vector `ConstructionParameter`. Each class can
-still be overridden or selected independently.
+A named override can target a PFT or a single class. A class takes precedence
+over its PFT in either order. Here the diatom rates become 0.6 and 0.9 per day.
+
+```@example defining_models_first
+overrides = (growth_rate=(Diatom_2=0.9 / day, Diatom=0.6 / day),)
+updated = construct(definition; plankton_pfts, parameter_overrides=overrides)
+updated.parameters.growth_rate .* day
+```
+
+This works for vector `Parameter` and `ConstructionParameter` inputs with direct
+defaults. Explicit values also stay fixed when fitting an allometric law.
+Names refer to the realized PFTs on the parameter's axis. A scalar override
+sets the entire vector.
+
+Identical defaults leave classes independently selectable. To fit one value
+for both diatoms in the original model, use [`Shared`](@ref Agate.Runtime.Shared).
+
+```@example defining_models_first
+using Agate.Runtime: Shared, active_parameters, realize_parameters
+
+active = active_parameters(model; growth_rate=Shared(:Diatom))
+realize_parameters(active, [0.7 / day]) .* day
+```
 
 ## Adding biological interactions
 

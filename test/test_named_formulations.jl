@@ -209,12 +209,21 @@ end
     reduced = construct(family, removed)
     @test required_biogeochemical_tracers(reduced) == (:N, :D, :small_1, :grazer_1)
     @test reduced.parameters.maximum_growth_rate == [2e-5]
-    resized = construct(
+    resized, recipe = construct_plus_recipe(
         family;
         plankton_pfts=(P=(large=[8.0, 10.0, 12.0],),),
-        parameter_overrides=(maximum_growth_rate=(large_2=4e-5,),),
+        parameter_overrides=(maximum_growth_rate=(large_2=4e-5, large=5e-5),),
     )
-    @test resized.parameters.maximum_growth_rate == [3e-5, 4e-5, 3e-5, 2e-5]
+    @test resized.parameters.maximum_growth_rate == [5e-5, 4e-5, 5e-5, 2e-5]
+    @test construct(family, decode_recipe(encode_recipe(recipe))).parameters ==
+        resized.parameters
+    @test_throws ArgumentError construct(
+        family;
+        plankton_pfts=(P=(large=0,),),
+        parameter_overrides=(maximum_growth_rate=(large=5e-5,),),
+    )
+    uniform = construct(family; parameter_overrides=(maximum_growth_rate=2e-5,))
+    @test uniform.parameters.maximum_growth_rate == [2e-5, 2e-5]
 
     no_z = capture_model_recipe(family; plankton_pfts=(; Z=0))
     @test isempty(no_z.plankton_pfts.Z)

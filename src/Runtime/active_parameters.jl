@@ -147,7 +147,7 @@ Base.isempty(runtime::RuntimeParameterSet) = isempty(runtime.values)
 
 Returned by [`active_parameters`](@ref). `labels` and `values` describe the
 selected inputs. `parameter_map` maps their values to the flat runtime vector
-in `runtime_parameters.labels` order. For direct runtime selections the map
+in `runtime_parameters.labels` order. For independent runtime entries the map
 is `identity`. Use [`realize_parameters`](@ref) to obtain runtime values for
 [`parameterized`](@ref) or [`ode_problem`](@ref).
 """
@@ -174,9 +174,9 @@ _runtime_selection(active) = active
 
 Map selected input values into `active.runtime_parameters.labels` order.
 The input must be a one-based vector with `length(active)` entries.
-For direct runtime selections the input vector is returned unchanged; runtime
-parameter domains and coupled constraints are checked by `parameterized` and
-`ode_problem`. For non-identity parameter maps, use finite inputs with the
+For independent runtime entries this returns the input vector unchanged.
+`parameterized` and `ode_problem` check parameter domains and coupled
+constraints. For non-identity parameter maps, use finite inputs with the
 same floating-point precision as `active.values`. ForwardDiff dual numbers
 carry derivatives through the map when the selected relationships support them.
 Realization checks the resulting runtime domains and coupled constraints.
@@ -196,11 +196,27 @@ function _realize_parameters(::typeof(identity), active, input_values)
     return input_values
 end
 
+"""
+    Shared(entries::Symbol...)
+
+Select one fitted value for several entries of a vector parameter. Each name
+identifies a PFT or an individual entry on that parameter's axis. Entries must
+be disjoint and have equal initial values. For example, use
+`active_parameters(bgc; specificity=Shared(:Z_1, :Z_2))` to fit one specificity
+for two consumers. Expand the input with [`realize_parameters`](@ref) before
+passing it to the model.
+"""
+struct Shared{N}
+    entries::NTuple{N,Symbol}
+end
+
+Shared(entries::Symbol...) = Shared(entries)
+
 """Select differentiable parameters of a constructed BGC.
 
 Select all applicable entries with `true`, individual vector entries with SizeClass
 symbols, and individual matrix entries with row-column pairs. All selections
-return an [`ActiveParameterSet`](@ref). Direct runtime selections can be passed
+return an [`ActiveParameterSet`](@ref). Independent runtime entries can be passed
 to `parameterized` or `ode_problem` with their values unchanged.
 
 ```julia
@@ -230,7 +246,8 @@ runtime_values = realize_parameters(active, active.values)
 parameterized(bgc, runtime_values; active_parameters=active)
 ```
 
-Coefficient selection respects explicit SizeClass overrides. Construction traits
+Use [`Shared`](@ref) to fit one value across vector entries. Coefficient selection
+respects explicit PFT and SizeClass overrides. Construction traits
 follow their declared axes and live derived outputs. Input selection and the
 parameter map for derived inputs are prepared on the original CPU model;
 transport settings remain fixed. Treat the configured model as the baseline and

@@ -3,7 +3,7 @@ using Enzyme
 using ForwardDiff
 using Agate.Introspection: runtime_parameter_names
 using Agate.Construction: construct
-using Agate.Runtime: active_parameters, realize_parameters
+using Agate.Runtime: Shared, active_parameters, realize_parameters
 using Test
 
 import Agate.Parameters:
@@ -76,6 +76,13 @@ end
         test_construction_error(
             np_growth_definition(ByPFT(0.1; Typo=0.2)), "maximum_growth_rate", "Typo"
         )
+        test_construction_error(
+            np_growth_definition(0.1),
+            "ambiguous",
+            "A_1";
+            plankton_pfts=(P=(A=[1.0], A_1=[2.0]),),
+            parameter_overrides=(maximum_growth_rate=(A_1=0.2,),),
+        )
         pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Z=[10.0, 20.0],))
         realized(overrides) =
             npzd_model(; plankton_pfts=pfts, parameters=overrides, scalar_type=Float32).parameters
@@ -103,6 +110,10 @@ end
         end
 
         for invalid in (
+            (maximum_growth_rate=(Z=1.0,),),
+            (maximum_growth_rate=(P=[1.0],),),
+            (maximum_growth_rate=(unknown=0.1,),),
+            (palatability_matrix=(Z=0.7,),),
             (maximum_growth_rate=-1.0,),
             (maximum_growth_rate=true,),
             (maximum_growth_rate=[1.0],),
@@ -376,7 +387,7 @@ end
             base.components, base.processes, parameter_definitions
         )
     end
-    plankton_pfts = (P=(P=[1.0, 2.0, 3.0],), Z=(Ciliate=[10.0], Copepod=[20.0]))
+    plankton_pfts = (P=(P=[1.0, 2.0], Q=[3.0]), Z=(Ciliate=[10.0], Copepod=[20.0]))
     ambiguous = definition(ConstructionParameter(1.0; axes=:plankton))
     test_construction_error(
         ambiguous, "assimilation_matrix", "quality", "plankton"; plankton_pfts
@@ -387,6 +398,17 @@ end
     for T in (Float32, Float64)
         bgc = construct(model; plankton_pfts, scalar_type=T)
         @test bgc.parameters.assimilation_matrix == T[0.2 0.4 0.8; 0.125 0.25 0.5]
+        @test_throws ArgumentError active_parameters(bgc; quality=Shared(:P))
+        uniform = construct(
+            model;
+            plankton_pfts,
+            scalar_type=T,
+            parameter_overrides=(quality=(P=0.5, Q=0.5),),
+        )
+        shared = active_parameters(uniform; quality=Shared(:P, :Q))
+        @test shared.values == T[0.5]
+        @test realize_parameters(shared, T[0.75]) ≈ T[0.6, 0.6, 0.6, 0.375, 0.375, 0.375]
+        @test_throws ArgumentError active_parameters(uniform; quality=Shared(:P, :P_2))
         quality = active_parameters(bgc; quality=(:P_2,))
         @test realize_parameters(quality, T[0.75]) ≈ T[0.2, 0.6, 0.8, 0.125, 0.375, 0.5]
         jac = ForwardDiff.jacobian(quality.parameter_map, quality.values)
@@ -397,6 +419,8 @@ end
             scale.runtime_parameters.values
         @test_throws ArgumentError realize_parameters(scale, T[2])
         if T === Float64
+            @test parameter_map_gradient(shared.values, shared.parameter_map, ones(6)) ≈
+                [3.9]
             @test parameter_map_gradient(quality.values, quality.parameter_map, ones(6)) ≈
                 [1.3]
         end
@@ -620,10 +644,18 @@ end
             @test jac[:, 1] == T[2, 10]
         end
 
-        partial = construct(model; parameter_overrides=(; maximum_growth_rate=(; P_1=0.1)))
+        partial = construct(
+            model;
+            plankton_pfts=(P=(A=[1.0, 1.5], P=[2.0, 10.0]),),
+            parameter_overrides=(maximum_growth_rate=(A=0.2, P_1=0.1),),
+        )
+        @test partial.parameters.maximum_growth_rate[1:3] == [0.2, 0.2, 0.1]
         active = active_parameters(partial; maximum_growth_rate=(; exponent=true))
         @test active.runtime_parameters.labels == ("maximum_growth_rate.P_2",)
         @test active.parameter_map([0.0]) == realize_parameters(active, [0.0]) == [0.5]
+        direct = active_parameters(partial; maximum_growth_rate=Shared(:A))
+        @test realize_parameters(direct, [0.3]) == [0.3, 0.3]
+        @test_throws ArgumentError realize_parameters(direct, [-0.3])
         @test_throws ArgumentError Agate.Runtime.parameterized(
             construct(model), [0.5]; active_parameters=active
         )
@@ -640,8 +672,10 @@ end
     for selector in ((;), (; unknown=true), (; exponent=false))
         @test_throws ArgumentError active_parameters(bgc; maximum_growth_rate=selector)
     end
-    fixed = construct(model; parameter_overrides=(; maximum_growth_rate=0.1))
-    @test_throws ArgumentError active_parameters(
-        fixed; maximum_growth_rate=(; prefactor=true)
-    )
+    for override in (0.1, (P=0.1,))
+        fixed = construct(model; parameter_overrides=(maximum_growth_rate=override,))
+        @test_throws ArgumentError active_parameters(
+            fixed; maximum_growth_rate=(; prefactor=true)
+        )
+    end
 end
