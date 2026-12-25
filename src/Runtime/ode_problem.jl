@@ -58,6 +58,7 @@ function ode_problem(
     diagnostics=(),
     fixed_tracers=(),
 )
+    @nospecialize fixed_tracers
     active_map = _validated_active_map(bgc, p, active_parameters)
     excluded = _excluded_link_slots(bgc, active_parameters)
 
@@ -70,14 +71,16 @@ function ode_problem(
         ),
     )
 
-    fixed_indices = map(fixed_tracers) do name
+    # Keep the RHS type independent of the number of fixed tracers.
+    fixed_indices = Int[]
+    for name in fixed_tracers
         i = findfirst(==(name), tracer_names)
         isnothing(i) && throw(
             ArgumentError(
                 "Unknown fixed tracer $(repr(name)); available tracers: $(tracer_names).",
             ),
         )
-        return i
+        push!(fixed_indices, i)
     end
     tracer_plan = prepare_ode_tracers(bgc, tracer_names)
     selected_diagnostics = prepare_ode_diagnostics(bgc, diagnostics)

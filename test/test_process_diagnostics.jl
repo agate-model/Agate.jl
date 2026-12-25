@@ -2,7 +2,7 @@ using Agate.Diagnostics
 using Agate.Components: Plankton, Pool
 using Agate.Construction: construct
 using Agate.Parameters: Parameter
-using Agate.Processes: LinearGrazing, LinearMortality, Products, ModelDefinition
+using Agate.Processes: Linear, Products, ModelDefinition
 using Oceananigans.Biogeochemistry: required_biogeochemical_tracers
 using Oceananigans.Units: day
 using Agate.Runtime: active_parameters, ode_problem, parameterized
@@ -220,10 +220,7 @@ function Agate.ModelFamilies.component_definitions(::DiagnosticProductionFamily)
 end
 function Agate.ModelFamilies.process_definitions(::DiagnosticProductionFamily)
     respiration = Mortality(
-        LinearMortality();
-        plankton=:P,
-        products=Products(:N),
-        bindings=(rate=:respiration_rate,),
+        Linear(); plankton=:P, products=Products(:N), bindings=(rate=:respiration_rate,)
     )
     return merge(npzd_definition().processes, (; respiration))
 end
@@ -353,7 +350,7 @@ end
         D=Pool(:carbon),
     )
     grazing = Consumption(
-        LinearGrazing();
+        Linear();
         consumers=:P,
         resources=:P,
         unassimilated_products=:D,
@@ -395,8 +392,10 @@ end
     initial_conditions = npzd_state()
     auxiliary = (PAR=100.0,)
     idx = Agate.Introspection.tracer_indices(bgc)
-    free = ode_problem(bgc, initial_conditions, day; auxiliary)
-    fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,))
+    fixed_tracers = [:N]
+    fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers)
+    empty!(fixed_tracers)
+    free = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers)
 
     du, du_fixed = initial_rhs(free), initial_rhs(fixed)
     @test !iszero(du[idx.N])
@@ -431,7 +430,7 @@ end
         inert=Pool(:carbon),
     )
     mortality = Mortality(
-        LinearMortality(); plankton=:P, products=Products(:D), bindings=(rate=:rate,)
+        Linear(); plankton=:P, products=Products(:D), bindings=(rate=:rate,)
     )
     bgc = construct(
         ModelDefinition(;
