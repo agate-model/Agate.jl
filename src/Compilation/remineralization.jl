@@ -4,8 +4,9 @@ function process_rate_specs(
     process = named.process
     layout = context.layout
     destination = only(_realize_participants((_product_pool(process.destination),), layout))
-    products = _product_routes(
-        process.destination, named.binding_refs.products, context, ()
+    products = Pair[]
+    _append_product_routes!(
+        products, process.destination, named.binding_refs.products, context, ()
     )
     rates = RateSpec[]
 
