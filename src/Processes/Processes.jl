@@ -66,7 +66,6 @@ export Growth, GrowthRateLimit, ExternalSource, Photoacclimation
 export NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, CoupledProduct, Remineralization
 export Loss, ParticleScavenging
-export StateAdjustment, FreeMetalCap
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement
 export process_id, formulation, factors

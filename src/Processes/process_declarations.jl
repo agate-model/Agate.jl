@@ -523,32 +523,6 @@ _loss_inputs(::LinearLoss) = NamedTuple()
 _loss_inputs(::ParticleScavenging; particles::Symbol) = (; particles)
 authored_parameter_bindings(process::Loss) = process.bindings
 
-"""Declare a discrete change to one pool, invoked explicitly by name.
-
-For example, include `cap=StateAdjustment(FreeMetalCap(); target=:FeT)` in
-`processes` and call [`apply_adjustment!`](@ref Agate.Runtime.apply_adjustment!)
-at the intended reaction boundaries. Adjustments contribute no continuous
-tendencies or rate diagnostics.
-
-Custom formulations implement `parameter_requirements` and
-`Agate.Processes.adjusted_value(formulation, current, parameters...)`.
-Return the new concentration using the parameters in requirement order.
-"""
-struct StateAdjustment{Formulation<:AbstractFormulation} <: AbstractProcess
-    formulation::Formulation
-    target::Symbol
-    bindings::NamedTuple
-
-    function StateAdjustment(
-        formulation::AbstractFormulation; target::Symbol, bindings::NamedTuple=NamedTuple()
-    )
-        return new{typeof(formulation)}(formulation, target, _canonical_bindings(bindings))
-    end
-end
-
-authored_parameter_bindings(process::StateAdjustment) = process.bindings
-participants(process::StateAdjustment) = (target=(process.target,),)
-
 """Transfer material from one or more source pools to a destination of the same element.
 
 Optional multiplicative `factors` scale each source flux before it is subtracted from

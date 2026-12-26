@@ -406,7 +406,6 @@ end
         HeterotrophicConsumption(),
         Loss(Linear(); source=:D),
         ParticleScavenging(),
-        Agate.Processes.FreeMetalCap(),
         Mortality(Linear(); plankton=:P),
         Mortality(Quadratic(); plankton=:P, bindings=(minimum_biomass=:floor,)),
         Consumption(Linear(); consumers=:Z, resources=:P),
@@ -649,6 +648,33 @@ end
     end
     @test_throws ArgumentError construct(definition; parameter_overrides=(exponent=0.0,))
     @test_throws ArgumentError Loss(ParticleScavenging(); source=:D, particles=:D)
+
+    # The optional limit applies to the flux and leaves the stored metal unchanged.
+    limited = Loss(
+        ParticleScavenging();
+        source=:metal,
+        particles=:detritus,
+        bindings=(maximum_free_concentration=:limit,),
+    )
+    limited_definition = ModelDefinition(;
+        components=definition.components,
+        processes=(scavenging=limited,),
+        parameter_definitions=(; definition.parameter_definitions..., limit=Parameter(0.5)),
+    )
+    model = construct(limited_definition)
+    state = (metal=2.0, detritus=1.0)
+    query = (tracer=:metal, specific=true)
+    @test only(diagnostic_at(model, state, Loss; query...)) == -0.125
+    active = Agate.Runtime.active_parameters(model; limit=true)
+    problem = Agate.Runtime.ode_problem(
+        model, state, 1.0; p=active.values, active_parameters=active
+    )
+    @test initial_rhs(problem) == [-0.25, 0.0]
+    @test all(iszero, initial_rhs(problem, [0.0]))
+    @test initial_rhs(problem) == [-0.25, 0.0]
+    @test problem.u0 == [2.0, 1.0]
+    disabled = construct(limited_definition; parameter_overrides=(limit=0.0,))
+    @test iszero(only(diagnostic_at(disabled, (metal=0.0, detritus=1.0), Loss; query...)))
 end
 
 @testset "Parameter binding behavior and validation" begin

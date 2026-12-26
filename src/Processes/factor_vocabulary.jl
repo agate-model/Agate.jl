@@ -232,20 +232,6 @@ itself does not change the stored concentration.
 """
 struct ParticleScavenging <: AbstractFormulation end
 
-"""Limit free metal once, retaining the amount bound before the adjustment.
-
-For total metal ``T``, equilibrium free metal ``F(T)`` and the limit
-``F_{\\max}``, the adjusted concentration is
-
-```math
-T' = T - \\max(F(T) - F_{\\max}, 0).
-```
-
-The next application recomputes binding at the new total. It can remove
-additional metal even if no reactions occurred in between.
-"""
-struct FreeMetalCap <: AbstractFormulation end
-
 struct LinearRemineralization <: AbstractFormulation end
 
 # Shared authoring canonicalizers
