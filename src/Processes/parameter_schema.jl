@@ -234,9 +234,6 @@ function _metal_binding_requirements()
     )
 end
 _free_metal_limit() = ParameterRequirement(:maximum_free_concentration; domain=:nonnegative)
-function parameter_requirements(::FreeMetalCap)
-    return (_metal_binding_requirements()..., _free_metal_limit())
-end
 function parameter_requirements(::ParticleScavenging)
     return (
         ParameterRequirement(:rate; domain=:nonnegative),
