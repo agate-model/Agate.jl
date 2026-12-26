@@ -280,7 +280,10 @@ Agate.Processes.adjusted_value(::RestoreMinimum, current, minimum) = max(current
     definition = ModelDefinition(; components, processes, parameter_definitions)
     model = Agate.Construction.construct(definition)
     @test only(Agate.Introspection.realized_rate_records(model)).process == :removal
-    problem = Agate.Runtime.ode_problem(model, (metal=2.0, particles=1.0), 1.0)
+    initial = (metal=2.0, particles=1.0)
+    query = (tracer=:metal, specific=true)
+    @test only(diagnostic_at(model, initial, :removal; query...)) == -0.125
+    problem = Agate.Runtime.ode_problem(model, initial, 1.0)
     state = copy(problem.u0)
     tendency = similar(state)
     for _ in 1:2
@@ -301,6 +304,10 @@ Agate.Processes.adjusted_value(::RestoreMinimum, current, minimum) = max(current
     @test iszero(apply_adjustment!(copy(problem.u0), current, :cap))
     unbound = Agate.Construction.construct(
         definition; parameter_overrides=(limit=0.0, ligand=0.0, stability=17.0)
+    )
+    @test all(iszero, model_tendencies(unbound, initial))
+    @test iszero(
+        only(diagnostic_at(unbound, (metal=0.0, particles=1.0), :removal; query...))
     )
     dilute = [0.0001, 1.0]
     apply_adjustment!(dilute, unbound, :cap)

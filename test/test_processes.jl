@@ -406,6 +406,7 @@ end
         HeterotrophicConsumption(),
         Loss(Linear(); source=:D),
         ParticleScavenging(),
+        Agate.Processes.FreeMetalCap(),
         Mortality(Linear(); plankton=:P),
         Mortality(Quadratic(); plankton=:P, bindings=(minimum_biomass=:floor,)),
         Consumption(Linear(); consumers=:Z, resources=:P),
@@ -636,12 +637,11 @@ end
             exponent=Parameter(0.5),
             ligand_concentration=Parameter(2.0),
             stability_constant=Parameter(1.0),
-            maximum_free_concentration=Parameter(1.5),
         ),
     )
     model = construct(definition)
-    # At total metal 2, one unit is bound. At 4, the free concentration exceeds 1.5.
-    for (metal, flux, specific) in ((0.0, 0.0, 1 / 3), (2.0, 1.0, 0.5), (4.0, 1.5, 0.375))
+    # At total metal 2, one unit is bound. At 4.5, three units are free.
+    for (metal, flux, specific) in ((0.0, 0.0, 1 / 3), (2.0, 1.0, 0.5), (4.5, 3.0, 2 / 3))
         state = (; metal, detritus=4.0)
         test_tendencies(model, state, (metal=-flux, detritus=0.0))
         @test only(diagnostic_at(model, state, Loss; tracer=:metal, specific=true)) ≈

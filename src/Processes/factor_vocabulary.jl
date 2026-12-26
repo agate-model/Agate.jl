@@ -225,9 +225,10 @@ struct LinearLoss <: AbstractFormulation end
 """Particle scavenging of the free metal in a dissolved pool.
 
 `Loss(ParticleScavenging(); source=:metal, particles=:detritus)` reads the
-particle pool without consuming it. The rate uses the smaller of the free
-metal concentration at equilibrium and `maximum_free_concentration`.
-This limit applies to the flux calculation and leaves the source state unchanged.
+particle pool without consuming it. By default the rate uses all free metal at
+equilibrium. Add `bindings=(maximum_free_concentration=:limit,)` to cap the
+concentration used in the flux. A zero limit disables scavenging. The limit
+itself does not change the stored concentration.
 """
 struct ParticleScavenging <: AbstractFormulation end
 

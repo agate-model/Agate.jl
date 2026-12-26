@@ -316,10 +316,18 @@ end
 @inline process_rate(::LinearLoss, source, rate) = linear_loss(source, rate)
 
 @inline function process_rate(
-    ::ParticleScavenging, source, particles, rate, exponent, ligand, stability, maximum_free
+    ::ParticleScavenging,
+    source,
+    particles,
+    rate,
+    exponent,
+    ligand,
+    stability,
+    maximum_free=nothing,
 )
     free = free_metal_concentration(source, ligand, stability)
-    return particle_scavenging(min(free, maximum_free), particles, rate, exponent)
+    available = isnothing(maximum_free) ? free : min(free, maximum_free)
+    return particle_scavenging(available, particles, rate, exponent)
 end
 
 # A discrete adjustment returns the new concentration in a single application.

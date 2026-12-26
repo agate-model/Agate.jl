@@ -227,20 +227,27 @@ function parameter_requirements(process::Mortality{<:BuiltinMortality})
     )
 end
 parameter_requirements(::LinearLoss) = (ParameterRequirement(:rate; domain=:nonnegative),)
-function _free_metal_requirements()
+function _metal_binding_requirements()
     return (
         ParameterRequirement(:ligand_concentration; domain=:nonnegative),
         ParameterRequirement(:stability_constant; domain=:nonnegative),
-        ParameterRequirement(:maximum_free_concentration; domain=:nonnegative),
     )
 end
-parameter_requirements(::FreeMetalCap) = _free_metal_requirements()
+_free_metal_limit() = ParameterRequirement(:maximum_free_concentration; domain=:nonnegative)
+function parameter_requirements(::FreeMetalCap)
+    return (_metal_binding_requirements()..., _free_metal_limit())
+end
 function parameter_requirements(::ParticleScavenging)
     return (
         ParameterRequirement(:rate; domain=:nonnegative),
         ParameterRequirement(:exponent; domain=:positive),
-        _free_metal_requirements()...,
+        _metal_binding_requirements()...,
     )
+end
+function parameter_requirements(process::Loss{ParticleScavenging})
+    requirements = parameter_requirements(formulation(process))
+    hasproperty(process.bindings, :maximum_free_concentration) || return requirements
+    return (requirements..., _free_metal_limit())
 end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)

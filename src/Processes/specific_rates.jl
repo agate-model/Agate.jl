@@ -51,17 +51,18 @@ function process_specific_rate end
     exponent,
     ligand,
     stability,
-    maximum_free,
+    maximum_free=nothing,
 )
     free = free_metal_concentration(source, ligand, stability)
     # The equilibrium free fraction has a finite limit even in an empty pool.
-    fraction = if source < zero(source) || iszero(maximum_free)
-        zero(free)
-    elseif free > maximum_free
-        maximum_free / source
-    else
-        inv(one(free) + stability * ligand / (one(free) + stability * free))
-    end
+    fraction =
+        if source < zero(source) || (!isnothing(maximum_free) && iszero(maximum_free))
+            zero(free)
+        elseif !isnothing(maximum_free) && free > maximum_free
+            maximum_free / source
+        else
+            inv(one(free) + stability * ligand / (one(free) + stability * free))
+        end
     return particle_scavenging(fraction, particles, rate, exponent)
 end
 
