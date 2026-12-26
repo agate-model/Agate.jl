@@ -322,6 +322,16 @@ end
     return particle_scavenging(min(free, maximum_free), particles, rate, exponent)
 end
 
+# A discrete adjustment returns the new concentration in a single application.
+@inline function adjusted_value(::FreeMetalCap, total, ligand, stability, maximum_free)
+    free = free_metal_concentration(total, ligand, stability)
+    free <= maximum_free && return total
+    # Evaluate the original bound inventory directly to avoid cancellation at low ligand.
+    activity = stability * free
+    bound = ligand * (activity / (one(activity) + activity))
+    return min(total, bound + maximum_free)
+end
+
 """Evaluate one linear source remineralization rate."""
 @inline process_rate(::LinearRemineralization, source, coefficient) =
     linear_remineralization(source, coefficient)

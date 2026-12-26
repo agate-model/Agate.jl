@@ -460,6 +460,11 @@ function process_facts(process::Loss, id::Symbol, components::NamedTuple)
     return NamedTuple()
 end
 
+function process_facts(process::StateAdjustment, id::Symbol, components::NamedTuple)
+    _resolve_pool(components, process.target, id, "adjustment target")
+    return NamedTuple()
+end
+
 function process_facts(process::Remineralization, id::Symbol, components::NamedTuple)
     destination = _resolve_product_pool(
         components, process.destination, id, "remineralization destination"

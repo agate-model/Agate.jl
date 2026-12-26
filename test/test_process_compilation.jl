@@ -1,5 +1,7 @@
 using Agate.Compilation: CompileContext, input_operand, process_parameter_operands
-using Agate.Processes: ModelDefinition
+using Agate.Processes:
+    ModelDefinition, Loss, ParticleScavenging, StateAdjustment, FreeMetalCap
+using Agate.Runtime: apply_adjustment!
 using Agate.Parameters: Parameter
 using Agate.Components: component_tracers
 using Agate.Diagnostics: Tendency
@@ -242,4 +244,67 @@ end
     test_tendencies(
         bgc, (N=10.0, DOM=0.0, NH4=0.0, P_1=3.0), (N=-6.0, P_1=4.8, NH4=0.9, DOM=0.3)
     )
+end
+
+struct RestoreMinimum <: Agate.Processes.AbstractFormulation end
+
+function Agate.Processes.parameter_requirements(::RestoreMinimum)
+    return (Agate.Processes.ParameterRequirement(:minimum; domain=:nonnegative),)
+end
+Agate.Processes.adjusted_value(::RestoreMinimum, current, minimum) = max(current, minimum)
+
+@testset "Explicit pool adjustments" begin
+    components = (
+        metal=Agate.Components.Pool(:iron), particles=Agate.Components.Pool(:carbon)
+    )
+    binding = (
+        ligand_concentration=:ligand,
+        stability_constant=:stability,
+        maximum_free_concentration=:limit,
+    )
+    processes = (
+        removal=Loss(
+            ParticleScavenging(); source=:metal, particles=:particles, bindings=binding
+        ),
+        cap=StateAdjustment(FreeMetalCap(); target=:metal, bindings=binding),
+        restore=StateAdjustment(RestoreMinimum(); target=:particles),
+    )
+    parameter_definitions = (
+        rate=Parameter(0.5),
+        exponent=Parameter(0.5),
+        ligand=Parameter(2.0),
+        stability=Parameter(1.0),
+        limit=Parameter(0.5),
+        minimum=Parameter(4.0),
+    )
+    definition = ModelDefinition(; components, processes, parameter_definitions)
+    model = Agate.Construction.construct(definition)
+    @test only(Agate.Introspection.realized_rate_records(model)).process == :removal
+    problem = Agate.Runtime.ode_problem(model, (metal=2.0, particles=1.0), 1.0)
+    state = copy(problem.u0)
+    tendency = similar(state)
+    for _ in 1:2
+        problem.f(tendency, state, problem.p, 0.0)
+        @test tendency == [-0.25, 0.0]
+        @test state == problem.u0
+    end
+
+    # One unit was bound before the first cap. A second call re-equilibrates.
+    push!(state, 7.0) # trailing diagnostic integral
+    @test apply_adjustment!(state, model, :cap) == -0.5
+    @test apply_adjustment!(state, model, :restore) == 3.0
+    @test state == [1.5, 4.0, 7.0]
+    @test apply_adjustment!(state, model, :cap) < 0
+
+    active = Agate.Runtime.active_parameters(model; limit=true)
+    current = Agate.Runtime.parameterized(model, [1.0]; active_parameters=active)
+    @test iszero(apply_adjustment!(copy(problem.u0), current, :cap))
+    unbound = Agate.Construction.construct(
+        definition; parameter_overrides=(limit=0.0, ligand=0.0, stability=17.0)
+    )
+    dilute = [0.0001, 1.0]
+    apply_adjustment!(dilute, unbound, :cap)
+    @test iszero(dilute[1])
+    @test_throws ArgumentError apply_adjustment!(state, model, :removal)
+    @test_throws DimensionMismatch apply_adjustment!([1.0], model, :restore)
 end

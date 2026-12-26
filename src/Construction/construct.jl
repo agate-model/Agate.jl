@@ -24,7 +24,7 @@ using ..Processes:
     build_parameter_plan,
     parameter_plan_metadata
 
-using ..Compilation: CompileContext, compile_model_tendencies, model_rate_specs_by_process
+using ..Compilation: CompileContext, compile_model_tendencies, model_process_specs
 
 """Move `x` to the requested Oceananigans architecture."""
 function on_architecture(arch, x)
@@ -220,17 +220,17 @@ function _construct_process_definition(
         parameters = fixed ? realization.values : nothing
         original = isnothing(prior) ? parameters : prior.values
         context = CompileContext(canonical, layout, parameter_plan, parameters, original)
-        rates = model_rate_specs_by_process(context)
-        return rates, realization, context.excluded_links
+        rates, adjustments = model_process_specs(context)
+        return rates, adjustments, realization, context.excluded_links
     end
     # A declared factor needs its driver only when its process realizes rates.
-    rate_specs_by_process, prepared, excluded = lower(layout)
+    rate_specs_by_process, adjustments, prepared, excluded = lower(layout)
     required_drivers = _active_drivers(canonical, rate_specs_by_process)
     if required_drivers != auxiliary_fields
         # Pruning shifts input operands but leaves parameter axes intact.
         auxiliary_fields = required_drivers
         layout = with_auxiliary_fields(layout, auxiliary_fields)
-        rate_specs_by_process, prepared, excluded = lower(layout, prepared)
+        rate_specs_by_process, adjustments, prepared, excluded = lower(layout, prepared)
     end
     validate_sinking_tracers(sinking_tracers, layout)
     sinking_tracers = convert_sinking_tracers(T, sinking_tracers)
@@ -259,6 +259,9 @@ function _construct_process_definition(
         ),
         (; model_settings, rate_specs_by_process, diagnostic_provider, parameter_inputs),
     )
+    if !isempty(adjustments)
+        metadata = (; metadata..., state_adjustments=adjustments)
+    end
     sinking_velocities = if isnothing(sinking_tracers)
         nothing
     else

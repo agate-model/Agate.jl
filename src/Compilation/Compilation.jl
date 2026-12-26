@@ -23,6 +23,8 @@ using ..Processes:
     Consumption,
     Mortality,
     Loss,
+    StateAdjustment,
+    adjusted_value,
     participants,
     Remineralization,
     NutrientUptake,
