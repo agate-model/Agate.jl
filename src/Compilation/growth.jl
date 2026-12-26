@@ -133,15 +133,8 @@ function process_rate_specs(
                 element !== named.semantic_facts.reference_element &&
                     isempty(ratio) &&
                     continue
-                append!(
-                    routes,
-                    _product_routes_for_element(
-                        named,
-                        product_targets,
-                        context,
-                        element;
-                        suffix=(product_fraction, ratio...),
-                    ),
+                _append_element_routes!(
+                    routes, named, context, element, (product_fraction, ratio...)
                 )
             end
         end

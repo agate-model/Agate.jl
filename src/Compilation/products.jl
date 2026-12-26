@@ -8,13 +8,17 @@ function _material_ratio_operand(
     return (parameter_operand(ref, context, (plankton=position,)),)
 end
 
-function _product_routes(target::Symbol, refs, context, operands)
-    return (_scalar_component_target(context.layout, target) => Weight{1}(operands),)
+# Accumulate routes before forming the static tuple for each rate. The operands
+# keep their concrete types in Weight without specializing these setup loops on each index.
+function _append_product_routes!(routes, target::Symbol, refs, context, operands)
+    @nospecialize operands
+    push!(routes, _scalar_component_target(context.layout, target) => Weight{1}(operands))
+    return nothing
 end
 
-function _product_routes(target::CoupledProduct, refs, context, operands)
+function _append_product_routes!(routes, target::CoupledProduct, refs, context, operands)
+    @nospecialize operands
     pool(name) = _scalar_component_target(context.layout, name)
-    routes = Pair[]
     if isnothing(target.fraction)
         push!(routes, pool(target.pool) => Weight{1}(operands))
     else
@@ -28,27 +32,29 @@ function _product_routes(target::CoupledProduct, refs, context, operands)
         ratio = parameter_operand(refs[Symbol(:ratio_, name)], context)
         push!(routes, pool(name) => Weight{sign}((operands..., ratio)))
     end
-    return Tuple(routes)
+    return nothing
 end
 
-function _product_routes_for_element(
+function _append_element_routes!(
+    routes,
     named::CanonicalProcess,
-    product_targets::NamedTuple,
     context::CompileContext,
-    element::Symbol;
+    element::Symbol,
+    suffix::Tuple,
     axis_positions::NamedTuple=NamedTuple(),
-    suffix::Tuple=(),
 )
+    @nospecialize suffix
+    product_targets = named.semantic_facts.product_targets
+    isnothing(product_targets) && return nothing
     fractions = map(named.binding_refs.products.fractions) do refs
         return parameter_operand(refs.fraction, context, axis_positions)
     end
     remainder = isempty(fractions) ? nothing : ComplementOp(values(fractions))
-    routes = Pair[]
     for (product, targets) in pairs(product_targets)
         fraction = get(fractions, product, remainder)
         refs = named.binding_refs.products.couplings[product][element]
         operands = isnothing(fraction) ? suffix : (fraction, suffix...)
-        append!(routes, _product_routes(targets[element], refs, context, operands))
+        _append_product_routes!(routes, targets[element], refs, context, operands)
     end
-    return Tuple(routes)
+    return nothing
 end

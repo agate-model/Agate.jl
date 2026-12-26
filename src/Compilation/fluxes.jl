@@ -185,8 +185,25 @@ end
 """Compile realized process rates into one static equation per requested concrete tracer."""
 function compile_model_tendencies(processes::AbstractVector; target_order::Tuple)
     groups = flux_groups()
-    for process in processes, spec in process.rate_specs, (target, weight) in spec.routes
-        add_flux!(groups, target, spec.rate, weight)
+    for process in processes
+        specs = process.rate_specs
+        if !(specs isa Tuple)
+            for spec in specs, (target, weight) in spec.routes
+                add_flux!(groups, target, spec.rate, weight)
+            end
+            continue
+        end
+
+        # Avoid specializing tuple iteration on every combination of rates and weights.
+        for i in 1:nfields(specs)
+            spec = getfield(specs, i)
+            rate = getfield(spec, :rate)
+            routes = getfield(spec, :routes)
+            for j in 1:nfields(routes)
+                route = getfield(routes, j)
+                add_flux!(groups, getfield(route, 1), rate, getfield(route, 2))
+            end
+        end
     end
     unknown = Tuple(setdiff(groups.targets, target_order))
     isempty(unknown) || throw(

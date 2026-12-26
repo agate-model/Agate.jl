@@ -27,16 +27,8 @@ function process_rate_specs(
                         ratio = _material_ratio_operand(
                             context, participant.component, element, participant.position
                         )
-                        append!(
-                            routes,
-                            _product_routes_for_element(
-                                named,
-                                named.semantic_facts.product_targets,
-                                context,
-                                element;
-                                axis_positions,
-                                suffix=ratio,
-                            ),
+                        _append_element_routes!(
+                            routes, named, context, element, ratio, axis_positions
                         )
                     end
                 end

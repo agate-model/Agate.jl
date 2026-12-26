@@ -76,13 +76,6 @@ function _consumption_rate(
     return RateOp(formulation, operands; factors=rate_factors)
 end
 
-function _append_unassimilated_routes!(routes, named, context, element, suffix)
-    targets = named.semantic_facts.product_targets
-    isnothing(targets) && return nothing
-    append!(routes, _product_routes_for_element(named, targets, context, element; suffix))
-    return nothing
-end
-
 function _living_consumption_rates!(
     rates,
     named::CanonicalProcess,
@@ -135,7 +128,7 @@ function _living_consumption_rates!(
                 else
                     (ResidualOp(only(ratio), (assimilation, only(required))),)
                 end
-                _append_unassimilated_routes!(routes, named, context, element, surplus)
+                _append_element_routes!(routes, named, context, element, surplus)
                 continue
             end
             if !hasproperty(consumer_implicit, element)
@@ -145,7 +138,7 @@ function _living_consumption_rates!(
                 )
                 push!(routes, consumer_tracer => Weight{1}((assimilation, ratio...)))
             end
-            _append_unassimilated_routes!(
+            _append_element_routes!(
                 routes, named, context, element, (ComplementOp((assimilation,)), ratio...)
             )
         end
@@ -189,7 +182,7 @@ function _heterotrophic_consumption_rates!(
     routes = Pair[
         resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
     ]
-    _append_unassimilated_routes!(
+    _append_element_routes!(
         routes,
         named,
         context,

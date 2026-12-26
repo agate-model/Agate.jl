@@ -392,8 +392,10 @@ end
     initial_conditions = npzd_state()
     auxiliary = (PAR=100.0,)
     idx = Agate.Introspection.tracer_indices(bgc)
-    free = ode_problem(bgc, initial_conditions, day; auxiliary)
-    fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers=(:N,))
+    fixed_tracers = [:N]
+    fixed = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers)
+    empty!(fixed_tracers)
+    free = ode_problem(bgc, initial_conditions, day; auxiliary, fixed_tracers)
 
     du, du_fixed = initial_rhs(free), initial_rhs(fixed)
     @test !iszero(du[idx.N])
