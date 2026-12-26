@@ -16,6 +16,7 @@ using ..Components:
     component_entities
 using ..ModelFamilies: AbstractModelFamily, component_definitions, process_definitions
 using ..Parameters: Parameter, ConstructionParameter, DerivedDefault, parameter_definitions
+using ..Library.Chemistry: free_metal_concentration, particle_scavenging
 using ..Library.Mortality: linear_loss
 using ..Library.Predation:
     linear_predation_loss,
@@ -64,6 +65,8 @@ export Light, NutrientLimitation, Temperature
 export Growth, GrowthRateLimit, ExternalSource, Photoacclimation
 export NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, CoupledProduct, Remineralization
+export Loss, ParticleScavenging
+export StateAdjustment, FreeMetalCap
 export ModelDefinition, CanonicalProcess
 export ParameterRequirement, FactorProcessRequirement
 export process_id, formulation, factors

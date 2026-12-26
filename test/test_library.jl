@@ -10,6 +10,7 @@ using Agate.Library.Allometry:
     allometric_scaling_power,
     palatability_matrix_allometric_axes,
     resolve_param
+using Agate.Library.Chemistry: free_metal_concentration, particle_scavenging
 using Agate.Library.Nutrients:
     frank_tnorm,
     wroblewski1977_limitation,
@@ -218,4 +219,15 @@ end
     end
 
     @test ForwardDiff.derivative(A -> f(0.5, A), 0.25) ≈ -0.5
+end
+
+@testset "Metal binding and scavenging" begin
+    for total in (1.0f-9, 1.0f0, 4.0f0)
+        free = free_metal_concentration(total, 1.0f0, 2.0f0)
+        @test free isa Float32
+        @test free + 2free / (1 + 2free) ≈ total
+    end
+    @test free_metal_concentration(1.0, 2.0, 0.0) == 1.0
+    @test iszero(free_metal_concentration(-1.0, 2.0, 1.0))
+    @test iszero(particle_scavenging(1.0, -1.0, 0.5, 0.58))
 end

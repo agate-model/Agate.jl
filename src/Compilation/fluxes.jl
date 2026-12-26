@@ -170,16 +170,43 @@ function grouped_terms(groups, targets=Tuple(groups.targets))
     return NamedTuple{targets}(terms)
 end
 
-"""Group rate specifications by process, retaining its name, type and factors on the host."""
-function model_rate_specs_by_process(context::CompileContext)
-    return NamedTuple[
-        (;
-            name=process_id(named),
-            process_type=typeof(named.process),
-            factor_definitions=factors(named),
-            rate_specs=process_rate_specs(named, context),
-        ) for named in values(context.definition.processes)
-    ]
+# Resolve the target once. Read current parameters on each explicit application.
+function _compile_adjustment(named, context)
+    target = only(_realize_participants((named.process.target,), context.layout))
+    index = getproperty(context.layout.input_indices, target.tracer)
+    law = formulation(named)
+    parameters = values(
+        process_parameter_operands(named, context, (target=target.position,))
+    )
+    return function adjust!(state, bgc)
+        current = state[index]
+        args = operand_values(parameters, bgc, ())
+        state[index] = adjusted_value(law, current, args...)
+        return state[index] - current
+    end
+end
+
+"""Keep explicit state changes separate from the continuous rate and diagnostic plans."""
+function model_process_specs(context::CompileContext)
+    rates = NamedTuple[]
+    adjustments = Pair{Symbol,Any}[]
+    for named in values(context.definition.processes)
+        name = process_id(named)
+        if named.process isa StateAdjustment
+            push!(adjustments, name => _compile_adjustment(named, context))
+        else
+            push!(
+                rates,
+                (;
+                    name,
+                    process_type=typeof(named.process),
+                    factor_definitions=factors(named),
+                    rate_specs=process_rate_specs(named, context),
+                ),
+            )
+        end
+    end
+    return rates, (; adjustments...)
 end
 
 """Compile realized process rates into one static equation per requested concrete tracer."""

@@ -66,6 +66,13 @@ Agate.Library.Mortality.linear_loss
 Agate.Library.Remineralization.linear_remineralization
 ```
 
+## Metal binding and scavenging
+
+```@docs
+Agate.Library.Chemistry.free_metal_concentration
+Agate.Library.Chemistry.particle_scavenging
+```
+
 ## Allometry and size-dependent interactions
 
 ```@docs

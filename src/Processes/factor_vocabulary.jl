@@ -177,6 +177,7 @@ struct IvlevGrazing <: AbstractFormulation end
 Select a linear rate law for the enclosing process.
 
 - `Mortality` removes each inventory in proportion to its biomass.
+- `Loss` removes material in proportion to the source pool concentration.
 - `Remineralization` transfers material in proportion to each source concentration.
 - `GrowthRateLimit` sets a ceiling proportional to nonnegative resource availability.
 - `Consumption` applies a consumer-indexed `rate` to each prey link, multiplied by
@@ -218,6 +219,32 @@ struct HeterotrophicConsumption <: AbstractFormulation end
 struct LinearMortality <: AbstractFormulation end
 struct QuadraticMortality <: AbstractFormulation end
 const BuiltinMortality = Union{LinearMortality,QuadraticMortality}
+
+struct LinearLoss <: AbstractFormulation end
+
+"""Particle scavenging of the free metal in a dissolved pool.
+
+`Loss(ParticleScavenging(); source=:metal, particles=:detritus)` reads the
+particle pool without consuming it. By default the rate uses all free metal at
+equilibrium. Add `bindings=(maximum_free_concentration=:limit,)` to cap the
+concentration used in the flux. A zero limit disables scavenging. The limit
+itself does not change the stored concentration.
+"""
+struct ParticleScavenging <: AbstractFormulation end
+
+"""Limit free metal once, retaining the amount bound before the adjustment.
+
+For total metal ``T``, equilibrium free metal ``F(T)`` and the limit
+``F_{\\max}``, the adjusted concentration is
+
+```math
+T' = T - \\max(F(T) - F_{\\max}, 0).
+```
+
+The next application recomputes binding at the new total. It can remove
+additional metal even if no reactions occurred in between.
+"""
+struct FreeMetalCap <: AbstractFormulation end
 
 struct LinearRemineralization <: AbstractFormulation end
 
