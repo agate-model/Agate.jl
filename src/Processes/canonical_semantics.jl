@@ -453,6 +453,13 @@ function process_facts(process::Mortality, id::Symbol, components::NamedTuple)
     return (; plankton_states, state_sets, material_sources, product_targets)
 end
 
+function process_facts(process::Loss, id::Symbol, components::NamedTuple)
+    for (role, names) in pairs(participants(process))
+        _resolve_pool(components, only(names), id, "loss $role")
+    end
+    return NamedTuple()
+end
+
 function process_facts(process::Remineralization, id::Symbol, components::NamedTuple)
     destination = _resolve_product_pool(
         components, process.destination, id, "remineralization destination"

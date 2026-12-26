@@ -226,6 +226,16 @@ function parameter_requirements(process::Mortality{<:BuiltinMortality})
         ),
     )
 end
+parameter_requirements(::LinearLoss) = (ParameterRequirement(:rate; domain=:nonnegative),)
+function parameter_requirements(::ParticleScavenging)
+    return (
+        ParameterRequirement(:rate; domain=:nonnegative),
+        ParameterRequirement(:exponent; domain=:positive),
+        ParameterRequirement(:ligand_concentration; domain=:nonnegative),
+        ParameterRequirement(:stability_constant; domain=:nonnegative),
+        ParameterRequirement(:maximum_free_concentration; domain=:nonnegative),
+    )
+end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)
 end

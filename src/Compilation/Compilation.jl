@@ -22,6 +22,8 @@ using ..Processes:
     NutrientLimitation,
     Consumption,
     Mortality,
+    Loss,
+    participants,
     Remineralization,
     NutrientUptake,
     FactorDriver,
@@ -59,6 +61,7 @@ include("mortality.jl")
 include("growth.jl")
 include("nutrient_uptake.jl")
 include("consumption.jl")
+include("loss.jl")
 include("remineralization.jl")
 
 end # module Compilation

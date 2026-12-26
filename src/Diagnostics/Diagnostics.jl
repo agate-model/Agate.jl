@@ -24,6 +24,7 @@ using ..Processes:
     Mortality,
     Consumption,
     NutrientUptake,
+    Loss,
     Remineralization
 using ..Processes:
     CappedSum, Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
@@ -38,7 +39,7 @@ export biogeochemical_diagnostics, biogeochemical_fields, diagnostic_terms, proc
 export NPP, Photosynthesis, Respiration, GrazingGain, GrazingLoss, MortalityLoss
 export HeterotrophicProduction, GrowthRelease, Biosynthesis, Tendency
 export Light, NutrientLimitation, Temperature, NutrientResponse, QuotaResponse
-export Growth, Grazing, Mortality, Consumption, NutrientUptake, Remineralization
+export Growth, Grazing, Mortality, Consumption, NutrientUptake, Loss, Remineralization
 
 include("box_model.jl")
 include("process_diagnostics.jl")

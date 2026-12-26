@@ -313,6 +313,15 @@ end
     minimum_prey,
 )
 
+@inline process_rate(::LinearLoss, source, rate) = linear_loss(source, rate)
+
+@inline function process_rate(
+    ::ParticleScavenging, source, particles, rate, exponent, ligand, stability, maximum_free
+)
+    free = free_metal_concentration(source, ligand, stability)
+    return particle_scavenging(min(free, maximum_free), particles, rate, exponent)
+end
+
 """Evaluate one linear source remineralization rate."""
 @inline process_rate(::LinearRemineralization, source, coefficient) =
     linear_remineralization(source, coefficient)

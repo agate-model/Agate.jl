@@ -124,6 +124,8 @@ Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
 Agate.Processes.CoupledProduct
+Agate.Processes.Loss
+Agate.Processes.ParticleScavenging
 Agate.Processes.Remineralization
 Agate.Processes.formulation
 Agate.Processes.factors

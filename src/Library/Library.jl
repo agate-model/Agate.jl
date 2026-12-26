@@ -2,6 +2,7 @@
 module Library
 
 include("Allometry/Allometry.jl")
+include("chemistry.jl")
 include("light.jl")
 include("mortality.jl")
 include("nutrients.jl")
@@ -10,6 +11,7 @@ include("remineralization.jl")
 include("temperature.jl")
 
 using .Allometry
+using .Chemistry
 using .Light
 using .Mortality
 using .Nutrients
