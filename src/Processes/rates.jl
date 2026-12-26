@@ -313,6 +313,33 @@ end
     minimum_prey,
 )
 
+@inline process_rate(::LinearLoss, source, rate) = linear_loss(source, rate)
+
+@inline function process_rate(
+    ::ParticleScavenging,
+    source,
+    particles,
+    rate,
+    exponent,
+    ligand,
+    stability,
+    maximum_free=nothing,
+)
+    free = free_metal_concentration(source, ligand, stability)
+    available = isnothing(maximum_free) ? free : min(free, maximum_free)
+    return particle_scavenging(available, particles, rate, exponent)
+end
+
+# A discrete adjustment returns the new concentration in a single application.
+@inline function adjusted_value(::FreeMetalCap, total, ligand, stability, maximum_free)
+    free = free_metal_concentration(total, ligand, stability)
+    free <= maximum_free && return total
+    # Evaluate the original bound inventory directly to avoid cancellation at low ligand.
+    activity = stability * free
+    bound = ligand * (activity / (one(activity) + activity))
+    return min(total, bound + maximum_free)
+end
+
 """Evaluate one linear source remineralization rate."""
 @inline process_rate(::LinearRemineralization, source, coefficient) =
     linear_remineralization(source, coefficient)

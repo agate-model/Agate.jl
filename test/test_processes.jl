@@ -31,6 +31,8 @@ using Agate.Processes:
     NutrientUptake,
     Consumption,
     Mortality,
+    Loss,
+    ParticleScavenging,
     Products,
     CoupledProduct,
     ModelDefinition,
@@ -402,6 +404,9 @@ end
         Q10(:plankton),
         PreferentialGrazing(),
         HeterotrophicConsumption(),
+        Loss(Linear(); source=:D),
+        ParticleScavenging(),
+        Agate.Processes.FreeMetalCap(),
         Mortality(Linear(); plankton=:P),
         Mortality(Quadratic(); plankton=:P, bindings=(minimum_biomass=:floor,)),
         Consumption(Linear(); consumers=:Z, resources=:P),
@@ -417,7 +422,7 @@ end
             :positive
         elseif node isa HeterotrophicConsumption && name === :half_saturation
             :positive
-        elseif name in (:minimum_quota, :maximum_quota, :hill, :sharpness, :q10)
+        elseif name in (:exponent, :minimum_quota, :maximum_quota, :hill, :sharpness, :q10)
             :positive
         elseif name === :reference_temperature
             :finite
@@ -608,6 +613,42 @@ end
         "remineralization source :D",
         "element",
     )
+end
+
+@testset "Loss from a pool" begin
+    decay = Loss(Linear(); source=:D, factors=(temperature=Temperature(Q10()),))
+    definition = ModelDefinition(;
+        components=(D=Pool(:carbon),),
+        processes=(; decay),
+        parameter_definitions=(
+            rate=Parameter(0.1), q10=Parameter(2.0), reference_temperature=Parameter(10.0)
+        ),
+    )
+    test_tendencies(
+        construct(definition), (D=3.0,), (D=-0.6,); auxiliary=(temperature=20.0,)
+    )
+
+    scavenging = Loss(ParticleScavenging(); source=:metal, particles=:detritus)
+    definition = ModelDefinition(;
+        components=(metal=Pool(:iron), detritus=Pool(:carbon)),
+        processes=(; scavenging),
+        parameter_definitions=(
+            rate=Parameter(0.5),
+            exponent=Parameter(0.5),
+            ligand_concentration=Parameter(2.0),
+            stability_constant=Parameter(1.0),
+        ),
+    )
+    model = construct(definition)
+    # At total metal 2, one unit is bound. At 4.5, three units are free.
+    for (metal, flux, specific) in ((0.0, 0.0, 1 / 3), (2.0, 1.0, 0.5), (4.5, 3.0, 2 / 3))
+        state = (; metal, detritus=4.0)
+        test_tendencies(model, state, (metal=-flux, detritus=0.0))
+        @test only(diagnostic_at(model, state, Loss; tracer=:metal, specific=true)) ≈
+            -specific
+    end
+    @test_throws ArgumentError construct(definition; parameter_overrides=(exponent=0.0,))
+    @test_throws ArgumentError Loss(ParticleScavenging(); source=:D, particles=:D)
 end
 
 @testset "Parameter binding behavior and validation" begin

@@ -13,7 +13,9 @@ function specific_rate_roles(
 end
 specific_rate_roles(::BuiltinMortality) = (:inventory,)
 specific_rate_roles(::ConsumptionFormulation) = (:inventory, :consumer)
-specific_rate_roles(::LinearRemineralization) = (:source,)
+function specific_rate_roles(::Union{LinearRemineralization,LinearLoss,ParticleScavenging})
+    return (:source,)
+end
 
 """
     process_specific_rate(formulation, ::Val{Role}, operands...)
@@ -36,8 +38,33 @@ function process_specific_rate end
     f::BuiltinMortality, ::Val{:inventory}, inventory, reference, parameters...
 ) = process_rate(f, one(inventory), reference, parameters...)
 
-@inline process_specific_rate(f::LinearRemineralization, ::Val{:source}, source, rate) =
-    process_rate(f, one(source), rate)
+@inline process_specific_rate(
+    f::Union{LinearRemineralization,LinearLoss}, ::Val{:source}, source, rate
+) = process_rate(f, one(source), rate)
+
+@inline function process_specific_rate(
+    ::ParticleScavenging,
+    ::Val{:source},
+    source,
+    particles,
+    rate,
+    exponent,
+    ligand,
+    stability,
+    maximum_free=nothing,
+)
+    free = free_metal_concentration(source, ligand, stability)
+    # The equilibrium free fraction has a finite limit even in an empty pool.
+    fraction =
+        if source < zero(source) || (!isnothing(maximum_free) && iszero(maximum_free))
+            zero(free)
+        elseif !isnothing(maximum_free) && free > maximum_free
+            maximum_free / source
+        else
+            inv(one(free) + stability * ligand / (one(free) + stability * free))
+        end
+    return particle_scavenging(fraction, particles, rate, exponent)
+end
 
 @inline process_specific_rate(
     f::Union{LinearGrazing,HeterotrophicConsumption},

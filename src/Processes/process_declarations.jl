@@ -486,6 +486,69 @@ Mortality(::Quadratic; kwargs...) = Mortality(QuadraticMortality(); kwargs...)
 
 authored_parameter_bindings(process::Mortality) = process.bindings
 
+"""Remove material from a single pool without a tracked destination.
+
+`Loss(Linear(); source=:D)` removes material at a specific `rate`.
+Other formulations can read additional pools, as in
+`Loss(ParticleScavenging(); source=:FeT, particles=:POC)`.
+Optional `factors` multiply the flux and `bindings` rename its parameters.
+"""
+struct Loss{Formulation<:AbstractFormulation,Inputs<:NamedTuple,Factors<:NamedTuple} <:
+       AbstractProcess
+    formulation::Formulation
+    source::Symbol
+    inputs::Inputs
+    factors::Factors
+    bindings::NamedTuple
+
+    function Loss(
+        formulation::AbstractFormulation;
+        source::Symbol,
+        factors::NamedTuple=NamedTuple(),
+        bindings::NamedTuple=NamedTuple(),
+        inputs...,
+    )
+        pools = _loss_inputs(formulation; inputs...)
+        source in values(pools) &&
+            throw(ArgumentError("loss inputs must differ from the source pool"))
+        factors = _canonical_factors(factors)
+        return new{typeof(formulation),typeof(pools),typeof(factors)}(
+            formulation, source, pools, factors, _canonical_bindings(bindings)
+        )
+    end
+end
+
+Loss(::Linear; kwargs...) = Loss(LinearLoss(); kwargs...)
+_loss_inputs(::LinearLoss) = NamedTuple()
+_loss_inputs(::ParticleScavenging; particles::Symbol) = (; particles)
+authored_parameter_bindings(process::Loss) = process.bindings
+
+"""Declare a discrete change to one pool, invoked explicitly by name.
+
+For example, include `cap=StateAdjustment(FreeMetalCap(); target=:FeT)` in
+`processes` and call [`apply_adjustment!`](@ref Agate.Runtime.apply_adjustment!)
+at the intended reaction boundaries. Adjustments contribute no continuous
+tendencies or rate diagnostics.
+
+Custom formulations implement `parameter_requirements` and
+`Agate.Processes.adjusted_value(formulation, current, parameters...)`.
+Return the new concentration using the parameters in requirement order.
+"""
+struct StateAdjustment{Formulation<:AbstractFormulation} <: AbstractProcess
+    formulation::Formulation
+    target::Symbol
+    bindings::NamedTuple
+
+    function StateAdjustment(
+        formulation::AbstractFormulation; target::Symbol, bindings::NamedTuple=NamedTuple()
+    )
+        return new{typeof(formulation)}(formulation, target, _canonical_bindings(bindings))
+    end
+end
+
+authored_parameter_bindings(process::StateAdjustment) = process.bindings
+participants(process::StateAdjustment) = (target=(process.target,),)
+
 """Transfer material from one or more source pools to a destination of the same element.
 
 Optional multiplicative `factors` scale each source flux before it is subtracted from
@@ -533,7 +596,9 @@ formulation(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}) = node.
 
 """Return the named multiplicative factors attached to a process."""
 factors(::AbstractProcess) = NamedTuple()
-factors(process::Union{Growth,Consumption,Mortality,Remineralization}) = process.factors
+function factors(process::Union{Growth,Consumption,Mortality,Loss,Remineralization})
+    return process.factors
+end
 
 process_products(::AbstractProcess) = nothing
 process_products(process::Union{Growth,Consumption,Mortality}) = process.products
@@ -557,6 +622,9 @@ function participants(process::Consumption)
     return (consumer=process.consumers, resource=process.resources)
 end
 participants(process::Mortality) = (plankton=process.plankton,)
+function participants(process::Loss)
+    return (; source=(process.source,), map(tuple, process.inputs)...)
+end
 function participants(process::Remineralization)
     return (source=process.sources, destination=(_product_pool(process.destination),))
 end
