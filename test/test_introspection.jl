@@ -110,7 +110,7 @@ using Test
         components = (X=Agate.Components.Pool(:carbon), Y=Agate.Components.Pool(:carbon))
         processes = (
             transfer=Agate.Processes.Remineralization(
-                Agate.Processes.LinearRemineralization();
+                Agate.Processes.Linear();
                 sources=:X,
                 destination=:Y,
                 bindings=(rate=(X=:rate,),),

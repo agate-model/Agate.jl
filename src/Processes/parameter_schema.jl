@@ -40,19 +40,37 @@ function ParameterRequirement(
     return ParameterRequirement(name, axes, qualify, domain)
 end
 
-"""Return the parameter requirements in declaration order."""
+"""Return local parameter requirements in declaration order.
+
+Query the process or factor to include requirements selected by its configuration.
+Nested factors, rate limits and products declare their own requirements.
+"""
 parameter_requirements(::AbstractFormulation) = ()
+function parameter_requirements(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit})
+    return parameter_requirements(formulation(node))
+end
 
 """Declare ordering constraints between local requirements as `lower => upper` pairs.
 
 The two requirements must resolve to the same realized one-dimensional participant axis.
 """
 parameter_order_constraints(::AbstractFormulation) = ()
+function parameter_order_constraints(
+    node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}
+)
+    return parameter_order_constraints(formulation(node))
+end
 function parameter_order_constraints(::Union{NormalizedDroop,QuotaRegulatedMonod})
     return (:minimum_quota => :maximum_quota,)
 end
 function parameter_requirements(::FactorizedGrowth)
     return (ParameterRequirement(:maximum_rate, (:plankton,); domain=:nonnegative),)
+end
+function parameter_requirements(::LinearGrowthLimit)
+    return (
+        ParameterRequirement(:uptake_coefficient; domain=:nonnegative),
+        ParameterRequirement(:resource_yield, (:plankton,); domain=:positive),
+    )
 end
 function parameter_requirements(::Photoacclimation{Geider})
     return (
@@ -193,19 +211,16 @@ function parameter_requirements(::HeterotrophicConsumption)
         ParameterRequirement(:assimilation, (:consumer, :resource); domain=:unit_interval),
     )
 end
-function parameter_requirements(::LinearMortality)
+function parameter_requirements(::BuiltinMortality)
     return (
         ParameterRequirement(:rate, (:plankton,); qualify=:plankton, domain=:nonnegative),
     )
 end
-function parameter_requirements(::QuadraticMortality)
+function parameter_requirements(process::Mortality{<:BuiltinMortality})
+    requirements = parameter_requirements(formulation(process))
+    hasproperty(process.bindings, :minimum_biomass) || return requirements
     return (
-        ParameterRequirement(:rate, (:plankton,); qualify=:plankton, domain=:nonnegative),
-    )
-end
-function parameter_requirements(f::ThresholdMortality)
-    return (
-        parameter_requirements(f.formulation)...,
+        requirements...,
         ParameterRequirement(
             :minimum_biomass, (:plankton,); qualify=:plankton, domain=:nonnegative
         ),
@@ -249,7 +264,3 @@ struct ParameterBinding{Axes,AxisComponents}
     parameter::Symbol
     domain::Symbol
 end
-
-_requirement_source(node::Union{AbstractFormulation,Products,CoupledProduct,Growth}) = node
-_requirement_source(process::Consumption{<:PreferentialGrazing}) = process
-_requirement_source(node) = formulation(node)

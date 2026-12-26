@@ -29,7 +29,7 @@ function Agate.ModelFamilies.process_definitions(::AlternativeNPZFamily)
         Agate.ModelFamilies.process_definitions(TestNPZFamily()),
         (
             mortality=Agate.Processes.Mortality(
-                Agate.Processes.LinearMortality();
+                Agate.Processes.Linear();
                 plankton=:P,
                 bindings=(rate=:additional_mortality,),
                 products=:D,

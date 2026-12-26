@@ -1,6 +1,7 @@
 using Agate.Diagnostics:
     NPP, GrowthRelease, Biosynthesis, GrazingLoss, GrazingGain, HeterotrophicProduction
 using Test
+using ForwardDiff
 
 using Agate.Components: Plankton, Pool
 using Agate.Parameters: Parameter
@@ -10,11 +11,11 @@ using Agate.Processes:
     ExternalSource,
     Geider,
     Growth,
+    GrowthRateLimit,
     HeterotrophicConsumption,
     IvlevGrazing,
     Liebig,
-    LinearGrazing,
-    LinearMortality,
+    Linear,
     Monod,
     Mortality,
     ModelDefinition,
@@ -26,7 +27,7 @@ using Agate.Processes:
     PreferentialGrazing,
     Products,
     Q10,
-    QuadraticMortality,
+    Quadratic,
     Temperature,
     Wroblewski1977
 
@@ -76,6 +77,76 @@ end
         )
         model = Agate.Construction.construct(definition)
         test_tendencies(model, (P_1=2.0, DIC=10.0), (P_1=1.0, DIC=-1.0))
+    end
+
+    @testset "Resource ceilings on gross and retained growth" begin
+        function limited_growth(rate_basis; resource=:O2, overrides...)
+            rate_limit = GrowthRateLimit(
+                Linear(); resource, rate_basis, bindings=(uptake_coefficient=:k,)
+            )
+            growth = Growth(;
+                plankton=:B,
+                reference_resource=:DOC,
+                factors=(temperature=Temperature(Q10()),),
+                rate_limit,
+                products=:DIC,
+            )
+            definition = ModelDefinition(;
+                components=(
+                    B=singleton_plankton(;
+                        states=(carbon=:carbon,), reference_state=:carbon
+                    ),
+                    DOC=Pool(:carbon),
+                    DIC=Pool(:carbon),
+                    O2=Pool(:oxygen),
+                ),
+                processes=(; growth),
+                parameter_definitions=(
+                    maximum_rate=Parameter(2.0),
+                    product_fraction=Parameter(0.75),
+                    q10=Parameter(2.0),
+                    reference_temperature=Parameter(20.0),
+                    k=Parameter(2.0),
+                    resource_yield=Parameter(0.5),
+                ),
+            )
+            return Agate.Construction.construct(
+                definition; parameter_overrides=(; overrides...)
+            )
+        end
+        state = (B_1=2.0, DOC=10.0, DIC=0.0, O2=0.25)
+        auxiliary = (temperature=30.0,)
+        for (basis, uptake) in ((:gross, 0.5), (:retained, 2.0))
+            model = limited_growth(basis)
+            expected = (B_1=uptake / 4, DOC=-uptake, DIC=3uptake / 4, O2=0.0)
+            test_tendencies(model, state, expected; auxiliary)
+            @test only(diagnostic_at(model, state, Temperature; auxiliary)) == 2
+            @test only(
+                diagnostic_at(model, state, Biosynthesis; auxiliary, specific=true)
+            ) ≈ uptake / 8
+            @test all(iszero, model_tendencies(model, (; state..., O2=-1.0); auxiliary))
+            @test model_tendencies(model, (; state..., O2=5.0); auxiliary).B_1 == 2
+        end
+        released = limited_growth(:gross; product_fraction=1.0)
+        @test model_tendencies(released, state; auxiliary).DIC == 0.5
+        zero_retention = limited_growth(:retained; product_fraction=1.0)
+        active = Agate.Runtime.active_parameters(zero_retention; product_fraction=(:B_1,))
+        # At full release even nested AD perturbations must leave all fluxes zero.
+        fraction = ForwardDiff.Dual(1.0, 1.0)
+        for value in (1.0, fraction, ForwardDiff.Dual(fraction, one(fraction)))
+            model = Agate.Runtime.parameterized(
+                zero_retention, [value]; active_parameters=active
+            )
+            @test all(iszero, model_tendencies(model, state; auxiliary))
+        end
+        @test_throws ArgumentError limited_growth(:gross; resource=:B)
+        @test_throws ArgumentError GrowthRateLimit(
+            Linear(); resource=:O2, rate_basis=:other
+        )
+        retained = GrowthRateLimit(Linear(); resource=:O2, rate_basis=:retained)
+        @test_throws ArgumentError Growth(;
+            plankton=:B, reference_resource=:DOC, rate_limit=retained
+        )
     end
 
     @testset "Parker and Monod share a positive half-saturation" begin
@@ -142,12 +213,15 @@ end
             phosphorus_supply=phosphorus;
             factors=(; nutrients),
             nitrite=Pool(:nitrogen),
+            rate_limit=nothing,
+            parameters=(;),
         )
             growth = Growth(;
                 plankton=:P,
                 reference_resource=:DIC,
                 additional_resources=(nitrogen=supply, phosphorus=phosphorus_supply),
                 factors,
+                rate_limit,
             )
             return ModelDefinition(;
                 components=(
@@ -171,6 +245,7 @@ end
                     ammonium_half_saturation=Parameter(1.0),
                     oxidised_half_saturation=Parameter(2.0),
                     inhibition=Parameter(log(4 / 3)),
+                    parameters...,
                 ),
             )
         end
@@ -198,6 +273,19 @@ end
         test_tendencies(reordered, state, model_tendencies(model, state))
         starved = merge(state, (NH4=0.0, NO2=0.0, NO3=0.0))
         @test all(iszero, model_tendencies(model, starved))
+        # Halving gross growth must halve every withdrawal without changing source shares.
+        limited = Agate.Construction.construct(
+            definition(;
+                rate_limit=GrowthRateLimit(Linear(); resource=:DIC),
+                parameters=(
+                    uptake_coefficient=Parameter(0.08), resource_yield=Parameter(0.5)
+                ),
+            ),
+        )
+        test_tendencies(limited, state, map(x -> x / 2, model_tendencies(model, state)))
+        @test all(iszero, model_tendencies(limited, starved))
+        @test diagnostic_at(limited, state, Agate.Processes.AbstractFactor) == factors
+
         ammonium = merge(starved, (NH4=1.0,))
         test_tendencies(model, ammonium, (P_1=1.0, NH4=-0.25, NO2=0.0, NO3=0.0))
         nitrate = merge(starved, (NO3=2.0,))
@@ -617,7 +705,7 @@ end
         )
         processes = (
             mortality=Mortality(
-                LinearMortality();
+                Linear();
                 plankton=:P,
                 bindings=(rate=:mortality_rate,),
                 products=Products((organic=(carbon=:DOC, nitrogen=:DON, phosphorus=:DOP),)),
@@ -684,8 +772,7 @@ end
 
         # Match reference-state loss intensity (0.1). The quadratic case then
         # verifies that every state uses carbon intensity, not its own inventory squared.
-        for (formulation, mortality_rate) in
-            ((LinearMortality(), 0.1), (QuadraticMortality(), 0.01))
+        for (formulation, mortality_rate) in ((Linear(), 0.1), (Quadratic(), 0.01))
             mortality = Mortality(
                 formulation;
                 plankton=:P,
@@ -817,7 +904,7 @@ end
     )
 
     mortality = Mortality(
-        LinearMortality(); plankton=(:P1, :P2), products, bindings=(rate=:mortality_rate,)
+        Linear(); plankton=(:P1, :P2), products, bindings=(rate=:mortality_rate,)
     )
     test_tendencies(
         build(mortality, (mortality_rate=Parameter(0.1),)),
@@ -827,7 +914,7 @@ end
 
     @test_throws r"fixed composition" build(
         Consumption(
-            LinearGrazing();
+            Linear();
             consumers=:Z,
             resources=(:P1, :P2),
             unassimilated_products=products,
@@ -866,9 +953,7 @@ end
         components,
         processes=(
             transfer=Mortality(
-                LinearMortality();
-                plankton=(:P1, :P2),
-                products=Products((organic=(carbon=:DOC,),)),
+                Linear(); plankton=(:P1, :P2), products=Products((organic=(carbon=:DOC,),))
             ),
         ),
         parameter_definitions=(p2_n2c=Parameter(0.2), mortality_rate=Parameter(0.1)),
@@ -957,7 +1042,7 @@ end
             (maximum_rate=Parameter(1.0), ivlev_coefficient=Parameter(0.5)),
             1 - exp(-1.0),
         ),
-        (LinearGrazing(), (rate=Parameter(1.0),), 2.0),
+        (Linear(), (rate=Parameter(1.0),), 2.0),
     )
         definition = ModelDefinition(;
             components,
@@ -1043,7 +1128,7 @@ end
     )
     products = Products((organic=(; carbon=:DOC, nitrogen, silicon=:opal),))
     grazing = Consumption(
-        LinearGrazing();
+        Linear();
         consumers=:Z,
         resources=(:P, :Q),
         assimilation_basis=:consumer,
@@ -1087,6 +1172,6 @@ end
         )
     end
     @test_throws ArgumentError Consumption(
-        LinearGrazing(); consumers=:Z, resources=:P, assimilation_basis=:consumer
+        Linear(); consumers=:Z, resources=:P, assimilation_basis=:consumer
     )
 end

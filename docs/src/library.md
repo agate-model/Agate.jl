@@ -23,6 +23,7 @@ implements photoinhibition and compares growth under different irradiances.
 ## Nutrient responses
 
 ```@docs
+Agate.Library.Nutrients.linear_uptake
 Agate.Library.Nutrients.monod_limitation
 Agate.Library.Nutrients.wroblewski1977_limitation
 Agate.Library.Nutrients.parker1993_limitation
@@ -58,9 +59,10 @@ Agate.Processes.HeterotrophicConsumption
 
 ## Mortality and remineralization
 
+See [`Agate.Processes.Mortality`](@ref) for linear and quadratic losses across inventories.
+
 ```@docs
 Agate.Library.Mortality.linear_loss
-Agate.Processes.QuadraticMortality
 Agate.Library.Remineralization.linear_remineralization
 ```
 

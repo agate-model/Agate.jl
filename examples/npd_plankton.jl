@@ -7,14 +7,7 @@
 using Agate
 using Agate.Components: Plankton, Pool
 using Agate.Processes:
-    Growth,
-    Light,
-    Smith,
-    Monod,
-    NutrientResponse,
-    Mortality,
-    LinearMortality,
-    ModelDefinition
+    Growth, Light, Smith, Monod, NutrientResponse, Mortality, Linear, ModelDefinition
 using Agate.Parameters: Parameter
 using Agate.Construction: construct
 using Agate.Integrations: NPDPlankton
@@ -51,10 +44,7 @@ growth = Growth(;
     ),
 )
 mortality = Mortality(
-    LinearMortality();
-    plankton=:P,
-    products=:dissolved_waste,
-    bindings=(; rate=:mortality_rate),
+    Linear(); plankton=:P, products=:dissolved_waste, bindings=(; rate=:mortality_rate)
 )
 nothing #hide
 

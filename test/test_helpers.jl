@@ -263,7 +263,7 @@ function npd_test_definition()
             ),
         ),
         mortality=P.Mortality(
-            P.LinearMortality();
+            P.Linear();
             plankton=:P,
             bindings=(rate=:mortality_rate,),
             products=P.Products(
@@ -276,7 +276,7 @@ function npd_test_definition()
             ),
         ),
         remineralization=P.Remineralization(
-            P.LinearRemineralization();
+            P.Linear();
             sources=:DOM,
             destination=:NH₄,
             bindings=(rate=:remineralization_rate,),

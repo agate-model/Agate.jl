@@ -11,9 +11,8 @@ using ..Processes:
     Smith,
     Monod,
     PreferentialGrazing,
-    LinearMortality,
-    QuadraticMortality,
-    LinearRemineralization
+    Linear,
+    Quadratic
 
 import ..ModelFamilies: component_definitions, process_definitions, plankton_roles
 import ..Construction: family_id
@@ -71,7 +70,7 @@ const ONYX_PROCESSES = (
         unassimilated_products=:D,
     ),
     linear_mortality_P=Mortality(
-        LinearMortality();
+        Linear();
         plankton=:P,
         bindings=(rate=:linear_mortality,),
         products=Products(
@@ -79,7 +78,7 @@ const ONYX_PROCESSES = (
         ),
     ),
     linear_mortality_Z=Mortality(
-        LinearMortality();
+        Linear();
         plankton=:Z,
         bindings=(rate=:linear_mortality,),
         products=Products(
@@ -87,7 +86,7 @@ const ONYX_PROCESSES = (
         ),
     ),
     quadratic_mortality_Z=Mortality(
-        QuadraticMortality();
+        Quadratic();
         plankton=:Z,
         bindings=(rate=:quadratic_mortality,),
         products=Products(
@@ -95,10 +94,7 @@ const ONYX_PROCESSES = (
         ),
     ),
     remineralization_D=Remineralization(
-        LinearRemineralization();
-        sources=:D,
-        destination=:N,
-        bindings=(rate=:detritus_remineralization,),
+        Linear(); sources=:D, destination=:N, bindings=(rate=:detritus_remineralization,)
     ),
 )
 

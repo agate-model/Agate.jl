@@ -3,8 +3,18 @@
 module Nutrients
 
 export monod_limitation, wroblewski1977_limitation, liebig_minimum, frank_tnorm
+export linear_uptake
 export parker1993_limitation
 export normalized_droop_limitation, quota_uptake_regulation
+
+"""
+    linear_uptake(resource, uptake_coefficient)
+
+Return potential uptake per unit biomass as ``k \\max(0, R)``, where ``R`` is the
+resource concentration and ``k`` is the uptake coefficient.
+"""
+@inline linear_uptake(resource, uptake_coefficient) =
+    uptake_coefficient * max(zero(resource), resource)
 
 """
     monod_limitation(R, K)

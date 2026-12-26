@@ -85,7 +85,7 @@ end
     @test only(events).rate(bgc, model_inputs(bgc, state)) == 1.0
     # Preserve both events within one process and across separately named processes.
     decay = Agate.Processes.Remineralization(
-        Agate.Processes.LinearRemineralization();
+        Agate.Processes.Linear();
         sources=:source,
         destination=:sink,
         bindings=(rate=(source=:transfer_rate,),),
