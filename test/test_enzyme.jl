@@ -61,7 +61,13 @@ end
     fd = input_finite_difference(diagnostic, p0; steps)
     @test length(grad) == length(active)
     @test all(isfinite, grad)
+    @test all(x -> !iszero(x), fd)
     @test all(isapprox.(grad, fd; rtol=1e-4, atol=1e-10))
+
+    invalid = copy(p0)
+    invalid[end] = 1.1
+    @test_throws r"assimilation_matrix.*unit_interval" diagnostic(invalid)
+    @test_throws r"assimilation_matrix.*unit_interval" reverse_gradient(diagnostic, invalid)
 end
 
 @testset "Retained growth gradients at zero capacity and under resource limitation" begin
