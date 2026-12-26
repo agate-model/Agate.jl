@@ -346,14 +346,9 @@ function _validate_runtime_selection(bgc, checked, runtime)
             )
         end
     end
-
-    # Align target metadata with the map and source axes before iterating.
-    # Dynamic metadata lookups in this loop can fail during Enzyme reverse mode.
-    names = keys(runtime.map)
-    isempty(names) && return nothing
-    targets = _parameter_metadata(bgc, names)
-    selections = zip(names, values(runtime.map), values(runtime.axes), values(targets))
-    for (name, selection, source, target) in selections
+    for (name, selection) in pairs(runtime.map)
+        source = getproperty(runtime.axes, name)
+        target = _parameter_metadata(bgc, name)
         if source !== target && !_compatible_selection(source, target, selection)
             throw(ArgumentError("reselect active parameter :$name on the target model"))
         end
@@ -488,14 +483,10 @@ function _active_parameter_entry!(labels, values, name, value, metadata, indices
     end
 end
 
-@inline function _parameter_metadata(bgc, selection::Union{Symbol,Tuple})
+function _parameter_metadata(bgc, name::Symbol)
     metadata = getproperty(bgc, :metadata)
     metadata === nothing && throw(ArgumentError("Model has no parameter metadata."))
     axes = metadata.parameter_axes
-    names = selection isa Symbol ? (selection,) : selection
-    for name in names
-        hasproperty(axes, name) ||
-            throw(ArgumentError("Unknown active parameter path: $name."))
-    end
-    return axes[selection]
+    hasproperty(axes, name) || throw(ArgumentError("Unknown active parameter path: $name."))
+    return getproperty(axes, name)
 end

@@ -67,6 +67,7 @@ end
     invalid = copy(p0)
     invalid[end] = 1.1
     @test_throws r"assimilation_matrix.*unit_interval" diagnostic(invalid)
+    @test_throws r"assimilation_matrix.*unit_interval" reverse_gradient(diagnostic, invalid)
 end
 
 @testset "Retained growth gradients at zero capacity and under resource limitation" begin
