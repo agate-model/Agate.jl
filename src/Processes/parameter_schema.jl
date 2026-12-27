@@ -95,6 +95,8 @@ function parameter_requirements(process::Growth)
         ParameterRequirement(:product_fraction, (:plankton,); domain=:unit_interval),
     )
 end
+parameter_requirements(factor::Threshold) = map(ParameterRequirement, keys(factor.any_of))
+
 function parameter_requirements(::Smith)
     return (ParameterRequirement(:alpha, (:plankton,); domain=:nonnegative),)
 end
@@ -249,7 +251,7 @@ end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)
 end
-function parameter_requirements(target::CoupledProduct)
+function parameter_requirements(target::Union{CoupledProduct,FluxCoupling})
     return map(keys(authored_parameter_bindings(target))) do name
         return ParameterRequirement(
             name; domain=name === :fraction ? :unit_interval : :nonnegative

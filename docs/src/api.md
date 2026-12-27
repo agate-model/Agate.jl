@@ -114,6 +114,7 @@ Agate.Processes.GrowthRateLimit
 Agate.Processes.ExternalSource
 Agate.Processes.Photoacclimation
 Agate.Processes.Light
+Agate.Processes.Threshold
 Agate.Processes.NutrientResponse
 Agate.Processes.QuotaResponse
 Agate.Processes.NutrientLimitation
@@ -124,6 +125,7 @@ Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
 Agate.Processes.CoupledProduct
+Agate.Processes.FluxCoupling
 Agate.Processes.Loss
 Agate.Processes.ParticleScavenging
 Agate.Processes.Remineralization

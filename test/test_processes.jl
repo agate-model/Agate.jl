@@ -26,6 +26,7 @@ using Agate.Processes:
     Light,
     NutrientLimitation,
     Temperature,
+    Threshold,
     NutrientResponse,
     QuotaResponse,
     NutrientUptake,
@@ -35,6 +36,7 @@ using Agate.Processes:
     ParticleScavenging,
     Products,
     CoupledProduct,
+    FluxCoupling,
     ModelDefinition,
     formulation,
     HeterotrophicConsumption,
@@ -339,6 +341,38 @@ end
         bgc, [0.9]; active_parameters=active
     )
 
+    # PAR and the nested nutrient response scale only the oxygen gain.
+    function routed_growth(factor)
+        oxygen = FluxCoupling(
+            gains=(O2=:oxygen_per_nitrogen,), factors=(environment=factor,)
+        )
+        growth = Growth(;
+            plankton=:P,
+            reference_resource=:N,
+            couplings=(N=oxygen,),
+            bindings=(maximum_rate=:growth_capacity,),
+        )
+        return ModelDefinition(;
+            components=(; definition.components..., O2=Pool(:oxygen)),
+            processes=(; growth),
+            parameter_definitions=(;
+                definition.parameter_definitions..., oxygen_per_nitrogen=Parameter(1.5)
+            ),
+        )
+    end
+    coupled = routed_growth(composite)
+    model = construct(coupled)
+    @test auxiliary_field_names(model) == [:PAR]
+    test_tendencies(model, (; state..., O2=0.0), (N=-6.0, P_1=6.0, O2=3.6); auxiliary)
+    @test_throws ArgumentError construct(coupled; parameter_overrides=(minimum_scale=0.9,))
+
+    missing_pool = Threshold(>; any_of=(missing=:critical,))
+    test_construction_error(routed_growth(missing_pool), "unknown component", ":missing")
+    test_construction_error(
+        routed_growth(MissingProcessRequirementFactor()),
+        "unqualified process parameter requirement :unavailable_rate",
+    )
+
     invalid_requirement = np_growth_definition(
         1.0; factors=(bad=MissingProcessRequirementFactor(),)
     )
@@ -520,6 +554,72 @@ end
     )
     @test_throws ArgumentError CoupledProduct(:P; divert_to=:bound)
     @test_throws ArgumentError CoupledProduct(:P; losses=(C=:ratio,), gains=(C=:ratio,))
+end
+
+@testset "Conditional remineralization and product routing" begin
+    acceptors = (O2=:oxygen_critical, NO3=:nitrate_critical)
+    @test_throws ArgumentError Threshold(==; any_of=acceptors)
+    @test_throws ArgumentError Threshold(>; any_of=(;))
+    oxygen(op) = (oxygen=Threshold(op; any_of=(O2=:oxygen_critical,)),)
+    for op in (>, >=, <, <=)
+        law = formulation(oxygen(op).oxygen)
+        @test Agate.Processes.factor_value(law, 6.0f0, 6.0f0) === Float32(op(6, 6))
+    end
+    function turnover(source, destination, thresholds)
+        return Agate.Processes.Remineralization(
+            Linear();
+            sources=source,
+            destination,
+            factors=(acceptor=Threshold(>=; any_of=thresholds),),
+            bindings=(rate=:turnover_rate,),
+        )
+    end
+    phosphate = CoupledProduct(
+        :PO4;
+        couplings=(
+            oxic=FluxCoupling(; losses=(O2=:oxygen_ratio,), factors=oxygen(>)),
+            anoxic=FluxCoupling(;
+                losses=(NO3=:nitrate_ratio,), gains=(ALK=:nitrate_ratio,), factors=oxygen(<)
+            ),
+        ),
+    )
+    ammonium = CoupledProduct(:NH4; factors=oxygen(>=))
+    components = (
+        DOP=Pool(:phosphorus),
+        PO4=Pool(:phosphorus),
+        DON=Pool(:nitrogen),
+        NH4=Pool(:nitrogen),
+        NO3=Pool(:nitrogen),
+        O2=Pool(:oxygen),
+        ALK=Pool(:alkalinity),
+    )
+    processes = (
+        phosphorus=turnover(:DOP, phosphate, acceptors),
+        nitrogen=turnover(:DON, ammonium, reverse(acceptors)),
+    )
+    parameters = (
+        turnover_rate=Parameter(0.5),
+        oxygen_critical=Parameter(6.0),
+        nitrate_critical=Parameter(0.01),
+        oxygen_ratio=Parameter(4.0),
+        nitrate_ratio=Parameter(2.0),
+    )
+    definition = ModelDefinition(; components, processes, parameter_definitions=parameters)
+    model = construct(definition)
+    state = (DOP=2.0, PO4=0.0, DON=6.0, NH4=3.0, NO3=0.0, O2=6.0, ALK=0.0)
+    # At the oxygen threshold turnover continues without either acceptor debit.
+    expected = (DOP=-1.0, PO4=1.0, DON=-3.0, NH4=3.0, NO3=0.0, O2=0.0, ALK=0.0)
+    test_tendencies(model, state, expected)
+    oxic = test_tendencies(model, (; state..., O2=7.0), (; expected..., O2=-4.0))
+    @test model_tendencies(model, (; state..., O2=7.0, NO3=1.0)) == oxic
+    low = (; state..., O2=5.0, NO3=0.01)
+    test_tendencies(model, low, (; expected..., NH4=0.0, NO3=-2.0, ALK=2.0))
+    @test only(diagnostic_at(model, low, :phosphorus; tracer=:NO3)) ≈ -2.0
+    depleted = (; low..., NO3=0.009)
+    @test all(iszero, model_tendencies(model, depleted))
+    active = Agate.Runtime.active_parameters(model; oxygen_critical=true)
+    shifted = Agate.Runtime.parameterized(model, [4.0]; active_parameters=active)
+    @test model_tendencies(shifted, depleted) == oxic
 end
 
 @testset "Authored process validation" begin

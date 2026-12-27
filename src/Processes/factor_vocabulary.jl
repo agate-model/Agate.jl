@@ -433,6 +433,38 @@ end
 
 authored_parameter_bindings(factor::Temperature) = factor.bindings
 
+struct ThresholdComparison{Comparison} <: AbstractFormulation end
+
+"""
+    Threshold(comparison; any_of)
+
+Multiply by one if any named pool meets its threshold and by zero otherwise.
+Use `>`, `>=`, `<` or `<=`. Each entry in `any_of` binds a pool to a scalar
+threshold parameter in that pool's units. Separate factors multiply, so all
+of their conditions must hold. The switch is discontinuous at the threshold.
+
+```julia
+Threshold(>; any_of=(O2=:critical_oxygen,))
+Threshold(>=; any_of=(O2=:critical_oxygen, NO3=:critical_nitrate))
+```
+"""
+struct Threshold{Comparison} <: AbstractFactor
+    formulation::ThresholdComparison{Comparison}
+    any_of::NamedTuple
+
+    function Threshold(comparison; any_of::NamedTuple)
+        any(op -> comparison === op, (>, >=, <, <=)) ||
+            throw(ArgumentError("threshold comparison must be >, >=, < or <="))
+        !isempty(any_of) && all(value -> value isa Symbol, values(any_of)) ||
+            throw(ArgumentError("any_of must bind one or more pools to parameter Symbols"))
+        return new{comparison}(
+            ThresholdComparison{comparison}(), _canonical_namedtuple(any_of)
+        )
+    end
+end
+
+authored_parameter_bindings(factor::Threshold) = factor.any_of
+
 function _canonical_namedtuple(values::NamedTuple)
     names = sort!(collect(keys(values)); by=String)
     return NamedTuple{Tuple(names)}(Tuple(getproperty(values, name) for name in names))
@@ -554,6 +586,7 @@ Inputs are evaluated in declaration order, followed by the single tuple of neste
 `factor_subfactors` (if present) and then factor-owned `parameter_requirements` in schema order.
 """
 factor_inputs(::AbstractFactor) = ()
+factor_inputs(factor::Threshold) = map(FactorComponent, keys(factor.any_of))
 factor_inputs(factor::Light) = (FactorDriver(factor.driver),)
 function factor_inputs(factor::Light{<:Union{Smith,Geider}})
     return (FactorDriver(factor.driver), FactorProcessRequirement(:maximum_rate))

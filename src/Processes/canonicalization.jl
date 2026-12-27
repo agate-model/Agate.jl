@@ -14,6 +14,11 @@ function _canonicalize_process(id::Symbol, process, components::NamedTuple)
     isempty(missing_names) ||
         throw(ArgumentError("process :$id references unknown components $missing_names"))
     semantic_facts = process_facts(process, id, components)
+    for (source, coupling) in pairs(_flux_couplings(process))
+        source in _coupling_sources(process) ||
+            throw(ArgumentError("process :$id has no coupling source :$source"))
+        _validate_coupled_pools(components, coupling, id)
+    end
     for (name, factor) in pairs(factors(process))
         _validate_factor_for_process(id, process, factor, components, (:factors, name))
     end
@@ -53,6 +58,9 @@ function _canonical_driver_identities(processes::NamedTuple)
         union!(identities, _process_drivers(named.process))
         for factor in values(factors(named))
             _collect_driver_identities!(identities, factor)
+        end
+        for entry in _route_factors(named)
+            _collect_driver_identities!(identities, entry.factor)
         end
     end
     sort!(identities; by=String)
@@ -105,13 +113,14 @@ function _resolve_binding_target(
     return parameter, true, keys(value)
 end
 
-function _collect_process_parameter_uses(processes::NamedTuple)
+function _collect_process_parameter_uses(processes::NamedTuple, components)
     uses = Any[]
     seen = Set{Any}()
     names = keys(processes)
     refs = NamedTuple{names}(
         Tuple(
-            _collect_process_binding_refs!(uses, seen, named) for named in values(processes)
+            _collect_process_binding_refs!(uses, seen, named, components) for
+            named in values(processes)
         ),
     )
     return uses, refs
@@ -337,7 +346,9 @@ function canonicalize_model(definition::ModelDefinition)
     parameter_definitions, dependency_names = _resolve_parameter_definitions(
         definition.parameter_definitions
     )
-    uses, binding_refs = _collect_process_parameter_uses(canonical_processes)
+    uses, binding_refs = _collect_process_parameter_uses(
+        canonical_processes, definition.components
+    )
     composition_refs = _append_component_composition_uses!(uses, definition.components)
     bindings = _resolve_parameter_bindings(uses, parameter_definitions, dependency_names)
     bound_processes = _attach_binding_refs(canonical_processes, binding_refs)
@@ -345,7 +356,7 @@ function canonicalize_model(definition::ModelDefinition)
         definition.components,
         bound_processes,
         parameter_definitions,
-        _canonical_driver_identities(canonical_processes),
+        _canonical_driver_identities(bound_processes),
         bindings,
         composition_refs,
     )

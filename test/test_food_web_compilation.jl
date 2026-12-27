@@ -16,6 +16,7 @@ using Agate.Processes:
     NutrientResponse,
     Temperature,
     Consumption,
+    FluxCoupling,
     Grazing,
     Smith,
     Monod,
@@ -345,6 +346,7 @@ end
         POM_1=Pool(:nitrogen),
         POM_2=Pool(:nitrogen),
         POM_3=Pool(:nitrogen),
+        O2=Pool(:oxygen),
         B=nitrogen_plankton([0.8]),
     )
     processes = (
@@ -352,6 +354,7 @@ end
             HeterotrophicConsumption();
             consumers=:B,
             resources=(:POM_1, :POM_2, :POM_3),
+            couplings=(POM_2=FluxCoupling(losses=(O2=:oxygen_per_nitrogen,)),),
             bindings=(
                 maximum_rate=:maximum_consumption_rate,
                 half_saturation=:pom_half_saturation,
@@ -366,6 +369,7 @@ end
         pom_half_saturation=Parameter(NoDefault()),
         substrate_preference_matrix=Parameter(NoDefault()),
         bacterial_assimilation=Parameter(NoDefault()),
+        oxygen_per_nitrogen=Parameter(NoDefault()),
     )
     definition = ModelDefinition(; components, processes, parameter_definitions)
     base_overrides = (
@@ -373,15 +377,17 @@ end
         pom_half_saturation=reshape([1.0, 3.0, 7.0], 1, 3),
         substrate_preference_matrix=ones(1, 3),
         bacterial_assimilation=reshape([0.2, 0.4, 0.8], 1, 3),
+        oxygen_per_nitrogen=2.0,
     )
     bgc = construct(definition; parameter_overrides=base_overrides)
 
-    state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, B_1=1.0)
+    state = (N=0.0, POM_1=1.0, POM_2=1.0, POM_3=1.0, O2=1.0, B_1=1.0)
     expected = (POM_1=-21 / 26, POM_2=-7 / 26, POM_3=-3 / 26, B_1=47 / 130, N=54 / 65)
     t = test_tendencies(bgc, state, expected)
     @test initial_rhs(ode_problem(bgc, state, 1.0)) ≈ collect(values(t))
     @test -(t.POM_1 + t.POM_2 + t.POM_3) < 2.0
-    @test isapprox(sum(values(t)), 0.0; atol=1e-14)
+    @test isapprox(t.POM_1 + t.POM_2 + t.POM_3 + t.B_1 + t.N, 0.0; atol=1e-14)
+    @test t.O2 ≈ 2 * t.POM_2
 
     preferred = construct(
         definition;
@@ -401,7 +407,7 @@ end
     derived = ModelDefinition(; components, processes, parameter_definitions=inputs)
     @test model_tendencies(construct(derived), state) == model_tendencies(preferred, state)
 
-    zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, B_1=1.0)
+    zero_state = (N=0.0, POM_1=0.0, POM_2=0.0, POM_3=0.0, O2=1.0, B_1=1.0)
     @test all(iszero, values(model_tendencies(bgc, zero_state)))
 end
 

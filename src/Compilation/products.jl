@@ -10,16 +10,31 @@ end
 
 # Accumulate routes before forming the static tuple for each rate. The operands
 # keep their concrete types in Weight without specializing these setup loops on each index.
-function _append_product_routes!(routes, target::Symbol, refs, context, operands)
+function _append_product_routes!(
+    routes, target::Symbol, refs, named, context, positions, operands
+)
     @nospecialize operands
     push!(routes, _scalar_component_target(context.layout, target) => Weight{1}(operands))
     return nothing
 end
 
-function _append_product_routes!(routes, target::CoupledProduct, refs, context, operands)
+function _route_operands(named, context, positions, refs, operands)
     @nospecialize operands
+    isempty(refs.factor_indices) && return operands
+    weights = map(refs.factor_indices) do i
+        entry = named.binding_refs.route_factors[i]
+        return _factor_op(context, named, entry.factor, entry.bindings, positions)
+    end
+    return (operands..., weights...)
+end
+
+function _append_product_routes!(
+    routes, target::CoupledProduct, refs, named, context, positions, operands
+)
+    @nospecialize operands
+    operands = _route_operands(named, context, positions, refs, operands)
     pool(name) = _scalar_component_target(context.layout, name)
-    if isnothing(target.fraction)
+    if isnothing(refs.fraction)
         push!(routes, pool(target.pool) => Weight{1}(operands))
     else
         fraction = parameter_operand(refs.fraction, context)
@@ -28,9 +43,29 @@ function _append_product_routes!(routes, target::CoupledProduct, refs, context, 
         operands = (operands..., fraction)
         push!(routes, pool(target.divert_to) => Weight{1}(operands))
     end
-    for (sign, targets) in ((1, target.gains), (-1, target.losses)), name in keys(targets)
-        ratio = parameter_operand(refs[Symbol(:ratio_, name)], context)
-        push!(routes, pool(name) => Weight{sign}((operands..., ratio)))
+    _append_coupled_routes!(routes, refs, context, operands)
+    for group in refs.groups
+        weighted = _route_operands(named, context, positions, group, operands)
+        _append_coupled_routes!(routes, group, context, weighted)
+    end
+    return nothing
+end
+
+function _append_flux_coupling!(routes, named, context, source, positions, operands=())
+    @nospecialize operands
+    hasproperty(named.binding_refs, :couplings) || return nothing
+    refs = get(named.binding_refs.couplings, source, nothing)
+    isnothing(refs) && return nothing
+    weighted = _route_operands(named, context, positions, refs, operands)
+    return _append_coupled_routes!(routes, refs, context, weighted)
+end
+
+function _append_coupled_routes!(routes, refs, context, operands)
+    @nospecialize operands
+    for route in refs.routes
+        pool = _scalar_component_target(context.layout, route.pool)
+        ratios = map(ref -> parameter_operand(ref, context), route.ratios)
+        push!(routes, pool => Weight{route.sign}((operands..., ratios...)))
     end
     return nothing
 end
@@ -54,7 +89,9 @@ function _append_element_routes!(
         fraction = get(fractions, product, remainder)
         refs = named.binding_refs.products.couplings[product][element]
         operands = isnothing(fraction) ? suffix : (fraction, suffix...)
-        _append_product_routes!(routes, targets[element], refs, context, operands)
+        _append_product_routes!(
+            routes, targets[element], refs, named, context, axis_positions, operands
+        )
     end
     return nothing
 end

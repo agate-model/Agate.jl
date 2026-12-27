@@ -19,6 +19,15 @@ every built-in factor formulation.
 """
 function factor_value end
 
+# Factor inputs precede parameter values in the same canonical pool order.
+@inline function factor_value(
+    ::ThresholdComparison{Comparison}, args::Vararg{Any,N}
+) where {Comparison,N}
+    count = N ÷ 2
+    active = any(i -> Comparison(args[i], args[count + i]), 1:count)
+    return ifelse(active, one(first(args)), zero(first(args)))
+end
+
 @inline factor_value(::Smith, light, maximum_rate, alpha) =
     smith_light_limitation(light, alpha, maximum_rate)
 

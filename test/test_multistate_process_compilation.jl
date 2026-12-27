@@ -9,6 +9,7 @@ using Agate.Processes:
     CappedSum,
     Consumption,
     ExternalSource,
+    FluxCoupling,
     Geider,
     Growth,
     GrowthRateLimit,
@@ -215,6 +216,7 @@ end
             nitrite=Pool(:nitrogen),
             rate_limit=nothing,
             parameters=(;),
+            couplings=(;),
         )
             growth = Growth(;
                 plankton=:P,
@@ -222,6 +224,7 @@ end
                 additional_resources=(nitrogen=supply, phosphorus=phosphorus_supply),
                 factors,
                 rate_limit,
+                couplings,
             )
             return ModelDefinition(;
                 components=(
@@ -236,6 +239,7 @@ end
                     NO3=Pool(:nitrogen),
                     PO4=Pool(:phosphorus),
                     DOP=Pool(:phosphorus),
+                    ALK=Pool(:alkalinity),
                 ),
                 processes=(; growth),
                 parameter_definitions=(
@@ -250,7 +254,7 @@ end
             )
         end
         model = Agate.Construction.construct(definition())
-        state = (P_1=2.0, DIC=10.0, NH4=1.0, NO2=2.0, NO3=6.0, PO4=1.0, DOP=3.0)
+        state = (P_1=2.0, DIC=10.0, NH4=1.0, NO2=2.0, NO3=6.0, PO4=1.0, DOP=3.0, ALK=0.0)
         # N contributions sum to 1.1. Only limitation is capped. P limits growth to 0.8.
         @test only(diagnostic_at(model, state, NutrientLimitation{CappedSum})) == 1
         @test only(diagnostic_at(model, state, NutrientLimitation{Liebig})) ≈ 0.8
@@ -309,6 +313,41 @@ end
             ),
         )
         @test all(iszero, model_tendencies(external, starved))
+
+        # The same mineral ratio drives two debits. Only nitrate uptake offsets one.
+        mineral = FluxCoupling(losses=(DIC=:mineral, ALK=(:mineral, :charge)))
+        nitrate_gain = FluxCoupling(gains=(ALK=:equivalents,))
+        coupled = Agate.Construction.construct(
+            definition(
+                reverse(nitrogen);
+                couplings=(DIC=mineral, NO3=nitrate_gain),
+                parameters=(
+                    mineral=Parameter(0.5),
+                    charge=Parameter(2.0),
+                    equivalents=Parameter(1.0),
+                ),
+            ),
+        )
+        for (no2, no3, share) in ((2.0, 6.0, 9 / 22), (6.0, 2.0, 3 / 22))
+            inputs = (; state..., NO2=no2, NO3=no3)
+            flux = model_tendencies(coupled, inputs)
+            @test flux.P_1 ≈ 1.6
+            @test flux.DIC ≈ -2.4
+            @test flux.NO3 ≈ -0.4 * share
+            @test flux.ALK ≈ -1.6 + 0.4 * share
+            @test only(diagnostic_at(coupled, inputs, :growth; tracer=:ALK)) ≈ flux.ALK
+        end
+        active = Agate.Runtime.active_parameters(coupled; mineral=true)
+        vary(x) = Agate.Runtime.parameterized(coupled, [x]; active_parameters=active)
+        @test model_tendencies(vary(0.0), state).DIC ≈ -1.6
+        @test ForwardDiff.derivative(x -> model_tendencies(vary(x), state).ALK, 0.5) ≈ -3.2
+        @test_throws ArgumentError vary(-0.1)
+        @test all(iszero, model_tendencies(coupled, starved))
+        test_construction_error(definition(; couplings=(ALK=mineral,)), "coupling source")
+        invalid = FluxCoupling(gains=(P=:ratio,))
+        test_construction_error(definition(; couplings=(NO3=invalid,)), "must be a Pool")
+        @test_throws ArgumentError FluxCoupling(gains=(ALK=:a,), losses=(ALK=:b,))
+        @test_throws ArgumentError FluxCoupling(losses=(DIC=(),))
 
         @test_throws ArgumentError NutrientLimitation(
             CappedSum(); responses=(first=reduced, second=reduced)
@@ -543,12 +582,14 @@ end
             DIN=Pool(:nitrogen),
             DOC=Pool(:carbon),
             DON=Pool(:nitrogen),
+            O2=Pool(:oxygen),
         )
         growth(products, additional_resources) = Growth(;
             plankton=:P,
             reference_resource=:DIC,
             additional_resources,
             products,
+            couplings=(P=FluxCoupling(gains=(O2=:oxygen_per_biomass,)),),
             bindings=(
                 maximum_rate=:maximum_growth_rate, product_fraction=:exudation_fraction
             ),
@@ -557,6 +598,7 @@ end
             maximum_growth_rate=Parameter(0.5),
             nitrogen_to_carbon=Parameter(0.2),
             exudation_fraction=Parameter(0.2),
+            oxygen_per_biomass=Parameter(1.5),
         )
 
         products = Products((exudate=(carbon=:DOC, nitrogen=:DON),))
@@ -566,8 +608,8 @@ end
             parameter_definitions,
         )
         model = Agate.Construction.construct(definition(products))
-        state = (P_1=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0)
-        expected = (P_1=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04)
+        state = (P_1=2.0, DIC=10.0, DIN=10.0, DOC=0.0, DON=0.0, O2=0.0)
+        expected = (P_1=0.8, DIC=-1.0, DIN=-0.2, DOC=0.2, DON=0.04, O2=1.2)
         test_tendencies(model, state, expected)
         diagnostic = diagnostic_at(model, state, :growth)
         @test all(
@@ -764,10 +806,23 @@ end
             ),
             DOC=Pool(:carbon),
             DON=Pool(:nitrogen),
+            PIC=Pool(:carbon),
         )
-        state = (P_1_carbon=10.0, P_1_nitrogen=2.0, P_1_chlorophyll=1.0, DOC=0.0, DON=0.0)
+        state = (
+            P_1_carbon=10.0,
+            P_1_nitrogen=2.0,
+            P_1_chlorophyll=1.0,
+            DOC=0.0,
+            DON=0.0,
+            PIC=0.0,
+        )
         expected = (
-            P_1_carbon=-1.0, P_1_nitrogen=-0.2, P_1_chlorophyll=-0.1, DOC=1.0, DON=0.2
+            P_1_carbon=-1.0,
+            P_1_nitrogen=-0.2,
+            P_1_chlorophyll=-0.1,
+            DOC=1.0,
+            DON=0.2,
+            PIC=0.8,
         )
 
         # Match reference-state loss intensity (0.1). The quadratic case then
@@ -776,13 +831,16 @@ end
             mortality = Mortality(
                 formulation;
                 plankton=:P,
+                couplings=(P=FluxCoupling(gains=(PIC=:mineral,)),),
                 bindings=(rate=:mortality_rate,),
                 products=Products((organic=(carbon=:DOC, nitrogen=:DON),)),
             )
             definition = ModelDefinition(;
                 components,
                 processes=(; mortality),
-                parameter_definitions=(mortality_rate=Parameter(mortality_rate),),
+                parameter_definitions=(
+                    mortality_rate=Parameter(mortality_rate), mineral=Parameter(0.8)
+                ),
             )
             model = Agate.Construction.construct(definition)
             test_tendencies(model, state, expected)
@@ -801,12 +859,14 @@ end
                 ),
                 DOC=Pool(:carbon),
                 DON=Pool(:nitrogen),
+                PIC=Pool(:carbon),
             ),
             processes=(
                 grazing=Consumption(
                     PreferentialGrazing(; switching_exponent=2);
                     consumers=:Z,
                     resources=:P,
+                    couplings=(P=FluxCoupling(gains=(PIC=:mineral,)),),
                     bindings=(
                         maximum_rate=:maximum_rate,
                         half_saturation=:half_saturation,
@@ -823,6 +883,7 @@ end
                 half_saturation=Parameter(10.0),
                 palatability=Parameter(1.0),
                 assimilation=Parameter(0.5),
+                mineral=Parameter(0.8),
             ),
         )
         model = Agate.Construction.construct(definition)
@@ -841,6 +902,7 @@ end
             Z_1_nitrogen=0.4,
             DOC=0.0,
             DON=0.0,
+            PIC=0.0,
         )
         expected = (
             P_1_carbon=-1.0,
@@ -850,6 +912,7 @@ end
             Z_1_nitrogen=0.1,
             DOC=0.5,
             DON=0.1,
+            PIC=0.8,
         )
         test_tendencies(model, state, expected)
     end

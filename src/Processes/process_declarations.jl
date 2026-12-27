@@ -1,16 +1,103 @@
-# Product routing
+# Flux and product routing
+
+function _validate_flux_ratios(gains, losses, reserved...)
+    allunique((reserved..., keys(gains)..., keys(losses)...)) ||
+        throw(ArgumentError("coupled pools must be distinct"))
+    for ratio in (values(gains)..., values(losses)...)
+        ratio isa Symbol && continue
+        ratio isa Tuple{Vararg{Symbol}} && !isempty(ratio) || throw(
+            ArgumentError(
+                "flux ratios must be parameter Symbols or nonempty tuples of parameter Symbols",
+            ),
+        )
+    end
+    return nothing
+end
 
 """
-    CoupledProduct(pool; divert_to=nothing, fraction=nothing, gains=(;), losses=(;))
+    FluxCoupling(; gains=(;), losses=(;), factors=(;))
+
+Add pool gains and losses proportional to the magnitude of an existing flux.
+In a process's `couplings`, key each coupling by the component supplying the flux.
+
+- `Growth` uses each resource's actual withdrawal, including its share of a
+  multi-source demand. A plankton key uses its retained biomass gain.
+- `Mortality` uses the dying plankton's reference biomass loss.
+- `Consumption` uses the resource's gross loss before assimilation.
+
+For a multi-state plankton, only the reference state drives these changes.
+Each destination maps to a nonnegative scalar parameter or a tuple of such
+parameters to multiply. For example, `losses=(C=:ratio, A=(:ratio, :charge))`
+withdraws `ratio` units of C and `ratio * charge` units of A per unit of flux.
+Optional `factors` multiply only these additional transfers. They leave the
+driving flux unchanged. Added routes never trigger further couplings.
+The model author is responsible for balancing the additional transfers.
+
+```julia
+Growth(;
+    plankton=:P,
+    reference_resource=:C,
+    additional_resources=(phosphorus=:PO4,),
+    couplings=(PO4=FluxCoupling(gains=(O2=:oxygen_per_phosphorus,)),),
+)
+```
+"""
+struct FluxCoupling
+    gains::NamedTuple
+    losses::NamedTuple
+    factors::NamedTuple
+
+    function FluxCoupling(;
+        gains::NamedTuple=(;), losses::NamedTuple=(;), factors::NamedTuple=(;)
+    )
+        isempty(gains) &&
+            isempty(losses) &&
+            throw(ArgumentError("a flux coupling requires a gain or loss"))
+        _validate_flux_ratios(gains, losses)
+        return new(
+            _canonical_namedtuple(gains),
+            _canonical_namedtuple(losses),
+            _canonical_factors(factors),
+        )
+    end
+end
+
+function _canonical_couplings(couplings::NamedTuple)
+    all(c -> c isa FluxCoupling, values(couplings)) ||
+        throw(ArgumentError("process couplings must be FluxCoupling values"))
+    return _canonical_namedtuple(couplings)
+end
+
+"""
+    CoupledProduct(pool; divert_to=nothing, fraction=nothing, gains=(;), losses=(;),
+                   factors=(;), couplings=(;))
 
 Use one elemental product flux to drive simultaneous changes in other pools.
 Use in place of a pool symbol in `Products` or as a `Remineralization` destination.
 For incoming flux ``J``, optionally divert ``fJ`` to a second pool of the same
 element and deliver ``(1-f)J`` to `pool`. Bind `fraction` to a scalar parameter
-in [0, 1]. Each entry in `gains` or `losses` maps another pool to a nonnegative
-scalar ratio parameter. The signed change is the ratio times the diverted
-flux, or times all of ``J`` without diversion. The caller specifies the
+in [0, 1]. Specify `gains` and `losses` as in
+[`FluxCoupling`](@ref Agate.Processes.FluxCoupling). Each ratio multiplies the
+diverted flux, or all of ``J`` without diversion. The caller specifies the
 elemental balance of these additional changes.
+
+Product `factors` multiply delivery before any diversion, including the
+associated transfers. They leave the source loss unchanged. The model
+author must account for any deficit or excess when the multiplier differs
+from one. Use named `couplings` to apply factors independently to additional
+transfers while retaining the primary product.
+
+```julia
+CoupledProduct(
+    :PO4;
+    couplings=(
+        respiration=FluxCoupling(;
+            losses=(O2=:oxygen_per_phosphorus,),
+            factors=(oxygen=Threshold(>; any_of=(O2=:critical_oxygen,)),),
+        ),
+    ),
+)
+```
 
 For example, `CoupledProduct(:P; divert_to=:bound_P, fraction=:bound_fraction,
 losses=(C=:carbon_per_phosphorus,))` binds carbon when phosphorus is stored.
@@ -22,6 +109,8 @@ struct CoupledProduct
     fraction::Union{Nothing,Symbol}
     gains::NamedTuple
     losses::NamedTuple
+    factors::NamedTuple
+    couplings::NamedTuple
 
     function CoupledProduct(
         pool::Symbol;
@@ -29,19 +118,24 @@ struct CoupledProduct
         fraction::Union{Nothing,Symbol}=nothing,
         gains::NamedTuple=(;),
         losses::NamedTuple=(;),
+        factors::NamedTuple=(;),
+        couplings::NamedTuple=(;),
     )
         isnothing(divert_to) == isnothing(fraction) ||
             throw(ArgumentError("specify both divert_to and fraction or neither"))
-        allunique((pool, divert_to, keys(gains)..., keys(losses)...)) ||
-            throw(ArgumentError("coupled product pools must be distinct"))
-        all(x -> x isa Symbol, (values(gains)..., values(losses)...)) ||
-            throw(ArgumentError("coupled product ratios must be parameter Symbols"))
+        _validate_flux_ratios(gains, losses, pool, divert_to)
+        couplings = _canonical_couplings(couplings)
+        for coupling in values(couplings)
+            _validate_flux_ratios(coupling.gains, coupling.losses, pool, divert_to)
+        end
         return new(
             pool,
             divert_to,
             fraction,
             _canonical_namedtuple(gains),
             _canonical_namedtuple(losses),
+            _canonical_factors(factors),
+            couplings,
         )
     end
 end
@@ -50,14 +144,22 @@ const ProductTarget = Union{Symbol,CoupledProduct}
 _product_pool(target::Symbol) = target
 _product_pool(target::CoupledProduct) = target.pool
 
-function authored_parameter_bindings(target::CoupledProduct)
+_ratio_bindings(pool, ratio::Symbol) = (Symbol(:ratio_, pool) => ratio,)
+function _ratio_bindings(pool, ratios::Tuple)
+    return Tuple(Symbol(:factor_, i, :_, pool) => ratio for (i, ratio) in pairs(ratios))
+end
+
+function authored_parameter_bindings(target::Union{CoupledProduct,FluxCoupling})
     ratios = (;
         (
-            Symbol(:ratio_, pool) => ratio for
-            (pool, ratio) in pairs((; target.gains..., target.losses...))
+            binding for dest in (target.gains, target.losses) for
+            (pool, ratio) in pairs(dest) for binding in _ratio_bindings(pool, ratio)
         )...
     )
-    return isnothing(target.fraction) ? ratios : (; fraction=target.fraction, ratios...)
+    if target isa CoupledProduct && !isnothing(target.fraction)
+        return (; fraction=target.fraction, ratios...)
+    end
+    return ratios
 end
 
 """Conservative allocation of one process flux among named destinations.
@@ -250,6 +352,8 @@ exactly one `CappedSum` or multi-source `NutrientResponse` in the growth factors
 Use `ExternalSource()` when the entire supply comes from outside the model.
 Explicit prognostic elemental states are updated by independent processes such as
 `NutrientUptake`. Products route gross uptake before biomass retention.
+Use `couplings` with [`FluxCoupling`](@ref Agate.Processes.FluxCoupling) for
+additional transfers driven by individual withdrawals or retained production.
 """
 struct Growth{
     Formulation<:AbstractFormulation,
@@ -264,6 +368,7 @@ struct Growth{
     reference_resource::Symbol
     additional_resources::AdditionalResources
     products::ProductRouting
+    couplings::NamedTuple
     rate_limit::RateLimit
     bindings::NamedTuple
 
@@ -275,6 +380,7 @@ struct Growth{
         rate_limit::Union{Nothing,GrowthRateLimit}=nothing,
         additional_resources::NamedTuple=NamedTuple(),
         products=nothing,
+        couplings::NamedTuple=NamedTuple(),
         bindings::NamedTuple=NamedTuple(),
     )
         if !isnothing(rate_limit)
@@ -304,6 +410,7 @@ struct Growth{
             reference_resource,
             additional_resources,
             products,
+            _canonical_couplings(couplings),
             rate_limit,
             _canonical_bindings(bindings),
         )
@@ -373,6 +480,8 @@ terms where palatability is exactly zero after construction overrides. Matrix
 labels and declared edges are preserved. Retained links can become zero.
 Reconstruct to activate an omitted link, or keep the default `fixed_links=false`
 when calibrating the food web. Treat the configured parameter arrays as read-only.
+Use `couplings` with [`FluxCoupling`](@ref Agate.Processes.FluxCoupling) to link
+pool changes to gross resource losses.
 """
 struct Consumption{
     Formulation<:ConsumptionFormulation,Factors<:NamedTuple,ProductRouting
@@ -382,6 +491,7 @@ struct Consumption{
     resources::Tuple
     factors::Factors
     products::ProductRouting
+    couplings::NamedTuple
     bindings::NamedTuple
     assimilation_basis::Symbol
     fixed_links::Bool
@@ -392,6 +502,7 @@ struct Consumption{
         resources,
         factors::NamedTuple=NamedTuple(),
         unassimilated_products=nothing,
+        couplings::NamedTuple=NamedTuple(),
         bindings::NamedTuple=NamedTuple(),
         assimilation_basis::Symbol=:prey,
         fixed_links::Bool=false,
@@ -418,6 +529,7 @@ struct Consumption{
             _canonical_participants(:resources, resources),
             factors,
             products,
+            _canonical_couplings(couplings),
             _canonical_bindings(bindings),
             assimilation_basis,
             fixed_links,
@@ -453,6 +565,8 @@ destinations cover the union of their represented Elements.
 An external formulation defines `parameter_requirements` and a
 `process_rate(formulation, inventory, reference, parameter_values...)` method.
 The process retains the same conservative routing across all formulations.
+Use `couplings` with [`FluxCoupling`](@ref Agate.Processes.FluxCoupling) to link
+pool changes to reference biomass losses.
 """
 struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRouting} <:
        AbstractProcess
@@ -460,6 +574,7 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
     plankton::Tuple
     factors::Factors
     products::ProductRouting
+    couplings::NamedTuple
     bindings::NamedTuple
 
     function Mortality(
@@ -467,6 +582,7 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
         plankton,
         factors::NamedTuple=NamedTuple(),
         products=nothing,
+        couplings::NamedTuple=NamedTuple(),
         bindings::NamedTuple=NamedTuple(),
     )
         factors = _canonical_factors(factors)
@@ -476,6 +592,7 @@ struct Mortality{Formulation<:AbstractFormulation,Factors<:NamedTuple,ProductRou
             _canonical_participants(:plankton, plankton),
             factors,
             products,
+            _canonical_couplings(couplings),
             _canonical_bindings(bindings),
         )
     end
@@ -568,11 +685,15 @@ Processes resolve `Linear()` and `Quadratic()` to process-specific formulations 
 """
 formulation(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}) = node.formulation
 
-"""Return the named multiplicative factors attached to a process."""
+"""Return the named multiplicative factors attached to a process, product or coupling."""
+factors(node::Union{CoupledProduct,FluxCoupling}) = node.factors
 factors(::AbstractProcess) = NamedTuple()
 function factors(process::Union{Growth,Consumption,Mortality,Loss,Remineralization})
     return process.factors
 end
+
+_flux_couplings(::AbstractProcess) = (;)
+_flux_couplings(process::Union{Growth,Consumption,Mortality}) = process.couplings
 
 process_products(::AbstractProcess) = nothing
 process_products(process::Union{Growth,Consumption,Mortality}) = process.products

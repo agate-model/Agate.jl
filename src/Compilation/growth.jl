@@ -74,35 +74,39 @@ function _growth_source_response(named, rate, path)
     return compiled_subfactors(op, factors(named)[first(path)])[last(path)]
 end
 
-function _growth_resource_routes(
-    named::CanonicalProcess, context::CompileContext, participant, rate
+function _append_withdrawal!(routes, named, context, pool, positions, operands)
+    @nospecialize operands
+    target = _scalar_component_target(context.layout, pool)
+    push!(routes, target => Weight{-1}(operands))
+    return _append_flux_coupling!(routes, named, context, pool, positions, operands)
+end
+
+function _append_growth_resource_routes!(
+    routes, named::CanonicalProcess, context::CompileContext, participant, positions, rate
 )
+    @nospecialize rate
     process = named.process
-    layout = context.layout
-    routes = Pair[_scalar_component_target(layout, process.reference_resource) => Weight{
-        -1
-    }()]
+    _append_withdrawal!(routes, named, context, process.reference_resource, positions, ())
     for (element, resource) in pairs(named.semantic_facts.withdrawals)
         operands = _material_ratio_operand(
             context, participant.component, element, participant.position
         )
         isempty(operands) && continue
         if resource isa Symbol
-            push!(
-                routes, _scalar_component_target(layout, resource) => Weight{-1}(operands)
-            )
+            _append_withdrawal!(routes, named, context, resource, positions, operands)
         else
             response = _growth_source_response(named, rate, resource.path)
             for (source_index, pool) in resource.sources
                 share = FactorOp(
                     SourceShare{source_index}(response.formulation), response.operands
                 )
-                target = _scalar_component_target(layout, pool)
-                push!(routes, target => Weight{-1}((operands..., share)))
+                _append_withdrawal!(
+                    routes, named, context, pool, positions, (operands..., share)
+                )
             end
         end
     end
-    return Tuple(routes)
+    return nothing
 end
 
 """Route growth to biomass and resources, with an independent pigment tendency when present."""
@@ -115,17 +119,21 @@ function process_rate_specs(
 
     for participant in participants
         routes = Pair[]
+        positions = (plankton=participant.position,)
         rate, pigment = _growth_rates(named, context, participant)
         product_targets = named.semantic_facts.product_targets
         if isnothing(product_targets)
             push!(routes, participant.tracer => Weight{1}())
+            _append_flux_coupling!(routes, named, context, participant.component, positions)
         else
-            axis_positions = (plankton=participant.position,)
             product_fraction = parameter_operand(
-                named.binding_refs.process.product_fraction, context, axis_positions
+                named.binding_refs.process.product_fraction, context, positions
             )
-            retained_fraction = ComplementOp((product_fraction,))
-            push!(routes, participant.tracer => Weight{1}((retained_fraction,)))
+            retained = (ComplementOp((product_fraction,)),)
+            push!(routes, participant.tracer => Weight{1}(retained))
+            _append_flux_coupling!(
+                routes, named, context, participant.component, positions, retained
+            )
             for element in keys(first(values(product_targets)))
                 ratio = _material_ratio_operand(
                     context, participant.component, element, participant.position
@@ -134,11 +142,13 @@ function process_rate_specs(
                     isempty(ratio) &&
                     continue
                 _append_element_routes!(
-                    routes, named, context, element, (product_fraction, ratio...)
+                    routes, named, context, element, (product_fraction, ratio...), positions
                 )
             end
         end
-        append!(routes, _growth_resource_routes(named, context, participant, rate))
+        _append_growth_resource_routes!(
+            routes, named, context, participant, positions, rate
+        )
         roles = (; plankton=participant.tracer)
         if !isnothing(pigment)
             roles = (; roles..., inventory=participant.tracer)

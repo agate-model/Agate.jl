@@ -32,16 +32,34 @@ function _bindings_from_refs(definition::CanonicalModelDefinition, refs::NamedTu
     )
 end
 
+function _coupling_sources(process::Growth)
+    return (process.plankton..., participants(process).resource...)
+end
+_coupling_sources(process::Consumption) = process.resources
+_coupling_sources(process::Mortality) = process.plankton
+
+function _validate_coupled_pools(components, target, id)
+    for name in (keys(target.gains)..., keys(target.losses)...)
+        hasproperty(components, name) ||
+            throw(ArgumentError("process :$id references unknown coupled pool :$name"))
+        _resolve_pool(components, name, id, "coupled destination")
+    end
+    return nothing
+end
+
 function _resolve_product_pool(components, target, id, label)
     primary = _resolve_pool(components, _product_pool(target), id, label)
     target isa CoupledProduct || return primary
-    for name in (target.divert_to, keys(target.gains)..., keys(target.losses)...)
-        isnothing(name) && continue
+    if !isnothing(target.divert_to)
+        name = target.divert_to
         hasproperty(components, name) ||
             throw(ArgumentError("process :$id references unknown coupled pool :$name"))
         pool = _resolve_pool(components, name, id, label)
-        name === target.divert_to &&
-            _validate_element(element(pool), element(primary), id, label)
+        _validate_element(element(pool), element(primary), id, label)
+    end
+    _validate_coupled_pools(components, target, id)
+    for coupling in values(target.couplings)
+        _validate_coupled_pools(components, coupling, id)
     end
     return primary
 end

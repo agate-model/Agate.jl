@@ -61,8 +61,8 @@ export Smith,
     FrankTNorm,
     Q10
 export Linear, Quadratic, PreferentialGrazing, IvlevGrazing, HeterotrophicConsumption
-export Light, NutrientLimitation, Temperature
-export Growth, GrowthRateLimit, ExternalSource, Photoacclimation
+export Light, NutrientLimitation, Temperature, Threshold
+export Growth, GrowthRateLimit, ExternalSource, Photoacclimation, FluxCoupling
 export NutrientResponse, QuotaResponse, NutrientUptake
 export Consumption, Grazing, Mortality, Products, CoupledProduct, Remineralization
 export Loss, ParticleScavenging
