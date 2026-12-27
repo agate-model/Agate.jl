@@ -124,10 +124,9 @@ Agate.Processes.Grazing
 Agate.Processes.Mortality
 Agate.Processes.Products
 Agate.Processes.CoupledProduct
+Agate.Processes.FluxCoupling
 Agate.Processes.Loss
 Agate.Processes.ParticleScavenging
-Agate.Processes.StateAdjustment
-Agate.Processes.FreeMetalCap
 Agate.Processes.Remineralization
 Agate.Processes.formulation
 Agate.Processes.factors
@@ -229,7 +228,6 @@ Agate.ModelFamilies.process_definitions
 See [Onyx in a SciML box model](@ref sciml_box_model_example) for a complete workflow.
 
 ```@docs
-Agate.Runtime.apply_adjustment!
 Agate.Runtime.ode_problem
 ```
 

@@ -28,9 +28,27 @@ function _append_product_routes!(routes, target::CoupledProduct, refs, context, 
         operands = (operands..., fraction)
         push!(routes, pool(target.divert_to) => Weight{1}(operands))
     end
-    for (sign, targets) in ((1, target.gains), (-1, target.losses)), name in keys(targets)
-        ratio = parameter_operand(refs[Symbol(:ratio_, name)], context)
-        push!(routes, pool(name) => Weight{sign}((operands..., ratio)))
+    return _append_coupled_routes!(routes, target, refs, context, operands)
+end
+
+function _append_flux_coupling!(routes, named, context, source, operands=())
+    @nospecialize operands
+    coupling = get(named.process.couplings, source, nothing)
+    isnothing(coupling) && return nothing
+    refs = named.binding_refs.couplings[source]
+    return _append_coupled_routes!(routes, coupling, refs, context, operands)
+end
+
+function _append_coupled_routes!(routes, target, refs, context, operands)
+    @nospecialize operands
+    for (sign, targets) in ((1, target.gains), (-1, target.losses)),
+        (name, ratio) in pairs(targets)
+
+        pool = _scalar_component_target(context.layout, name)
+        ratios = map(_ratio_bindings(name, ratio)) do (key, _)
+            return parameter_operand(refs[key], context)
+        end
+        push!(routes, pool => Weight{sign}((operands..., ratios...)))
     end
     return nothing
 end

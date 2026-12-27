@@ -234,9 +234,6 @@ function _metal_binding_requirements()
     )
 end
 _free_metal_limit() = ParameterRequirement(:maximum_free_concentration; domain=:nonnegative)
-function parameter_requirements(::FreeMetalCap)
-    return (_metal_binding_requirements()..., _free_metal_limit())
-end
 function parameter_requirements(::ParticleScavenging)
     return (
         ParameterRequirement(:rate; domain=:nonnegative),
@@ -252,7 +249,7 @@ end
 function parameter_requirements(::LinearRemineralization)
     return (ParameterRequirement(:rate; qualify=:source, domain=:nonnegative),)
 end
-function parameter_requirements(target::CoupledProduct)
+function parameter_requirements(target::Union{CoupledProduct,FluxCoupling})
     return map(keys(authored_parameter_bindings(target))) do name
         return ParameterRequirement(
             name; domain=name === :fraction ? :unit_interval : :nonnegative

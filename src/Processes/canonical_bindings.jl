@@ -210,6 +210,15 @@ function _collect_process_binding_refs!(
     end
 
     refs = (; process=process_refs, factors=factor_refs, products=product_refs)
+    couplings = _flux_couplings(process)
+    if !isempty(couplings)
+        coupling_refs = map(keys(couplings)) do source
+            return _append_parameter_uses!(
+                uses, seen, named, (:couplings, source), couplings[source]
+            )
+        end
+        refs = (; refs..., couplings=NamedTuple{keys(couplings)}(coupling_refs))
+    end
     if process isa Growth && !isnothing(process.rate_limit)
         rate_limit = _append_parameter_uses!(
             uses, seen, named, (:rate_limit,), process.rate_limit

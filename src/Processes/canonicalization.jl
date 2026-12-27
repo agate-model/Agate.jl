@@ -14,6 +14,11 @@ function _canonicalize_process(id::Symbol, process, components::NamedTuple)
     isempty(missing_names) ||
         throw(ArgumentError("process :$id references unknown components $missing_names"))
     semantic_facts = process_facts(process, id, components)
+    for (source, coupling) in pairs(_flux_couplings(process))
+        source in _coupling_sources(process) ||
+            throw(ArgumentError("process :$id has no coupling source :$source"))
+        _validate_coupled_pools(components, coupling, id)
+    end
     for (name, factor) in pairs(factors(process))
         _validate_factor_for_process(id, process, factor, components, (:factors, name))
     end

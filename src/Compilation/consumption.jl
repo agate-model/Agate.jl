@@ -111,6 +111,9 @@ function _living_consumption_rates!(
             shared_operands,
         )
         routes = Pair[resource_tracer => Weight{-1}()]
+        if resource_tracer === resource.tracer
+            _append_flux_coupling!(routes, named, context, resource.component)
+        end
 
         for (element, source) in pairs(source_materials)
             source.state === state_ref.state || continue
@@ -182,6 +185,7 @@ function _heterotrophic_consumption_rates!(
     routes = Pair[
         resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
     ]
+    _append_flux_coupling!(routes, named, context, resource.component)
     _append_element_routes!(
         routes,
         named,

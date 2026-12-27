@@ -79,26 +79,27 @@ function _growth_resource_routes(
 )
     process = named.process
     layout = context.layout
-    routes = Pair[_scalar_component_target(layout, process.reference_resource) => Weight{
-        -1
-    }()]
+    routes = Pair[]
+    function withdraw(pool, operands)
+        @nospecialize operands
+        push!(routes, _scalar_component_target(layout, pool) => Weight{-1}(operands))
+        return _append_flux_coupling!(routes, named, context, pool, operands)
+    end
+    withdraw(process.reference_resource, ())
     for (element, resource) in pairs(named.semantic_facts.withdrawals)
         operands = _material_ratio_operand(
             context, participant.component, element, participant.position
         )
         isempty(operands) && continue
         if resource isa Symbol
-            push!(
-                routes, _scalar_component_target(layout, resource) => Weight{-1}(operands)
-            )
+            withdraw(resource, operands)
         else
             response = _growth_source_response(named, rate, resource.path)
             for (source_index, pool) in resource.sources
                 share = FactorOp(
                     SourceShare{source_index}(response.formulation), response.operands
                 )
-                target = _scalar_component_target(layout, pool)
-                push!(routes, target => Weight{-1}((operands..., share)))
+                withdraw(pool, (operands..., share))
             end
         end
     end
@@ -119,13 +120,15 @@ function process_rate_specs(
         product_targets = named.semantic_facts.product_targets
         if isnothing(product_targets)
             push!(routes, participant.tracer => Weight{1}())
+            _append_flux_coupling!(routes, named, context, participant.component)
         else
             axis_positions = (plankton=participant.position,)
             product_fraction = parameter_operand(
                 named.binding_refs.process.product_fraction, context, axis_positions
             )
-            retained_fraction = ComplementOp((product_fraction,))
-            push!(routes, participant.tracer => Weight{1}((retained_fraction,)))
+            retained = (ComplementOp((product_fraction,)),)
+            push!(routes, participant.tracer => Weight{1}(retained))
+            _append_flux_coupling!(routes, named, context, participant.component, retained)
             for element in keys(first(values(product_targets)))
                 ratio = _material_ratio_operand(
                     context, participant.component, element, participant.position
