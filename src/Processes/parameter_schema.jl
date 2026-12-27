@@ -95,6 +95,8 @@ function parameter_requirements(process::Growth)
         ParameterRequirement(:product_fraction, (:plankton,); domain=:unit_interval),
     )
 end
+parameter_requirements(factor::Threshold) = map(ParameterRequirement, keys(factor.any_of))
+
 function parameter_requirements(::Smith)
     return (ParameterRequirement(:alpha, (:plankton,); domain=:nonnegative),)
 end

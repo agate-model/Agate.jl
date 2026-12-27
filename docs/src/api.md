@@ -114,6 +114,7 @@ Agate.Processes.GrowthRateLimit
 Agate.Processes.ExternalSource
 Agate.Processes.Photoacclimation
 Agate.Processes.Light
+Agate.Processes.Threshold
 Agate.Processes.NutrientResponse
 Agate.Processes.QuotaResponse
 Agate.Processes.NutrientLimitation

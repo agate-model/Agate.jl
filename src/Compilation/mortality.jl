@@ -22,7 +22,9 @@ function process_rate_specs(
                 participants = (; plankton=participant.tracer, inventory=tracer)
                 routes = Pair[tracer => Weight{-1}()]
                 if tracer === participant.tracer
-                    _append_flux_coupling!(routes, named, context, participant.component)
+                    _append_flux_coupling!(
+                        routes, named, context, participant.component, axis_positions
+                    )
                 end
                 if !isnothing(named.semantic_facts.product_targets)
                     for (element, source) in pairs(materials)

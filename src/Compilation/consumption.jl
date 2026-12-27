@@ -112,7 +112,9 @@ function _living_consumption_rates!(
         )
         routes = Pair[resource_tracer => Weight{-1}()]
         if resource_tracer === resource.tracer
-            _append_flux_coupling!(routes, named, context, resource.component)
+            _append_flux_coupling!(
+                routes, named, context, resource.component, axis_positions
+            )
         end
 
         for (element, source) in pairs(source_materials)
@@ -131,7 +133,9 @@ function _living_consumption_rates!(
                 else
                     (ResidualOp(only(ratio), (assimilation, only(required))),)
                 end
-                _append_element_routes!(routes, named, context, element, surplus)
+                _append_element_routes!(
+                    routes, named, context, element, surplus, axis_positions
+                )
                 continue
             end
             if !hasproperty(consumer_implicit, element)
@@ -142,7 +146,12 @@ function _living_consumption_rates!(
                 push!(routes, consumer_tracer => Weight{1}((assimilation, ratio...)))
             end
             _append_element_routes!(
-                routes, named, context, element, (ComplementOp((assimilation,)), ratio...)
+                routes,
+                named,
+                context,
+                element,
+                (ComplementOp((assimilation,)), ratio...),
+                axis_positions,
             )
         end
         participants = (;
@@ -185,13 +194,14 @@ function _heterotrophic_consumption_rates!(
     routes = Pair[
         resource.tracer => Weight{-1}(), consumer_tracer => Weight{1}((assimilation,))
     ]
-    _append_flux_coupling!(routes, named, context, resource.component)
+    _append_flux_coupling!(routes, named, context, resource.component, axis_positions)
     _append_element_routes!(
         routes,
         named,
         context,
         named.semantic_facts.reference_element,
         (ComplementOp((assimilation,)),),
+        axis_positions,
     )
     participants = (;
         consumer=consumer.tracer, resource=resource.tracer, inventory=resource.tracer

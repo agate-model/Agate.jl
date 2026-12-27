@@ -391,6 +391,18 @@ function parameter_constraints(
                 getproperty(named.binding_refs.factors, name),
             )
         end
+        for entry in _route_factors(named)
+            _append_factor_constraints!(
+                constraints,
+                definition,
+                layout,
+                plan,
+                named,
+                entry.path,
+                entry.factor,
+                entry.bindings,
+            )
+        end
         refs = named.binding_refs.process
         groups = isnothing(_binding_role(named.process)) ? (refs,) : values(refs)
         for group_refs in groups

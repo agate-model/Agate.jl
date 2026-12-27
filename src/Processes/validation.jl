@@ -135,6 +135,20 @@ function _validate_factor_for_process(
     # Process parameter inputs refer to requirements on the enclosing process, independently
     # of the model parameter names chosen by its authored bindings.
     for input in _resolve_factor_inputs(factor)
+        if input isa FactorComponent
+            hasproperty(components, input.component) || throw(
+                ArgumentError(
+                    "process :$id factor path $path references unknown component :$(input.component)",
+                ),
+            )
+            factor isa Threshold &&
+                _resolve_pool(components, input.component, id, "threshold")
+        elseif input isa FactorPlanktonState
+            ref = input.reference
+            _resolve_plankton_state(
+                components, ref.plankton, ref.state, id, "factor path $path"
+            )
+        end
         input isa FactorProcessRequirement || continue
         requirements = parameter_requirements(process)
         any(

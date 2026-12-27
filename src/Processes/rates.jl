@@ -19,6 +19,15 @@ every built-in factor formulation.
 """
 function factor_value end
 
+# Factor inputs precede parameter values in the same canonical pool order.
+@inline function factor_value(
+    ::ThresholdComparison{Comparison}, args::Vararg{Any,N}
+) where {Comparison,N}
+    count = N ÷ 2
+    active = any(i -> Comparison(args[i], args[count + i]), 1:count)
+    return ifelse(active, one(first(args)), zero(first(args)))
+end
+
 @inline factor_value(::Smith, light, maximum_rate, alpha) =
     smith_light_limitation(light, alpha, maximum_rate)
 
@@ -328,16 +337,6 @@ end
     free = free_metal_concentration(source, ligand, stability)
     available = isnothing(maximum_free) ? free : min(free, maximum_free)
     return particle_scavenging(available, particles, rate, exponent)
-end
-
-# A discrete adjustment returns the new concentration in a single application.
-@inline function adjusted_value(::FreeMetalCap, total, ligand, stability, maximum_free)
-    free = free_metal_concentration(total, ligand, stability)
-    free <= maximum_free && return total
-    # Evaluate the original bound inventory directly to avoid cancellation at low ligand.
-    activity = stability * free
-    bound = ligand * (activity / (one(activity) + activity))
-    return min(total, bound + maximum_free)
 end
 
 """Evaluate one linear source remineralization rate."""

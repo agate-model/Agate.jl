@@ -126,8 +126,13 @@ end
 
 # Resolve the ordered ratio references once, before a process expands into
 # size classes or feeding links. Only the weights enter the runtime equations.
-function _collect_coupling_refs!(uses, seen, named, path, coupling)
+function _collect_coupling_refs!(uses, seen, named, path, coupling, route_factors)
     refs = _append_parameter_uses!(uses, seen, named, path, coupling)
+    first_factor = length(route_factors) + 1
+    for (name, factor) in pairs(factors(coupling))
+        push!(route_factors, (; path=(path..., :factors, name), factor))
+    end
+    factor_indices = first_factor:length(route_factors)
     routes = NamedTuple[]
     for (sign, targets) in ((1, coupling.gains), (-1, coupling.losses)),
         (pool, ratio) in pairs(targets)
@@ -137,8 +142,23 @@ function _collect_coupling_refs!(uses, seen, named, path, coupling)
         end
         push!(routes, (; pool, sign, ratios))
     end
-    return (; fraction=get(refs, :fraction, nothing), routes)
+    groups = NamedTuple[]
+    if coupling isa CoupledProduct
+        for (name, group) in pairs(coupling.couplings)
+            group_path = (path..., :couplings, name)
+            push!(
+                groups,
+                _collect_coupling_refs!(
+                    uses, seen, named, group_path, group, route_factors
+                ),
+            )
+        end
+    end
+    return (; fraction=get(refs, :fraction, nothing), factor_indices, routes, groups)
 end
+
+# Keep these separate from rate factors for source allocation and diagnostics.
+_route_factors(named::CanonicalProcess) = get(named.binding_refs, :route_factors, ())
 
 function _collect_product_binding_refs!(
     uses::Vector{Any},
@@ -146,6 +166,7 @@ function _collect_product_binding_refs!(
     named::CanonicalProcess,
     path::Tuple,
     products::Products,
+    route_factors,
 )
     if !isempty(products.fraction_axes) && !(named.process isa Mortality)
         throw(
@@ -176,7 +197,7 @@ function _collect_product_binding_refs!(
             target = destinations[element]
             target isa CoupledProduct || return nothing
             return _collect_coupling_refs!(
-                uses, seen, named, (path..., product, element), target
+                uses, seen, named, (path..., product, element), target, route_factors
             )
         end
         return NamedTuple{keys(destinations)}(refs)
@@ -190,8 +211,9 @@ _binding_role(::Mortality) = :plankton
 _binding_role(::Remineralization) = :source
 
 function _collect_process_binding_refs!(
-    uses::Vector{Any}, seen::Set{Any}, named::CanonicalProcess
+    uses::Vector{Any}, seen::Set{Any}, named::CanonicalProcess, components
 )
+    @nospecialize components
     process = named.process
     role = _binding_role(process)
     process_refs = if isnothing(role)
@@ -216,13 +238,18 @@ function _collect_process_binding_refs!(
         ),
     )
 
+    route_factors = NamedTuple[]
     products = process_products(process)
     product_refs = if process isa Remineralization && process.destination isa CoupledProduct
-        _collect_coupling_refs!(uses, seen, named, (:destination,), process.destination)
+        _collect_coupling_refs!(
+            uses, seen, named, (:destination,), process.destination, route_factors
+        )
     elseif isnothing(products)
         nothing
     else
-        _collect_product_binding_refs!(uses, seen, named, product_path(process), products)
+        _collect_product_binding_refs!(
+            uses, seen, named, product_path(process), products, route_factors
+        )
     end
 
     refs = (; process=process_refs, factors=factor_refs, products=product_refs)
@@ -230,10 +257,19 @@ function _collect_process_binding_refs!(
     if !isempty(couplings)
         coupling_refs = map(keys(couplings)) do source
             return _collect_coupling_refs!(
-                uses, seen, named, (:couplings, source), couplings[source]
+                uses, seen, named, (:couplings, source), couplings[source], route_factors
             )
         end
         refs = (; refs..., couplings=NamedTuple{keys(couplings)}(coupling_refs))
+    end
+    if !isempty(route_factors)
+        for (i, entry) in pairs(route_factors)
+            (; path, factor) = entry
+            _validate_factor_for_process(named.id, process, factor, components, path)
+            bindings = _collect_factor_binding_refs!(uses, seen, named, path, factor)
+            route_factors[i] = (; path, factor, bindings)
+        end
+        refs = (; refs..., route_factors)
     end
     if process isa Growth && !isnothing(process.rate_limit)
         rate_limit = _append_parameter_uses!(

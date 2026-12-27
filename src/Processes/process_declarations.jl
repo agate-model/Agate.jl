@@ -15,7 +15,7 @@ function _validate_flux_ratios(gains, losses, reserved...)
 end
 
 """
-    FluxCoupling(; gains=(;), losses=(;))
+    FluxCoupling(; gains=(;), losses=(;), factors=(;))
 
 Add pool gains and losses proportional to the magnitude of an existing flux.
 In a process's `couplings`, key each coupling by the component supplying the flux.
@@ -29,7 +29,8 @@ For a multi-state plankton, only the reference state drives these changes.
 Each destination maps to a nonnegative scalar parameter or a tuple of such
 parameters to multiply. For example, `losses=(C=:ratio, A=(:ratio, :charge))`
 withdraws `ratio` units of C and `ratio * charge` units of A per unit of flux.
-Added routes never trigger further couplings.
+Optional `factors` multiply only these additional transfers. They leave the
+driving flux unchanged. Added routes never trigger further couplings.
 The model author is responsible for balancing the additional transfers.
 
 ```julia
@@ -44,13 +45,20 @@ Growth(;
 struct FluxCoupling
     gains::NamedTuple
     losses::NamedTuple
+    factors::NamedTuple
 
-    function FluxCoupling(; gains::NamedTuple=(;), losses::NamedTuple=(;))
+    function FluxCoupling(;
+        gains::NamedTuple=(;), losses::NamedTuple=(;), factors::NamedTuple=(;)
+    )
         isempty(gains) &&
             isempty(losses) &&
             throw(ArgumentError("a flux coupling requires a gain or loss"))
         _validate_flux_ratios(gains, losses)
-        return new(_canonical_namedtuple(gains), _canonical_namedtuple(losses))
+        return new(
+            _canonical_namedtuple(gains),
+            _canonical_namedtuple(losses),
+            _canonical_factors(factors),
+        )
     end
 end
 
@@ -61,7 +69,8 @@ function _canonical_couplings(couplings::NamedTuple)
 end
 
 """
-    CoupledProduct(pool; divert_to=nothing, fraction=nothing, gains=(;), losses=(;))
+    CoupledProduct(pool; divert_to=nothing, fraction=nothing, gains=(;), losses=(;),
+                   factors=(;), couplings=(;))
 
 Use one elemental product flux to drive simultaneous changes in other pools.
 Use in place of a pool symbol in `Products` or as a `Remineralization` destination.
@@ -71,6 +80,24 @@ in [0, 1]. Specify `gains` and `losses` as in
 [`FluxCoupling`](@ref Agate.Processes.FluxCoupling). Each ratio multiplies the
 diverted flux, or all of ``J`` without diversion. The caller specifies the
 elemental balance of these additional changes.
+
+Product `factors` multiply delivery before any diversion, including the
+associated transfers. They leave the source loss unchanged. The model
+author must account for any deficit or excess when the multiplier differs
+from one. Use named `couplings` to apply factors independently to additional
+transfers while retaining the primary product.
+
+```julia
+CoupledProduct(
+    :PO4;
+    couplings=(
+        respiration=FluxCoupling(;
+            losses=(O2=:oxygen_per_phosphorus,),
+            factors=(oxygen=Threshold(>; any_of=(O2=:critical_oxygen,)),),
+        ),
+    ),
+)
+```
 
 For example, `CoupledProduct(:P; divert_to=:bound_P, fraction=:bound_fraction,
 losses=(C=:carbon_per_phosphorus,))` binds carbon when phosphorus is stored.
@@ -82,6 +109,8 @@ struct CoupledProduct
     fraction::Union{Nothing,Symbol}
     gains::NamedTuple
     losses::NamedTuple
+    factors::NamedTuple
+    couplings::NamedTuple
 
     function CoupledProduct(
         pool::Symbol;
@@ -89,16 +118,24 @@ struct CoupledProduct
         fraction::Union{Nothing,Symbol}=nothing,
         gains::NamedTuple=(;),
         losses::NamedTuple=(;),
+        factors::NamedTuple=(;),
+        couplings::NamedTuple=(;),
     )
         isnothing(divert_to) == isnothing(fraction) ||
             throw(ArgumentError("specify both divert_to and fraction or neither"))
         _validate_flux_ratios(gains, losses, pool, divert_to)
+        couplings = _canonical_couplings(couplings)
+        for coupling in values(couplings)
+            _validate_flux_ratios(coupling.gains, coupling.losses, pool, divert_to)
+        end
         return new(
             pool,
             divert_to,
             fraction,
             _canonical_namedtuple(gains),
             _canonical_namedtuple(losses),
+            _canonical_factors(factors),
+            couplings,
         )
     end
 end
@@ -648,7 +685,8 @@ Processes resolve `Linear()` and `Quadratic()` to process-specific formulations 
 """
 formulation(node::Union{AbstractProcess,AbstractFactor,GrowthRateLimit}) = node.formulation
 
-"""Return the named multiplicative factors attached to a process."""
+"""Return the named multiplicative factors attached to a process, product or coupling."""
+factors(node::Union{CoupledProduct,FluxCoupling}) = node.factors
 factors(::AbstractProcess) = NamedTuple()
 function factors(process::Union{Growth,Consumption,Mortality,Loss,Remineralization})
     return process.factors

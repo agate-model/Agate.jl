@@ -58,6 +58,9 @@ function _resolve_product_pool(components, target, id, label)
         _validate_element(element(pool), element(primary), id, label)
     end
     _validate_coupled_pools(components, target, id)
+    for coupling in values(target.couplings)
+        _validate_coupled_pools(components, coupling, id)
+    end
     return primary
 end
 
