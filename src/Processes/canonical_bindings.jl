@@ -124,6 +124,22 @@ function _collect_factor_binding_refs!(
     return (; parameters=binding_refs, subfactors=subfactor_refs)
 end
 
+# Resolve the ordered ratio references once, before a process expands into
+# size classes or feeding links. Only the weights enter the runtime equations.
+function _collect_coupling_refs!(uses, seen, named, path, coupling)
+    refs = _append_parameter_uses!(uses, seen, named, path, coupling)
+    routes = NamedTuple[]
+    for (sign, targets) in ((1, coupling.gains), (-1, coupling.losses)),
+        (pool, ratio) in pairs(targets)
+
+        ratios = map(_ratio_bindings(pool, ratio)) do (key, _)
+            return refs[key]
+        end
+        push!(routes, (; pool, sign, ratios))
+    end
+    return (; fraction=get(refs, :fraction, nothing), routes)
+end
+
 function _collect_product_binding_refs!(
     uses::Vector{Any},
     seen::Set{Any},
@@ -159,7 +175,7 @@ function _collect_product_binding_refs!(
         refs = map(keys(destinations)) do element
             target = destinations[element]
             target isa CoupledProduct || return nothing
-            return _append_parameter_uses!(
+            return _collect_coupling_refs!(
                 uses, seen, named, (path..., product, element), target
             )
         end
@@ -202,7 +218,7 @@ function _collect_process_binding_refs!(
 
     products = process_products(process)
     product_refs = if process isa Remineralization && process.destination isa CoupledProduct
-        _append_parameter_uses!(uses, seen, named, (:destination,), process.destination)
+        _collect_coupling_refs!(uses, seen, named, (:destination,), process.destination)
     elseif isnothing(products)
         nothing
     else
@@ -213,7 +229,7 @@ function _collect_process_binding_refs!(
     couplings = _flux_couplings(process)
     if !isempty(couplings)
         coupling_refs = map(keys(couplings)) do source
-            return _append_parameter_uses!(
+            return _collect_coupling_refs!(
                 uses, seen, named, (:couplings, source), couplings[source]
             )
         end

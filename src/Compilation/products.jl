@@ -19,7 +19,7 @@ end
 function _append_product_routes!(routes, target::CoupledProduct, refs, context, operands)
     @nospecialize operands
     pool(name) = _scalar_component_target(context.layout, name)
-    if isnothing(target.fraction)
+    if isnothing(refs.fraction)
         push!(routes, pool(target.pool) => Weight{1}(operands))
     else
         fraction = parameter_operand(refs.fraction, context)
@@ -28,27 +28,23 @@ function _append_product_routes!(routes, target::CoupledProduct, refs, context, 
         operands = (operands..., fraction)
         push!(routes, pool(target.divert_to) => Weight{1}(operands))
     end
-    return _append_coupled_routes!(routes, target, refs, context, operands)
+    return _append_coupled_routes!(routes, refs, context, operands)
 end
 
 function _append_flux_coupling!(routes, named, context, source, operands=())
     @nospecialize operands
-    coupling = get(named.process.couplings, source, nothing)
-    isnothing(coupling) && return nothing
-    refs = named.binding_refs.couplings[source]
-    return _append_coupled_routes!(routes, coupling, refs, context, operands)
+    hasproperty(named.binding_refs, :couplings) || return nothing
+    refs = get(named.binding_refs.couplings, source, nothing)
+    isnothing(refs) && return nothing
+    return _append_coupled_routes!(routes, refs, context, operands)
 end
 
-function _append_coupled_routes!(routes, target, refs, context, operands)
+function _append_coupled_routes!(routes, refs, context, operands)
     @nospecialize operands
-    for (sign, targets) in ((1, target.gains), (-1, target.losses)),
-        (name, ratio) in pairs(targets)
-
-        pool = _scalar_component_target(context.layout, name)
-        ratios = map(_ratio_bindings(name, ratio)) do (key, _)
-            return parameter_operand(refs[key], context)
-        end
-        push!(routes, pool => Weight{sign}((operands..., ratios...)))
+    for route in refs.routes
+        pool = _scalar_component_target(context.layout, route.pool)
+        ratios = map(ref -> parameter_operand(ref, context), route.ratios)
+        push!(routes, pool => Weight{route.sign}((operands..., ratios...)))
     end
     return nothing
 end

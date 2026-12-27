@@ -42,7 +42,6 @@ using ..Processes:
     Products,
     CoupledProduct,
     _product_pool,
-    _ratio_bindings,
     CanonicalModelDefinition,
     formulation,
     factors,
