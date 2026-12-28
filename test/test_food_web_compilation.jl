@@ -316,6 +316,16 @@ end
         @test du ≈ collect(values(model_tendencies(updated, state; auxiliary=inputs)))
     end
 
+    # Without POM, only unassimilated prey from M and Z contribute to D.
+    updated = parameterized(bgc, [3.0]; active_parameters=active)
+    for (p, b) in ((0.05, 0.03), (0.0, 0.03), (0.0, 0.0))
+        cell = (P_1=p, B_1=b, M_1=1.0, Z_1=1.0)
+        m_waste = 2 * 6e-5 * (0.6 * 0.6 * p + 0.5 * 0.8 * b) / (0.12 + 0.6 * p + 0.8 * b)
+        z_waste = 3 * 9e-5 * (0.65 * 0.7 * p + 0.55 * 0.9 * b) / (0.18 + 0.7 * p + 0.9 * b)
+        args = food_web_args(updated, cell; temperature=30.0)
+        @test updated(Val(:D), args...) ≈ m_waste + z_waste
+    end
+
     consumption_state = (POM=0.5, B_1=0.03)
     consumption20 = bgc(
         Val(:POM), food_web_args(bgc, consumption_state; temperature=20.0)...

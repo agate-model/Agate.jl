@@ -52,7 +52,13 @@ end
 
 # Singleton types identify the ordered inputs and parameter slots. Only share
 # known factors with direct reads, since custom formulations need not be pure.
-_is_static_sum(T) = T <: ProductPowerSumOp && Base.issingletontype(T)
+function _is_static_sum(T)
+    T <: ProductPowerSumOp && Base.issingletontype(T) || return false
+    weight = Union{ParameterOp,QuotientOp{<:ParameterOp,<:ParameterOp}}
+    return fieldtype(T, :values) <: Tuple{Vararg{InputOp}} &&
+           fieldtype(T, :weights) <: Tuple{Vararg{weight}}
+end
+
 function _is_shared_factor(T)
     return T <: FactorOp{<:Q10,<:Tuple{InputOp,ParameterOp,ParameterOp}} &&
            Base.issingletontype(T)
@@ -66,7 +72,7 @@ function _shared_expression!(locals, op, value)
     return Expr(:block, :($name = $value))
 end
 
-function _box_rate_expression!(body, locals, term, rate_type)
+function _rate_expression!(body, locals, term, rate_type)
     rate_type <: RateOp || return :($term.rate(bgc, args))
     operands = fieldtypes(fieldtype(rate_type, :operands))
     factors = fieldtypes(fieldtype(rate_type, :factors))
@@ -91,6 +97,40 @@ function _box_rate_expression!(body, locals, term, rate_type)
         result = :(apply_rate_factor($result, $value))
     end
     return result
+end
+
+function _has_repeated_operand(terms)
+    fieldcount(terms) > 1 && terms <: Tuple{Vararg{FluxTerm{<:RateOp}}} || return false
+    seen = Set{DataType}()
+    for term in fieldtypes(terms)
+        rate = fieldtype(term, :rate)
+        for (field, eligible) in
+            ((:operands, _is_static_sum), (:factors, _is_shared_factor))
+            for op in fieldtypes(fieldtype(rate, field))
+                eligible(op) || continue
+                op in seen && return true
+                push!(seen, op)
+            end
+        end
+    end
+    return false
+end
+
+_flux_sum(fluxes) = foldr((a, b) -> :($a + $b), fluxes)
+
+# One tracer at one cell and stage. Only operands are shared across terms.
+@generated function _tracer_tendency(terms::Tuple, bgc, args)
+    _has_repeated_operand(terms) || return :(_sum_fluxes(terms, bgc, args))
+    body = Expr(:block)
+    locals = Dict{DataType,Symbol}()
+    fluxes = Expr[]
+    for (i, T) in enumerate(fieldtypes(terms))
+        term = :(terms[$i])
+        rate = _rate_expression!(body, locals, term, fieldtype(T, :rate))
+        push!(fluxes, :(apply_weight($term.weight, bgc, args, $rate)))
+    end
+    push!(body.args, _flux_sum(fluxes))
+    return body
 end
 
 @inline function ode_tracer_tendencies!(
@@ -118,15 +158,14 @@ end
             if !haskey(rates, index)
                 terms = fieldtype(fieldtype(Equations, i), :terms)
                 rate_type = fieldtype(fieldtype(terms, j), :rate)
-                value = _box_rate_expression!(body, locals, term, rate_type)
+                value = _rate_expression!(body, locals, term, rate_type)
                 rates[index] = gensym(:rate)
                 push!(body.args, :($(rates[index]) = $value))
             end
             push!(fluxes, :(apply_weight($term.weight, bgc, args, $(rates[index]))))
         end
         # Preserve the right-associated sum in _sum_fluxes, including repeated targets.
-        total =
-            isempty(fluxes) ? :(zero(first(state))) : foldr((a, b) -> :($a + $b), fluxes)
+        total = isempty(fluxes) ? :(zero(first(state))) : _flux_sum(fluxes)
         push!(body.args, :(du[$i] = $total))
     end
     push!(body.args, :(return nothing))

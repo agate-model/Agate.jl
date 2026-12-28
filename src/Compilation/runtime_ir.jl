@@ -215,5 +215,5 @@ end
 end
 
 @inline function (equation::StaticFluxEquation)(bgc, x, y, z, t, args...)
-    return _sum_fluxes(equation.terms, bgc, args)
+    return @inline _tracer_tendency(equation.terms, bgc, args)
 end
