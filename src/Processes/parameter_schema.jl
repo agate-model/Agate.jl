@@ -160,17 +160,14 @@ function parameter_requirements(::QuotaRegulatedMonod)
 end
 parameter_requirements(::Liebig) = ()
 parameter_requirements(::FrankTNorm) = (ParameterRequirement(:sharpness; domain=:positive),)
-function parameter_requirements(::Q10{nothing})
-    return (
-        ParameterRequirement(:q10; domain=:positive),
-        ParameterRequirement(:reference_temperature),
-    )
-end
-function parameter_requirements(::Q10{Axis}) where {Axis}
-    return (
-        ParameterRequirement(:q10, (Axis,); domain=:positive),
-        ParameterRequirement(:reference_temperature),
-    )
+function parameter_requirements(law::BuiltinTemperature{Axis}) where {Axis}
+    axes = isnothing(Axis) ? () : (Axis,)
+    coefficient = if law isa Q10
+        ParameterRequirement(:q10, axes; domain=:positive)
+    else
+        ParameterRequirement(:slope, axes)
+    end
+    return (coefficient, ParameterRequirement(:reference_temperature))
 end
 function parameter_requirements(::PreferentialGrazing)
     return (

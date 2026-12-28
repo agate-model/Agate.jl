@@ -93,6 +93,17 @@ struct Q10{Axis} <: AbstractFormulation end
 Q10() = Q10{nothing}()
 Q10(axis::Symbol) = Q10{axis}()
 
+"""Exponential temperature response `exp(slope * (T - reference_temperature))`.
+
+`Exponential()` uses a scalar `slope` in °C⁻¹. Pass a participant axis such as
+`Exponential(:consumer)` for a slope per consumer. The reference temperature is scalar.
+"""
+struct Exponential{Axis} <: AbstractFormulation end
+Exponential() = Exponential{nothing}()
+Exponential(axis::Symbol) = Exponential{axis}()
+
+const BuiltinTemperature{Axis} = Union{Q10{Axis},Exponential{Axis}}
+
 """Growth formulation with a base maximum rate and optional multiplicative factors."""
 struct FactorizedGrowth <: AbstractFormulation end
 

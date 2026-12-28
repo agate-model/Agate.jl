@@ -2,7 +2,7 @@
 
 module Temperature
 
-export q10_temperature_factor
+export q10_temperature_factor, exponential_temperature_factor
 
 """
     q10_temperature_factor(T, Q10)
@@ -21,5 +21,13 @@ The two-argument form uses a reference temperature of zero.
 @inline q10_temperature_factor(T, Q10, reference_temperature) =
     Q10^((T - reference_temperature) / 10)
 @inline q10_temperature_factor(T, Q10) = q10_temperature_factor(T, Q10, zero(T))
+
+"""
+    exponential_temperature_factor(T, slope, reference_temperature)
+
+Return the temperature multiplier for a signed slope in °C⁻¹ and temperatures in °C.
+"""
+@inline exponential_temperature_factor(T, slope, reference_temperature) =
+    exp(slope * (T - reference_temperature))
 
 end # module

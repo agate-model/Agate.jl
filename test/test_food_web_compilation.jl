@@ -21,6 +21,7 @@ using Agate.Processes:
     Smith,
     Monod,
     Q10,
+    Exponential,
     HeterotrophicConsumption,
     PreferentialGrazing,
     Mortality,
@@ -189,17 +190,26 @@ end
         P_2_chlorophyll=0.5,
     )
     products = Products((dissolved=:DON, particulate=:PON); fractions=(dissolved=:share,))
-    for (formulation, rate, thermal, q10, hot_losses) in (
-        (Linear(), 0.5, Q10(), 2.0, (2.0, 2.0)),
-        (Quadratic(), 0.25, Q10(:plankton), [1.0, 2.0], (1.0, 2.0)),
+    doubling_slope = log(2) / 10
+    for (formulation, rate, thermal, coefficient, hot_losses) in (
+        (Linear(), 0.5, Q10(), (q10=Parameter(2.0),), (2.0, 2.0)),
+        (Quadratic(), 0.25, Q10(:plankton), (q10=Parameter([1.0, 2.0]),), (1.0, 2.0)),
+        (Linear(), 0.5, Exponential(), (slope=Parameter(doubling_slope),), (2.0, 2.0)),
+        (
+            Quadratic(),
+            0.25,
+            Exponential(:plankton),
+            (slope=Parameter([0.0, -doubling_slope]),),
+            (1.0, 0.5),
+        ),
     )
         mortality = Mortality(
             formulation; plankton=:P, factors=(temperature=Temperature(thermal),), products
         )
-        parameter_definitions = (
+        parameter_definitions = (;
             rate=Parameter(rate),
             share=Parameter(0.25),
-            q10=Parameter(q10),
+            coefficient...,
             reference_temperature=Parameter(20.0),
         )
         model = construct(
@@ -216,7 +226,9 @@ end
                 PON=3 * (loss1 + loss2) / 4,
             )
             # Check the full loss and product budget, including non-elemental states.
-            test_tendencies(model, state, expected; auxiliary=(; temperature))
+            tendencies = test_tendencies(model, state, expected; auxiliary=(; temperature))
+            problem = ode_problem(model, state, 1.0; auxiliary=(; temperature))
+            @test initial_rhs(problem) ≈ collect(values(tendencies))
             @test values(
                 diagnostic_at(
                     model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)

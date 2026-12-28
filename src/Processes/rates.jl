@@ -124,6 +124,8 @@ end
 
 @inline factor_value(::Q10, temperature, q10, reference_temperature) =
     q10_temperature_factor(temperature, q10, reference_temperature)
+@inline factor_value(::Exponential, temperature, slope, reference_temperature) =
+    exponential_temperature_factor(temperature, slope, reference_temperature)
 
 # Express the ceiling on the gross basis so the usual routes share one flux.
 @inline function factor_value(

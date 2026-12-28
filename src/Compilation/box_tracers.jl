@@ -60,7 +60,7 @@ function _is_static_sum(T)
 end
 
 function _is_shared_factor(T)
-    return T <: FactorOp{<:Q10,<:Tuple{InputOp,ParameterOp,ParameterOp}} &&
+    return T <: FactorOp{<:BuiltinTemperature,<:Tuple{InputOp,ParameterOp,ParameterOp}} &&
            Base.issingletontype(T)
 end
 
