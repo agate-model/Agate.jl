@@ -50,27 +50,47 @@ function box_tracers(processes::AbstractVector, equations::NamedTuple)
     return BoxTracers{Tuple(Tuple(groups[name]) for name in names)}()
 end
 
-# Only singleton reductions are fully identified by their type, including the
-# exponent, ordered input indices and parameter slots. Values live for one RHS call.
+# Singleton types identify the ordered inputs and parameter slots. Only share
+# known factors with direct reads, since custom formulations need not be pure.
 _is_static_sum(T) = T <: ProductPowerSumOp && Base.issingletontype(T)
+function _is_shared_factor(T)
+    return T <: FactorOp{<:Q10,<:Tuple{InputOp,ParameterOp,ParameterOp}} &&
+           Base.issingletontype(T)
+end
 
-function _box_rate_expression!(body, sums, term, rate_type)
+# Bind at the first use so the process rate and its factors run in their original order.
+function _shared_expression!(locals, op, value)
+    haskey(locals, op) && return locals[op]
+    name = gensym(:shared)
+    locals[op] = name
+    return Expr(:block, :($name = $value))
+end
+
+function _box_rate_expression!(body, locals, term, rate_type)
     rate_type <: RateOp || return :($term.rate(bgc, args))
     operands = fieldtypes(fieldtype(rate_type, :operands))
-    any(_is_static_sum, operands) || return :($term.rate(bgc, args))
+    factors = fieldtypes(fieldtype(rate_type, :factors))
+    share_factors = any(_is_shared_factor, factors)
+    share_factors || any(_is_static_sum, operands) || return :($term.rate(bgc, args))
     rate = gensym(:op)
     push!(body.args, :($rate = $term.rate))
     values = map(eachindex(operands)) do i
         op = operands[i]
         value = :(operand_value($rate.operands[$i], bgc, args))
-        _is_static_sum(op) || return value
-        return get!(sums, op) do
-            name = gensym(:total)
-            push!(body.args, :($name = $value))
-            return name
-        end
+        return _is_static_sum(op) ? _shared_expression!(locals, op, value) : value
     end
-    return :(_rate_value($rate.formulation, $rate.factors, bgc, args, ($(values...),)))
+    if !share_factors
+        return :(_rate_value($rate.formulation, $rate.factors, bgc, args, ($(values...),)))
+    end
+    result = :(process_rate($rate.formulation, $(values...)))
+    for (i, factor) in enumerate(factors)
+        value = :(($rate.factors[$i])(bgc, args))
+        if _is_shared_factor(factor)
+            value = _shared_expression!(locals, factor, value)
+        end
+        result = :(apply_rate_factor($result, $value))
+    end
+    return result
 end
 
 @inline function ode_tracer_tendencies!(
@@ -90,7 +110,7 @@ end
     append!(inputs, [:(aux_values[$i]) for i in 1:fieldcount(aux_values)])
     body = Expr(:block, :(args = ($(inputs...),)))
     rates = Dict{Int,Symbol}()
-    sums = Dict{DataType,Symbol}()
+    locals = Dict{DataType,Symbol}()
     for (i, indices) in enumerate(Indices)
         fluxes = Expr[]
         for (j, index) in enumerate(indices)
@@ -98,7 +118,7 @@ end
             if !haskey(rates, index)
                 terms = fieldtype(fieldtype(Equations, i), :terms)
                 rate_type = fieldtype(fieldtype(terms, j), :rate)
-                value = _box_rate_expression!(body, sums, term, rate_type)
+                value = _box_rate_expression!(body, locals, term, rate_type)
                 rates[index] = gensym(:rate)
                 push!(body.args, :($(rates[index]) = $value))
             end

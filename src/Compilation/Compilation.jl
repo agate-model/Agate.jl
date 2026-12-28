@@ -12,6 +12,7 @@ using ..Components:
     state_tracers
 using ..Processes:
     AbstractFactor,
+    Q10,
     Growth,
     FactorizedGrowth,
     Photoacclimation,
