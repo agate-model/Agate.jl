@@ -128,10 +128,11 @@ end
 
 @inline operand_value(factor::FactorOp, bgc, args) = factor(bgc, args)
 
+@inline apply_rate_factor(rate, value) = rate * value
 @inline apply_rate_factors(::Tuple{}, bgc, args, rate) = rate
 @inline function apply_rate_factors(factors::Tuple, bgc, args, rate)
     value = first(factors)(bgc, args)
-    return apply_rate_factors(Base.tail(factors), bgc, args, rate * value)
+    return apply_rate_factors(Base.tail(factors), bgc, args, apply_rate_factor(rate, value))
 end
 
 """Canonical runtime process rate: formulation plus static operand tuple."""
@@ -214,5 +215,5 @@ end
 end
 
 @inline function (equation::StaticFluxEquation)(bgc, x, y, z, t, args...)
-    return _sum_fluxes(equation.terms, bgc, args)
+    return @inline _tracer_tendency(equation.terms, bgc, args)
 end

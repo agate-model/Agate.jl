@@ -21,6 +21,7 @@ using Agate.Processes:
     Smith,
     Monod,
     Q10,
+    Exponential,
     HeterotrophicConsumption,
     PreferentialGrazing,
     Mortality,
@@ -89,6 +90,7 @@ function food_web_definition(; grazing=PreferentialGrazing())
                 palatability=:living_palatability_matrix,
                 assimilation=:living_assimilation_matrix,
             ),
+            factors=(temperature=consumer_temperature,),
             unassimilated_products=:D,
         ),
     )
@@ -118,7 +120,7 @@ function food_web_parameter_overrides(::Type{T}=Float64) where {T<:Real}
         alpha=T[2e-6, 1.6e-6],
         nutrient_half_saturation=T[0.2, 0.3],
         plankton_temperature_q10=T[2, 2],
-        consumer_temperature_q10=T[2],
+        consumer_temperature_q10=T[2, 2, 2],
         reference_temperature=T(20),
         maximum_consumption_rate=T[1.5e-5],
         pom_half_saturation=reshape(T[0.15], 1, 1),
@@ -188,17 +190,26 @@ end
         P_2_chlorophyll=0.5,
     )
     products = Products((dissolved=:DON, particulate=:PON); fractions=(dissolved=:share,))
-    for (formulation, rate, thermal, q10, hot_losses) in (
-        (Linear(), 0.5, Q10(), 2.0, (2.0, 2.0)),
-        (Quadratic(), 0.25, Q10(:plankton), [1.0, 2.0], (1.0, 2.0)),
+    doubling_slope = log(2) / 10
+    for (formulation, rate, thermal, coefficient, hot_losses) in (
+        (Linear(), 0.5, Q10(), (q10=Parameter(2.0),), (2.0, 2.0)),
+        (Quadratic(), 0.25, Q10(:plankton), (q10=Parameter([1.0, 2.0]),), (1.0, 2.0)),
+        (Linear(), 0.5, Exponential(), (slope=Parameter(doubling_slope),), (2.0, 2.0)),
+        (
+            Quadratic(),
+            0.25,
+            Exponential(:plankton),
+            (slope=Parameter([0.0, -doubling_slope]),),
+            (1.0, 0.5),
+        ),
     )
         mortality = Mortality(
             formulation; plankton=:P, factors=(temperature=Temperature(thermal),), products
         )
-        parameter_definitions = (
+        parameter_definitions = (;
             rate=Parameter(rate),
             share=Parameter(0.25),
-            q10=Parameter(q10),
+            coefficient...,
             reference_temperature=Parameter(20.0),
         )
         model = construct(
@@ -215,7 +226,9 @@ end
                 PON=3 * (loss1 + loss2) / 4,
             )
             # Check the full loss and product budget, including non-elemental states.
-            test_tendencies(model, state, expected; auxiliary=(; temperature))
+            tendencies = test_tendencies(model, state, expected; auxiliary=(; temperature))
+            problem = ode_problem(model, state, 1.0; auxiliary=(; temperature))
+            @test initial_rhs(problem) ≈ collect(values(tendencies))
             @test values(
                 diagnostic_at(
                     model, state, Mortality; tracer=:P_1, auxiliary=(; temperature)
@@ -260,7 +273,7 @@ end
         (:maximum_growth_rate, [-1.0, 1.4e-5], :nonnegative, "-1.0"),
         (:reference_temperature, Inf, :finite, "Inf"),
         (:plankton_temperature_q10, [0.0, 2.0], :positive, "0.0"),
-        (:consumer_temperature_q10, [0.0], :positive, "0.0"),
+        (:consumer_temperature_q10, [0.0, 2.0, 2.0], :positive, "0.0"),
         (:living_palatability_matrix, [NaN 0.8; 0.7 0.9], :nonnegative, "NaN"),
         (:living_assimilation_matrix, [-0.1 0.5; 0.35 0.45], :unit_interval, "-0.1"),
         (:living_assimilation_matrix, [1.1 0.5; 0.35 0.45], :unit_interval, "1.1"),
@@ -294,6 +307,36 @@ end
     @test :Grazing_POM ∉ keys(diagnostic_at(bgc, state, Grazing; auxiliary))
     tendencies = values(model_tendencies(bgc, state; auxiliary))
     @test isapprox(sum(tendencies), 0; atol=10 * eps(sum(abs, tendencies)))
+
+    # Both grazers eat both prey. Change only Z's Q10, then cool the same box.
+    active = active_parameters(bgc; consumer_temperature_q10=(:Z_1,))
+    forcing = (PAR=100.0, temperature=t -> 30.0 - 20t)
+    problem = ode_problem(
+        bgc, state, 1.0; p=active.values, active_parameters=active, auxiliary=forcing
+    )
+    z = Agate.Introspection.tracer_indices(bgc).Z_1
+    prey = 0.7 * state.P_1 + 0.9 * state.B_1
+    retained = 0.35 * 0.7 * state.P_1 + 0.45 * 0.9 * state.B_1
+    gain = 9e-5 * state.Z_1 * retained / (0.18 + prey)
+    du = similar(problem.u0)
+    for (t, p, factor) in
+        ((0.0, active.values, 2.0), (0.0, [3.0], 3.0), (1.0, [3.0], 1 / 3))
+        problem.f(du, problem.u0, p, t)
+        @test du[z] ≈ factor * gain
+        updated = parameterized(bgc, p; active_parameters=active)
+        inputs = (PAR=forcing.PAR, temperature=forcing.temperature(t))
+        @test du ≈ collect(values(model_tendencies(updated, state; auxiliary=inputs)))
+    end
+
+    # Without POM, only unassimilated prey from M and Z contribute to D.
+    updated = parameterized(bgc, [3.0]; active_parameters=active)
+    for (p, b) in ((0.05, 0.03), (0.0, 0.03), (0.0, 0.0))
+        cell = (P_1=p, B_1=b, M_1=1.0, Z_1=1.0)
+        m_waste = 2 * 6e-5 * (0.6 * 0.6 * p + 0.5 * 0.8 * b) / (0.12 + 0.6 * p + 0.8 * b)
+        z_waste = 3 * 9e-5 * (0.65 * 0.7 * p + 0.55 * 0.9 * b) / (0.18 + 0.7 * p + 0.9 * b)
+        args = food_web_args(updated, cell; temperature=30.0)
+        @test updated(Val(:D), args...) ≈ m_waste + z_waste
+    end
 
     consumption_state = (POM=0.5, B_1=0.03)
     consumption20 = bgc(

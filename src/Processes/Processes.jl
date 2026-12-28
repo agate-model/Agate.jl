@@ -41,7 +41,7 @@ using ..Library.Nutrients:
     normalized_droop_limitation,
     parker1993_limitation,
     quota_uptake_regulation
-using ..Library.Temperature: q10_temperature_factor
+using ..Library.Temperature: q10_temperature_factor, exponential_temperature_factor
 using ..Library.Remineralization: linear_remineralization
 
 export AbstractProcess, AbstractFormulation, AbstractFactor
@@ -59,7 +59,8 @@ export Smith,
     QuotaRegulatedMonod,
     Liebig,
     FrankTNorm,
-    Q10
+    Q10,
+    Exponential
 export Linear, Quadratic, PreferentialGrazing, IvlevGrazing, HeterotrophicConsumption
 export Light, NutrientLimitation, Temperature, Threshold
 export Growth, GrowthRateLimit, ExternalSource, Photoacclimation, FluxCoupling
