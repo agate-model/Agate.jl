@@ -60,8 +60,8 @@ function _is_static_sum(T)
 end
 
 function _is_shared_factor(T)
-    return T <: FactorOp{<:BuiltinTemperature,<:Tuple{InputOp,ParameterOp,ParameterOp}} &&
-           Base.issingletontype(T)
+    inputs = Tuple{InputOp,ParameterOp,ParameterOp}
+    return T <: FactorOp{<:Union{Q10,Exponential},<:inputs} && Base.issingletontype(T)
 end
 
 # Bind at the first use so the process rate and its factors run in their original order.

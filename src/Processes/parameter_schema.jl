@@ -160,7 +160,7 @@ function parameter_requirements(::QuotaRegulatedMonod)
 end
 parameter_requirements(::Liebig) = ()
 parameter_requirements(::FrankTNorm) = (ParameterRequirement(:sharpness; domain=:positive),)
-function parameter_requirements(law::BuiltinTemperature{Axis}) where {Axis}
+function parameter_requirements(law::Union{Q10{Axis},Exponential{Axis}}) where {Axis}
     axes = isnothing(Axis) ? () : (Axis,)
     coefficient = if law isa Q10
         ParameterRequirement(:q10, axes; domain=:positive)

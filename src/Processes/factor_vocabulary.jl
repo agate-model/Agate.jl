@@ -102,8 +102,6 @@ struct Exponential{Axis} <: AbstractFormulation end
 Exponential() = Exponential{nothing}()
 Exponential(axis::Symbol) = Exponential{axis}()
 
-const BuiltinTemperature{Axis} = Union{Q10{Axis},Exponential{Axis}}
-
 """Growth formulation with a base maximum rate and optional multiplicative factors."""
 struct FactorizedGrowth <: AbstractFormulation end
 
