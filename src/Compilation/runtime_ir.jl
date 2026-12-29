@@ -148,6 +148,21 @@ function RateOp(formulation, operands::Tuple; factors=())
     )
 end
 
+# The switching exponent is fixed when the food web is compiled. Carry the law
+# in the type instead of copying an integer into every grazing route on the GPU.
+struct StaticGrazing{Formulation} end
+
+function RateOp(formulation::PreferentialGrazing, operands::Tuple; factors=())
+    law = isbits(formulation) ? StaticGrazing{formulation}() : formulation
+    return RateOp(law, operands, factors)
+end
+
+@inline function Base.getproperty(
+    rate::RateOp{StaticGrazing{Formulation}}, name::Symbol
+) where {Formulation}
+    return name === :formulation ? Formulation : getfield(rate, name)
+end
+
 @inline function (rate::RateOp)(bgc, args)
     values = operand_values(rate.operands, bgc, args)
     return _rate_value(rate.formulation, rate.factors, bgc, args, values)

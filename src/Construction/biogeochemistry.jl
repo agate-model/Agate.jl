@@ -4,8 +4,7 @@ using ..Runtime: ParameterizedBGC, evaluate_tendency
 import ..Runtime: _runtime_bgc, prepare_ode_tracers
 using ..Compilation: box_tracers
 using OceanBioME: ContinuousBiogeochemistry
-using Oceananigans.Biogeochemistry:
-    AbstractContinuousFormBiogeochemistry, extract_biogeochemical_fields
+using Oceananigans.Biogeochemistry: AbstractContinuousFormBiogeochemistry
 using Oceananigans.Fields: ZeroField
 
 import Oceananigans.Biogeochemistry:
@@ -111,7 +110,8 @@ const AgateBiogeochemistry = Union{AgateBGC,ParameterizedBGC{<:AgateBGC}}
         required_biogeochemical_tracers(bgc)...,
         required_biogeochemical_auxiliary_fields(bgc)...,
     )
-    inputs = extract_biogeochemical_fields(i, j, k, grid, fields, names)
+    # Put @inbounds inside the closure so unused tracers need no device-side checks.
+    inputs = ntuple(n -> @inbounds(fields[names[n]][i, j, k]), Val(length(names)))
     return evaluate_tendency(bgc, tracer, clock.time, inputs)
 end
 
