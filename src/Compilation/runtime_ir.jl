@@ -204,7 +204,7 @@ end
 
 struct StaticZeroEquation end
 
-@inline (::StaticZeroEquation)(bgc, x, y, z, t, args...) = zero(first(args))
+@inline (::StaticZeroEquation)(bgc, args::Tuple) = zero(first(args))
 
 @inline function _sum_fluxes(terms::Tuple{T1}, bgc, args) where {T1}
     return first(terms)(bgc, args)
@@ -214,6 +214,6 @@ end
     return first(terms)(bgc, args) + _sum_fluxes(Base.tail(terms), bgc, args)
 end
 
-@inline function (equation::StaticFluxEquation)(bgc, x, y, z, t, args...)
+@inline function (equation::StaticFluxEquation)(bgc, args::Tuple)
     return @inline _tracer_tendency(equation.terms, bgc, args)
 end

@@ -7,11 +7,12 @@ using OceanBioME:
 
 using Oceananigans.Biogeochemistry:
     biogeochemical_drift_velocity,
+    biogeochemical_transition,
     required_biogeochemical_auxiliary_fields,
     required_biogeochemical_tracers
 using Oceananigans.Units: day
 using Oceananigans.Fields: ConstantField
-using Oceananigans: set!, compute!
+using Oceananigans: Clock, set!, compute!
 using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
 
 @testset "parameterized BGC" begin
@@ -47,6 +48,18 @@ using Agate.Diagnostics: NPP, biogeochemical_fields, biogeochemical_diagnostics
         biogeochemical_drift_velocity(base_bgc, Val(:P_1))
     @test Agate.Introspection.tracer_groups(fast_bgc) ==
         Agate.Introspection.tracer_groups(base_bgc)
+
+    # Host fields can include unrelated tracers and list auxiliary inputs first.
+    fields = map(ConstantField, (; T=1.0, PAR=100.0, npzd_state()...))
+    grid, clock = BoxModelGrid(), Clock(; time=0.0)
+    for (model, expected) in ((base_bgc, base_tendency), (fast_bgc, fast_tendency))
+        for biology in (model, Biogeochemistry(model))
+            tendency(name) =
+                biogeochemical_transition(1, 1, 1, grid, biology, Val(name), clock, fields)
+            @test tendency(:P_1) ≈ expected
+            @test iszero(tendency(:T))
+        end
+    end
 
     adapted_bgc = Adapt.adapt(identity, fast_bgc)
     @test adapted_bgc(Val(:P_1), args...) ≈ fast_tendency
