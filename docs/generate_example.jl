@@ -17,6 +17,12 @@ function filter_example_warnings(content)
     return replace(content, r"(?m)^````\n[ \t\n]*````[ \t]*\n" => "")
 end
 
+# Literate removes the script-only guard lines but keeps the indentation of their body.
+function unindent_example_guards(source)
+    guard = r"^if [^\n]*PROGRAM_FILE[^\n]* #src\r?\n.*?^end #src"ms
+    return replace(source, guard => block -> Base.unindent(block, 4))
+end
+
 function generate_example(filename; execute=true)
     return withenv("JULIA_DEBUG" => "Literate") do
         return Literate.markdown(
@@ -27,6 +33,7 @@ function generate_example(filename; execute=true)
             # Preserve NamedTuple syntax in the example source.
             format=false,
             execute,
+            preprocess=unindent_example_guards,
             postprocess=filter_example_warnings,
         )
     end

@@ -123,9 +123,9 @@ intensity to each prognostic state. Elemental inventories are routed to their
 corresponding products; non-elemental states such as chlorophyll can be removed
 without creating a second elemental inventory. Implicit elemental ratios must
 remain compatible with assimilation into living consumers. These constraints
-are validated during construction. Current built-in growth and uptake processes
-update declared elemental inventories; synthesizing other prognostic states
-requires an explicitly defined process.
+are validated during construction. Growth and uptake update declared elemental
+inventories. `Growth(Photoacclimation(Geider(); driver=:PAR); ...)` also
+synthesizes chlorophyll alongside carbon.
 
 ## Parameters and settings
 

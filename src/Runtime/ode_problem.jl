@@ -23,7 +23,7 @@ end
 
 Return an ODEProblem that evaluates an Agate BGC in a well-mixed box.
 `initial_conditions` may be a NamedTuple of tracer concentrations in any order,
-or a vector in runtime tracer order. Named inputs must contain exactly the model's
+or a one-based vector in runtime tracer order. Named inputs must contain exactly the model's
 tracer names. Their numeric values are promoted to a common element type.
 `tspan` may be a final time (starting at zero) or a `(start, stop)` tuple.
 `auxiliary` provides constant or time-dependent forcing. Pass tracer symbols as
@@ -65,6 +65,7 @@ function ode_problem(
     aux_names = required_biogeochemical_auxiliary_fields(bgc)
     aux_source = ode_auxiliary_source(aux_names, auxiliary)
     tracer_names = required_biogeochemical_tracers(bgc)
+    Base.require_one_based_indexing(u0)
     length(u0) == length(tracer_names) || throw(
         ArgumentError(
             "`u0` has length $(length(u0)); expected $(length(tracer_names)) values for tracers $(tracer_names).",

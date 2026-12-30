@@ -216,6 +216,8 @@ end
     @test Agate.Runtime.ode_problem(bgc, named, tspan; auxiliary, diagnostics=rates).u0 ==
         [from_vector.u0; 0.0]
 
+    shifted = view(zeros(7), Base.IdentityUnitRange(2:7))
+    @test_throws ArgumentError Agate.Runtime.ode_problem(bgc, shifted, tspan; auxiliary)
     @test_throws ArgumentError Agate.Runtime.ode_problem(bgc, (; N=7.0), tspan)
     @test_throws ArgumentError Agate.Runtime.ode_problem(
         bgc, merge(state, (; unexpected=1.0)), tspan

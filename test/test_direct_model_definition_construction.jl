@@ -352,7 +352,7 @@ end
         target, [1.2]; active_parameters=active
     )
     @test_throws r"share.*unit_interval" Agate.Runtime.ode_problem(
-        target, zeros(length(target.equations)), 1.0; p=[1.2], active_parameters=active
+        target, mortality_state(), 1.0; p=[1.2], active_parameters=active
     )
 end
 
