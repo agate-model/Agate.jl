@@ -116,6 +116,21 @@ end
     @test geider_response isa T
 end
 
+@testset "Float32 light responses" begin
+    for light in (1.0f-8, 1.0f0, 20.0f0)
+        transmission = exp(-BigFloat(light))
+        for response in (
+            x -> exponential_light_limitation(x, 1.0f0),
+            x -> geider_light_response(x, 1.0f0, 1.0f0, 1.0f0),
+        )
+            @test response(light) ≈ 1 - transmission rtol = 4eps(Float32)
+            slope = ForwardDiff.derivative(response, light)
+            @test slope ≈ transmission rtol = 4eps(Float32)
+        end
+    end
+    @test geider_light_response(1.0f-8, 1.0f0, 0.0f0, 1.0f0) === 0.0f0
+end
+
 @testset "Geider photoacclimation" begin
     target(light, capacity) = geider_target_chlorophyll_ratio(light, capacity, 0.1, 0.5)
     @test target(4.0, 1.0) == 0.25
@@ -176,6 +191,27 @@ end
     gradient = ForwardDiff.gradient(x -> frank_tnorm(x[1], x[2]), [0.5, 0.5])
     @test all(isfinite, gradient)
     @test gradient[1] ≈ gradient[2]
+
+    # Evaluate the defining formula and its first partial on the rounded inputs.
+    for (a, b, sharpness) in (
+        (0.3f0, 0.7f0, 1.0f-8),
+        (0.3f0, 0.7f0, 1.0f-4),
+        (1.0f-10, 1.0f-10, 1.0f-20),
+        (1.0f-8, 2.0f-8, 1.0f0),
+        (0.3f0, 0.31f0, 100.0f0),
+    )
+        q = exp(-BigFloat(sharpness))
+        qa = q^BigFloat(a)
+        ratio = (q^BigFloat(b) - 1) / (q - 1)
+        argument = 1 + (qa - 1) * ratio
+        response(x) = frank_tnorm(x, b; sharpness)
+        @test response(a) isa Float32
+        @test response(a) ≈ log(argument) / log(q) rtol = 8eps(Float32)
+        slope = qa * ratio / argument
+        @test ForwardDiff.derivative(response, a) ≈ slope rtol = 8eps(Float32)
+        @test iszero(response(0.0f0))
+        @test response(1.0f0) == b
+    end
 end
 
 @testset "Droop quota kernels" begin
