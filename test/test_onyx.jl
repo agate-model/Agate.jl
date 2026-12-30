@@ -195,6 +195,10 @@ end
     expected = model_tendencies(rebuilt, state; auxiliary)
     test_tendencies(runtime, state, expected; auxiliary)
 
+    views = (maximum_growth_rate=view(growth, :), palatability_matrix=view(weights, :, :))
+    from_views = Onyx.construct(; scalar_type=T, parameters=views)
+    test_tendencies(from_views, state, expected; auxiliary)
+
     snapshot = copy(A)
     p .*= T(0.5)
     @test A[2] == weights[2] / 2

@@ -58,6 +58,8 @@ function validate_parameter_value(
         throw(ArgumentError("parameter :$name has an unsupported number of axes ($naxes)"))
     end
 
+    Base.has_offset_axes(value) &&
+        throw(ArgumentError("parameter :$name must use one-based indexing."))
     if derived && eltype(value) !== T
         throw(
             ArgumentError(
@@ -124,7 +126,9 @@ function materialize_parameter_value(
                 "parameter :$(parameter.name) has an unsupported number of axes ($naxes)"
             ),
         )
-    elseif value isa AbstractArray && ndims(value) == naxes
+    elseif value isa AbstractArray
+        # Partial overrides and derived defaults index arrays before final validation.
+        validate_parameter_value(parameter, value, T)
         eltype(value) === T && return copy(value)
         return copyto!(similar(value, T, axes(value)), value)
     elseif from_default || (value isa Real && !(value isa Bool))

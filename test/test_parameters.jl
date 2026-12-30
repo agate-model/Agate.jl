@@ -35,6 +35,14 @@ function derive_default(
     return params.base + params.shift
 end
 
+struct ShiftedRateDefault end
+
+function derive_default(
+    ::ShiftedRateDefault, ::Agate.Processes.ModelDefinition, ::Any, ::NamedTuple
+)
+    return view([0.0, 1e-5], Base.IdentityUnitRange(2:2))
+end
+
 function derived_default_definition()
     components = (
         D=Agate.Components.Pool(:nitrogen),
@@ -125,6 +133,35 @@ end
         )
             @test_throws ArgumentError realized(invalid)
         end
+    end
+
+    @testset "One-based parameter storage" begin
+        shifted = Base.IdentityUnitRange(2:2)
+        rate = view([0.0, 1e-5], shifted)
+        for overrides in (
+            (maximum_growth_rate=rate,),
+            (palatability_matrix=view([0.0 0.3], :, shifted),),
+            (assimilation_efficiency=view([0.0, 0.2], shifted),),
+        )
+            name = only(keys(overrides))
+            test_construction_error(
+                direct_npz_definition(),
+                ":$name",
+                "one-based";
+                parameter_overrides=overrides,
+            )
+        end
+        test_construction_error(
+            np_growth_definition(rate),
+            ":maximum_growth_rate",
+            "one-based";
+            parameter_overrides=(maximum_growth_rate=(P_1=2e-5,),),
+        )
+        test_construction_error(
+            np_growth_definition(DerivedDefault(ShiftedRateDefault())),
+            ":maximum_growth_rate",
+            "one-based",
+        )
     end
 
     @testset "Derived default dependency resolution" begin
