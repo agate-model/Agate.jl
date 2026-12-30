@@ -66,8 +66,11 @@ function on_architecture(arch, inputs::DiagnosticInputs)
 end
 
 function compute_at!(inputs::DiagnosticInputs, time)
-    for field in inputs.fields
-        compute_at!(field, time)
+    fields = inputs.fields
+    # Static indices avoid boxing large tuples of different field types.
+    ntuple(Val(length(fields))) do i
+        compute_at!(fields[i], time)
+        return nothing
     end
     return inputs
 end
