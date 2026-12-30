@@ -126,7 +126,8 @@ end
 const DEFAULT_FRANK_SHARPNESS = 50
 
 @inline function _frank_tnorm_pair(a, b, sharpness)
-    s = oftype(one(a + b), sharpness)
+    # Match ordinary constants to the factors' precision and preserve active sharpness.
+    s = float(sharpness) isa AbstractFloat ? oftype(a + b, sharpness) : sharpness
     precision = eps(float(one(s)))
     # Near the product limit the relative remainder is O(s²). Avoid forming s*a*b.
     if s < sqrt(precision)
@@ -148,7 +149,7 @@ const DEFAULT_FRANK_SHARPNESS = 50
         m - log1p(correction) / s
     end
 
-    return ifelse(isnan(a) | isnan(b), a + b, result)
+    return ifelse(isnan(a) | isnan(b), oftype(result, a + b), result)
 end
 
 """

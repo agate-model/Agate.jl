@@ -51,11 +51,12 @@ Agate.Components.state_tracer
 
 Implicit composition is declared once on `Plankton`, e.g.
 `composition=(nitrogen=:nitrogen_to_carbon,)`; the parameter is plankton/size-class indexed.
-Living-prey consumers with implicit composition assimilate conservatively when their realized
-ratios match every prey, including across size classes and active-parameter updates. Material-pool
-consumers currently use explicit elemental inventories. For inference, matching ratios must
-be derived from a shared fitted variable: identical parameter names still have separate
-entity-indexed entries. Direct ODE parameter updates must preserve this equality too.
+With the default `assimilation_basis=:prey`, implicit consumer ratios must match
+prey ratios across size classes and active-parameter updates. For inference, tie
+matching ratios to a shared fitted variable. Identical parameter names still have
+separate entity-indexed entries. With `assimilation_basis=:consumer`, each palatable
+prey must supply the elements retained in the consumer's proportions. The surplus
+goes to `unassimilated_products`. Material-pool consumers use explicit elemental inventories.
 
 ### Processes, factors and formulations
 
@@ -98,6 +99,7 @@ Agate.Processes.QuotaRegulatedMonod
 Agate.Processes.Liebig
 Agate.Processes.FrankTNorm
 Agate.Processes.Q10
+Agate.Processes.Exponential
 Agate.Processes.PreferentialGrazing
 Agate.Processes.IvlevGrazing
 Agate.Processes.Linear

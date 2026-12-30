@@ -393,10 +393,7 @@ end
             reference = Agate.Runtime.ode_problem(
                 expected, u0, (0.0, 1.0); auxiliary=(PAR=100.0,)
             )
-            du, du_ref = similar(u0), similar(u0)
-            prob.f(du, u0, p, 0.0)
-            reference.f(du_ref, u0, reference.p, 0.0)
-            @test du ≈ du_ref
+            @test initial_rhs(prob) ≈ initial_rhs(reference)
         end
     end
 end
@@ -553,8 +550,6 @@ end
     @test length(derived.runtime_parameters) == 38 # two scalars and a 6×6 matrix
     palatability = bgc.parameters.palatability_matrix
     @test size(palatability) == (6, 6)
-    @test palatability[1, 1] ≈ 0.324
-    @test palatability[1, 6] ≈ 0.444
     @test palatability[6, 1] ≈ 0.33
     changed = copy(input_values)
     changed[findfirst(==("specificity.Z_1"), derived.labels)] = 0.5

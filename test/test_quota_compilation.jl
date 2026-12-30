@@ -243,7 +243,7 @@ end
     )
     @test_throws r"P2_1.*maximum_P2" Agate.Runtime.ode_problem(
         tighter,
-        zeros(length(tighter.equations)),
+        zeros(length(Agate.Introspection.tracer_names(tighter))),
         1.0;
         p=[0.35],
         active_parameters=lower_only,

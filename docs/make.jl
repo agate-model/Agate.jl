@@ -116,7 +116,6 @@ makedocs(;
             "Quick start" => "quick_start.md",
             "Available models" =>
                 ["Onyx" => "onyx.md", "FrankenLOBSTER.jl" => "frankenlobster.md"],
-            "BATS-like 1D column" => "generated/column_helpers.md",
             "Running simulations" => generated_pages(simulation_examples),
             "Plotting example results" => "generated/plotting_helpers.md",
             "Configuring existing models" => vcat(
@@ -131,6 +130,7 @@ makedocs(;
                 ["Differentiable modelling" => "differentiation.md"],
                 generated_pages(sensitivity_examples),
             ),
+            "BATS-like 1D column" => "generated/column_helpers.md",
         ],
         "Defining models" => vcat(
             [

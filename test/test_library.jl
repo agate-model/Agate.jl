@@ -186,7 +186,11 @@ end
     s = 5.0
     q = exp(-s)
     expected = log(1 + ((q^0.3 - 1) * (q^0.7 - 1)) / (q - 1)) / log(q)
-    @test frank_tnorm(0.3, 0.7; sharpness=s) ≈ expected
+    response_at(s) = frank_tnorm(0.3, 0.7; sharpness=s)
+    @test response_at(s) ≈ expected
+    h = 1e-4
+    @test ForwardDiff.derivative(response_at, s) ≈
+        (response_at(s + h) - response_at(s - h)) / (2h)
 
     gradient = ForwardDiff.gradient(x -> frank_tnorm(x[1], x[2]), [0.5, 0.5])
     @test all(isfinite, gradient)

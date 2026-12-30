@@ -42,6 +42,7 @@ Agate.Library.Nutrients.frank_tnorm
 
 ```@docs
 Agate.Library.Temperature.q10_temperature_factor
+Agate.Library.Temperature.exponential_temperature_factor
 ```
 
 The [custom temperature-response tutorial](@ref custom_temperature_response_example)
