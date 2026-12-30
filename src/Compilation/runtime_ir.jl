@@ -148,6 +148,21 @@ function RateOp(formulation, operands::Tuple; factors=())
     )
 end
 
+# The switching exponent is fixed when the food web is compiled. Carry the law
+# in the type instead of copying an integer into every grazing route on the GPU.
+struct StaticGrazing{Formulation} end
+
+function RateOp(formulation::PreferentialGrazing, operands::Tuple; factors=())
+    law = isbits(formulation) ? StaticGrazing{formulation}() : formulation
+    return RateOp(law, operands, factors)
+end
+
+@inline function Base.getproperty(
+    rate::RateOp{StaticGrazing{Formulation}}, name::Symbol
+) where {Formulation}
+    return name === :formulation ? Formulation : getfield(rate, name)
+end
+
 @inline function (rate::RateOp)(bgc, args)
     values = operand_values(rate.operands, bgc, args)
     return _rate_value(rate.formulation, rate.factors, bgc, args, values)
@@ -204,7 +219,7 @@ end
 
 struct StaticZeroEquation end
 
-@inline (::StaticZeroEquation)(bgc, x, y, z, t, args...) = zero(first(args))
+@inline (::StaticZeroEquation)(bgc, args::Tuple) = zero(first(args))
 
 @inline function _sum_fluxes(terms::Tuple{T1}, bgc, args) where {T1}
     return first(terms)(bgc, args)
@@ -214,6 +229,6 @@ end
     return first(terms)(bgc, args) + _sum_fluxes(Base.tail(terms), bgc, args)
 end
 
-@inline function (equation::StaticFluxEquation)(bgc, x, y, z, t, args...)
+@inline function (equation::StaticFluxEquation)(bgc, args::Tuple)
     return @inline _tracer_tendency(equation.terms, bgc, args)
 end

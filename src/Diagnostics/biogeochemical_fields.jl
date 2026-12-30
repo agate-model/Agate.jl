@@ -1,4 +1,7 @@
-using Oceananigans.AbstractOperations: KernelFunctionOperation
+using Adapt: @adapt_structure
+using Oceananigans.AbstractOperations: KernelFunctionOperation, intersect_indices
+import Oceananigans.Architectures: on_architecture
+import Oceananigans.Fields: compute_at!
 using Oceananigans.Fields: Field, ConstantField
 using Oceananigans.Grids: Center
 using OceanBioME: BoxModel
@@ -50,8 +53,31 @@ function _live_inputs(model, bgc, exchanges, dependencies)
     return (tracers..., auxiliaries...)
 end
 
-@inline function _diagnostic_cell(i, j, k, grid, terms, parameters, fields...)
-    args = map(f -> @inbounds(f[i, j, k]), fields)
+# Keep one kernel argument even for large models, while refreshing each dependency
+# at the time requested by Oceananigans.
+struct DiagnosticInputs{Fields}
+    fields::Fields
+end
+
+@adapt_structure DiagnosticInputs
+
+function on_architecture(arch, inputs::DiagnosticInputs)
+    return DiagnosticInputs(Tuple(on_architecture(arch, field) for field in inputs.fields))
+end
+
+function compute_at!(inputs::DiagnosticInputs, time)
+    fields = inputs.fields
+    # Static indices avoid boxing large tuples of different field types.
+    ntuple(Val(length(fields))) do i
+        compute_at!(fields[i], time)
+        return nothing
+    end
+    return inputs
+end
+
+@inline function _diagnostic_cell(i, j, k, grid, terms, parameters, inputs)
+    fields = inputs.fields
+    args = ntuple(n -> @inbounds(fields[n][i, j, k]), Val(length(fields)))
     return _sum_fluxes(terms, (; parameters), args)
 end
 
@@ -67,13 +93,14 @@ For NPD coupling the fields describe the Agate component's rates.
 """
 function biogeochemical_fields(model, selector; kwargs...)
     bgc, exchanges, dependencies = _diagnostic_binding(model.biogeochemistry)
-    inputs = _live_inputs(model, bgc, exchanges, dependencies)
+    inputs = DiagnosticInputs(_live_inputs(model, bgc, exchanges, dependencies))
+    indices = intersect_indices((Center, Center, Center), inputs.fields...)
     rates = biogeochemical_diagnostics(bgc, selector; kwargs...)
     fields = map(rates.selection.terms) do terms
         op = KernelFunctionOperation{Center,Center,Center}(
-            _diagnostic_cell, model.grid, terms, bgc.parameters, inputs...
+            _diagnostic_cell, model.grid, terms, bgc.parameters, inputs
         )
-        return Field(op)
+        return Field(op; indices)
     end
     return NamedTuple{keys(rates)}(fields)
 end

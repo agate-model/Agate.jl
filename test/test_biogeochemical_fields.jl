@@ -17,7 +17,7 @@ using Oceananigans:
     compute!,
     Clock,
     Center
-using Oceananigans.Fields: ConstantField, FunctionField, interior
+using Oceananigans.Fields: ConstantField, Field, FunctionField, interior
 
 @testset "Live spatial diagnostics and output" begin
     grid = RectilinearGrid(; size=(2, 2, 4), extent=(2, 2, 4))
@@ -98,8 +98,8 @@ end
     bgc = npzd_model(; grid)
     clock = Clock(; time=0.0)
     irradiance(t) = 100.0 + t / 60
-    par = FunctionField{Center,Center,Center}(irradiance, grid; clock)
-    light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(par)
+    shortwave = Field(FunctionField{Center,Center,Center}(irradiance, grid; clock))
+    light_attenuation = PrescribedPhotosyntheticallyActiveRadiation(0.5 * shortwave)
     model = BoxModel(; grid, clock, biogeochemistry=Biogeochemistry(bgc; light_attenuation))
     selectors = (NPP, GrazingLoss, Light)
     outputs = biogeochemical_fields(model, selectors; tracer=:P)
@@ -108,8 +108,8 @@ end
     for (t, state) in ((0.0, initial), (600.0, merge(initial, (P_1=0.02,))))
         clock.time = t
         set!(model; state...)
-        foreach(compute!, values(outputs))
-        expected = rates(bgc, state; auxiliary=(PAR=irradiance(t),), t)
+        foreach(field -> compute!(field, t), values(outputs))
+        expected = rates(bgc, state; auxiliary=(PAR=0.5 * irradiance(t),), t)
         @test all(outputs[name][1, 1, 1] ≈ value for (name, value) in pairs(expected))
     end
 end

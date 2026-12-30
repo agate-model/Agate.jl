@@ -108,10 +108,13 @@ end
 @inline Adapt.adapt_structure(to, bgc_p::ParameterizedBGC) =
     ParameterizedBGC(Adapt.adapt(to, bgc_p.bgc), Adapt.adapt(to, bgc_p.parameters))
 
-@inline function evaluate_tendency(bgc, ::Val{Tracer}, x, y, z, t, args...) where {Tracer}
+@inline evaluate_tendency(bgc, tracer::Val, x, y, z, t, args...) =
+    evaluate_tendency(bgc, tracer, t, args)
+
+@inline function evaluate_tendency(bgc, ::Val{Tracer}, t, args::Tuple) where {Tracer}
     hasfield(typeof(bgc.equations), Tracer) || return zero(t)
     equation = getfield(bgc.equations, Tracer)
-    return equation(bgc, x, y, z, t, args...)
+    return equation(bgc, args)
 end
 
 @inline function (bgc_p::ParameterizedBGC)(val_name::Val, args...)

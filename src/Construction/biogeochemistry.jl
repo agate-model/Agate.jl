@@ -3,11 +3,13 @@ using Adapt
 using ..Runtime: ParameterizedBGC, evaluate_tendency
 import ..Runtime: _runtime_bgc, prepare_ode_tracers
 using ..Compilation: box_tracers
+using OceanBioME: ContinuousBiogeochemistry
 using Oceananigans.Biogeochemistry: AbstractContinuousFormBiogeochemistry
 using Oceananigans.Fields: ZeroField
 
 import Oceananigans.Biogeochemistry:
     biogeochemical_drift_velocity,
+    biogeochemical_transition,
     required_biogeochemical_auxiliary_fields,
     required_biogeochemical_tracers
 
@@ -96,6 +98,36 @@ end
 
 @inline function (bgc::AgateBGC)(val_name::Val, args...)
     return evaluate_tendency(bgc, val_name, args...)
+end
+
+const AgateBiogeochemistry = Union{AgateBGC,ParameterizedBGC{<:AgateBGC}}
+
+# Keep cell values together instead of expanding large tracer sets into positional calls.
+@inline function biogeochemical_transition(
+    i, j, k, grid, bgc::AgateBiogeochemistry, tracer::Val, clock, fields
+)
+    names = (
+        required_biogeochemical_tracers(bgc)...,
+        required_biogeochemical_auxiliary_fields(bgc)...,
+    )
+    # Put @inbounds inside the closure so unused tracers need no device-side checks.
+    inputs = ntuple(n -> @inbounds(fields[names[n]][i, j, k]), Val(length(names)))
+    return evaluate_tendency(bgc, tracer, clock.time, inputs)
+end
+
+@inline function biogeochemical_transition(
+    i,
+    j,
+    k,
+    grid,
+    bgc::ContinuousBiogeochemistry{<:AgateBiogeochemistry},
+    tracer::Val,
+    clock,
+    fields,
+)
+    return biogeochemical_transition(
+        i, j, k, grid, bgc.underlying_biogeochemistry, tracer, clock, fields
+    )
 end
 
 @inline function biogeochemical_drift_velocity(bgc::ParameterizedBGC, val_name::Val)
