@@ -209,6 +209,6 @@ end
 
 @inline function ode_auxiliary_values(source::ODEAuxiliarySource, t)
     return map(source.values) do value
-        value isa Function ? value(t) : value
+        applicable(value, t) ? value(t) : value
     end
 end
