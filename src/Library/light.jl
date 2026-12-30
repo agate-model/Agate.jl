@@ -83,8 +83,7 @@ irradiance scale ``K_I``. This response is used in Eq. (A7) of
 [Lévy, Klein & Tréguier (2001)](@cite Levy2001).
 
 """
-@inline exponential_light_limitation(PAR, light_scale) =
-    one(PAR + light_scale) - exp(-PAR / light_scale)
+@inline exponential_light_limitation(PAR, light_scale) = -expm1(-PAR / light_scale)
 
 """
     geider_light_response(PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio)
@@ -110,8 +109,7 @@ The light response follows the phytoplankton growth and acclimation model of
     PAR, alpha, maximum_rate, chlorophyll_to_carbon_ratio
 )
     maximum_rate == zero(maximum_rate) && return zero(maximum_rate)
-    return one(maximum_rate) -
-           exp((-alpha * chlorophyll_to_carbon_ratio * PAR) / maximum_rate)
+    return -expm1((-alpha * chlorophyll_to_carbon_ratio * PAR) / maximum_rate)
 end
 
 """

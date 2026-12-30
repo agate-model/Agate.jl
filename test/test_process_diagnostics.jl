@@ -15,6 +15,12 @@ import Enzyme
 
 include("gradient_helpers.jl")
 
+struct LinearPAR{Slope}
+    slope::Slope
+end
+
+(light::LinearPAR)(t) = 5.0 + light.slope * t
+
 @testset "Process diagnostics" begin
     bgc = npzd_model()
     state = npzd_state()
@@ -69,6 +75,24 @@ include("gradient_helpers.jl")
         @test only(npp(bgc, s; auxiliary)) ≈ expected_growth * s.P_1
         @test only(specific_npp(bgc, s; auxiliary)) ≈ expected_growth
         @test only(normalized(bgc, s; auxiliary)) ≈ expected_growth
+    end
+    @testset "Time-dependent light forcing" begin
+        light = LinearPAR(10.0 / day)
+        production(t) = growth_factor(mu, state.N, light(t)) * state.P_1
+        for t in (0.0, day)
+            reference = model_tendencies(bgc, state; auxiliary=(PAR=light(t),))
+            for PAR in (light(t), x -> light(x), light)
+                drivers = (; PAR)
+                prob = ode_problem(bgc, state, day; auxiliary=drivers)
+                du = similar(prob.u0)
+                prob.f(du, prob.u0, prob.p, t)
+                @test all(isapprox.(du, values(reference)))
+                @test only(npp(bgc, state; auxiliary=drivers, t)) ≈ production(t)
+            end
+        end
+        rate(t) = only(npp(bgc, state; auxiliary=(PAR=light,), t))
+        @test ForwardDiff.derivative(rate, day / 2) ≈
+            ForwardDiff.derivative(production, day / 2)
     end
     for (selector, denominator) in ((NPP, :N), (NPP, :P), (Light, :P_1))
         @test_throws ArgumentError biogeochemical_diagnostics(

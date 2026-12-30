@@ -124,6 +124,10 @@ function _encode_parameter_value(x::AbstractVector, path::AbstractString)
 end
 
 function _encode_parameter_value(x::AbstractMatrix, path::AbstractString)
+    # Without a row, the column count would be lost and [] would decode as a vector.
+    if size(x, 1) == 0
+        return Dict{String,Any}("kind" => "zero_row_matrix", "columns" => size(x, 2))
+    end
     all(value -> value isa Real && isfinite(value), x) || throw(
         ArgumentError(
             "$path recipe parameter matrices must contain finite numeric values."
@@ -230,6 +234,12 @@ function _decode_parameter_value(x, path)
     elseif kind == "named"
         _complete_object(x, ("kind", "values"), path)
         return _decode_named_parameter_values(x["values"], "$path.values")
+    elseif kind == "zero_row_matrix"
+        _complete_object(x, ("kind", "columns"), path)
+        ncols = x["columns"]
+        ncols isa Integer && !(ncols isa Bool) && 0 <= ncols <= typemax(Int) ||
+            throw(ArgumentError("$path.columns must be a nonnegative integer."))
+        return zeros(0, Int(ncols))
     end
     return throw(ArgumentError("$path has unsupported parameter value kind $(repr(kind))."))
 end

@@ -264,6 +264,30 @@ end
     end
 end
 
+@testset "Recipe replay with empty parameter arrays" begin
+    family = TestNPZFamily()
+    for (pfts, width) in (((Z=0,), 2), ((P=0, Z=0), 0))
+        overrides = (maximum_predation_rate=Float64[], palatability_matrix=zeros(0, width))
+        model, recipe = construct_plus_recipe(
+            family; plankton_pfts=pfts, parameter_overrides=overrides
+        )
+        mktemp() do path, io
+            close(io)
+            export_recipe(path, recipe)
+            imported = import_recipe(path)
+            @test imported.parameter_overrides == overrides
+            @test construct(family, imported).parameters == model.parameters
+        end
+    end
+
+    # Hold the community fixed so only the array shape distinguishes these recipes.
+    recipes = map((Float64[], zeros(0, 0), zeros(0, 2))) do value
+        capture_model_recipe(family; parameter_overrides=(palatability_matrix=value,))
+    end
+    @test allunique(recipes)
+    @test allunique(map(recipe -> encode_recipe(recipe)["content_hash"], recipes))
+end
+
 @testset "Legacy v0.3 recipes default to the original variant" begin
     # Keep both the document and its digest independent of the current encoder.
     small = Dict("kind" => "list", "diameters" => [2.0])

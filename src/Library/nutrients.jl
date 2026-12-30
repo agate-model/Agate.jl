@@ -127,15 +127,26 @@ const DEFAULT_FRANK_SHARPNESS = 50
 
 @inline function _frank_tnorm_pair(a, b, sharpness)
     s = oftype(one(a + b), sharpness)
-    a_is_min = a < b
-    m = ifelse(a_is_min, a, b)
-    M = ifelse(a_is_min, b, a)
-    one_m = one(m)
+    precision = eps(float(one(s)))
+    # Near the product limit the relative remainder is O(s²). Avoid forming s*a*b.
+    if s < sqrt(precision)
+        return a * b * (one(s) + s * ((one(a) - a) * (one(b) - b)) / 2)
+    end
 
-    # Cancel equal terms first so exhausted sources give exactly zero growth.
-    numerator = one_m + (exp(-s * (M - m)) - exp(-s * M)) - exp(-s * (one_m - m))
-    denominator = one_m - exp(-s)
-    result = m - log(numerator / denominator) / s
+    m, M = minmax(a, b)
+    # Use the slope at zero before the product inside log1p can underflow.
+    s * m < precision && return m * (expm1(-s * M) / expm1(-s))
+
+    one_m = one(m)
+    ratio = expm1(-s * m) / expm1(-s)
+    result = if M < one_m / 2 && s * M < one_m
+        # Use the defining formula when subtracting a correction would lose most of m.
+        -log1p(ratio * expm1(-s * M)) / s
+    else
+        # Factor out exp(-s * m) to keep the logarithm finite at high sharpness.
+        correction = -ratio * exp(-s * (M - m)) * expm1(-s * (one_m - M))
+        m - log1p(correction) / s
+    end
 
     return ifelse(isnan(a) | isnan(b), a + b, result)
 end
@@ -156,8 +167,8 @@ F_s(a,b) &=
 ```
 
 ``s>0`` is `sharpness` (default 50). Larger values approach
-`liebig_minimum(a, b)`. The implementation uses an algebraically equivalent
-expression for numerical stability. More than two factors are combined
+`liebig_minimum(a, b)`. Near the product limit, a first-order expansion
+avoids underflow. More than two factors are combined
 successively. One is the neutral element and zero is absorbing. Finite
 sharpness smooths the minimum; combining several similar factors can produce
 a value below their hard minimum.
