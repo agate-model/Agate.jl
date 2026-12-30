@@ -197,7 +197,8 @@ end
         (0.3f0, 0.7f0, 1.0f-8),
         (0.3f0, 0.7f0, 1.0f-4),
         (1.0f-10, 1.0f-10, 1.0f-20),
-        (1.0f-8, 2.0f-8, 1.0f0),
+        (1.0f-21, 1.0f-21, 5.0f-4),
+        (1.0f-5, 2.0f-5, 1.0f0),
         (0.3f0, 0.31f0, 100.0f0),
     )
         q = exp(-BigFloat(sharpness))
@@ -206,7 +207,7 @@ end
         argument = 1 + (qa - 1) * ratio
         response(x) = frank_tnorm(x, b; sharpness)
         @test response(a) isa Float32
-        @test response(a) ≈ log(argument) / log(q) rtol = 8eps(Float32)
+        @test response(a) ≈ Float32(log(argument) / log(q)) rtol = 8eps(Float32)
         slope = qa * ratio / argument
         @test ForwardDiff.derivative(response, a) ≈ slope rtol = 8eps(Float32)
         @test iszero(response(0.0f0))

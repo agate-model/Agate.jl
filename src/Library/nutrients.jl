@@ -127,16 +127,17 @@ const DEFAULT_FRANK_SHARPNESS = 50
 
 @inline function _frank_tnorm_pair(a, b, sharpness)
     s = oftype(one(a + b), sharpness)
+    precision = eps(float(one(s)))
     # Near the product limit the relative remainder is O(s²). Avoid forming s*a*b.
-    if s < sqrt(eps(float(one(s))))
+    if s < sqrt(precision)
         return a * b * (one(s) + s * ((one(a) - a) * (one(b) - b)) / 2)
     end
 
-    a_is_min = a < b
-    m = ifelse(a_is_min, a, b)
-    M = ifelse(a_is_min, b, a)
-    one_m = one(m)
+    m, M = minmax(a, b)
+    # Use the slope at zero before the product inside log1p can underflow.
+    s * m < precision && return m * (expm1(-s * M) / expm1(-s))
 
+    one_m = one(m)
     ratio = expm1(-s * m) / expm1(-s)
     result = if M < one_m / 2 && s * M < one_m
         # Use the defining formula when subtracting a correction would lose most of m.

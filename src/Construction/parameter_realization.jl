@@ -223,9 +223,6 @@ function _vector_input(
     else
         materialize_parameter_default(provider, parameter, T)
     end
-    length(result) == length(labels) || throw(
-        ArgumentError("parameter :$name default length does not match its planned axis")
-    )
 
     # Apply class exceptions before groups, and user values before model defaults.
     assigned = falses(length(labels))

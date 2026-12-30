@@ -86,7 +86,7 @@ end
                 prob = ode_problem(bgc, state, day; auxiliary=drivers)
                 du = similar(prob.u0)
                 prob.f(du, prob.u0, prob.p, t)
-                @test du ≈ collect(values(reference))
+                @test all(isapprox.(du, values(reference)))
                 @test only(npp(bgc, state; auxiliary=drivers, t)) ≈ production(t)
             end
         end

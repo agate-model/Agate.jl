@@ -275,8 +275,7 @@ end
             close(io)
             export_recipe(path, recipe)
             imported = import_recipe(path)
-            @test size(imported.parameter_overrides.maximum_predation_rate) == (0,)
-            @test size(imported.parameter_overrides.palatability_matrix) == (0, width)
+            @test imported.parameter_overrides == overrides
             @test construct(family, imported).parameters == model.parameters
         end
     end
