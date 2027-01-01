@@ -152,7 +152,9 @@ end
 # in the type instead of copying an integer into every grazing route on the GPU.
 struct StaticGrazing{Formulation} end
 
-function RateOp(formulation::PreferentialGrazing, operands::Tuple; factors=())
+function RateOp(
+    formulation::PreferentialGrazing, @nospecialize(operands::Tuple); factors=()
+)
     law = isbits(formulation) ? StaticGrazing{formulation}() : formulation
     return RateOp(law, operands, factors)
 end

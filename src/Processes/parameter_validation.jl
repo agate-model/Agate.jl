@@ -176,10 +176,9 @@ function _append_ordered_constraints!(
 )
     rules = parameter_order_constraints(node)
     isempty(rules) && return nothing
-    resolved_bindings = _bindings_from_refs(definition, refs)
     for (lower, upper) in rules
-        minimum_binding = getproperty(resolved_bindings, lower)
-        maximum_binding = getproperty(resolved_bindings, upper)
+        minimum_binding = definition.parameter_bindings[getproperty(refs, lower)]
+        maximum_binding = definition.parameter_bindings[getproperty(refs, upper)]
         minimum_entities = _layout_axis_entities(
             layout, only(minimum_binding.axis_components)
         )
@@ -315,9 +314,9 @@ function _append_matching_composition_constraints!(
         lookup(name) = get!(lookups, name) do
             return _parameter_lookup(plan, name)
         end
-        bindings = _bindings_from_refs(definition, named.binding_refs.process)
-        palatability = lookup(bindings.palatability.parameter)
-        assimilation = lookup(bindings.assimilation.parameter)
+        refs = named.binding_refs.process
+        palatability = lookup(definition.parameter_bindings[refs.palatability].parameter)
+        assimilation = lookup(definition.parameter_bindings[refs.assimilation].parameter)
     end
     for consumer in process.consumers
         consumer_entities = component_entities(layout, consumer)
