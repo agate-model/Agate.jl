@@ -14,8 +14,9 @@ struct PlannedParameter{
 end
 
 """Single host-side realization of parameter storage and runtime eligibility."""
-struct ParameterPlan{Parameters}
-    parameters::Parameters
+struct ParameterPlan
+    # Looking up one operand should not copy the entire parameter tuple.
+    parameters::NamedTuple
 end
 
 function _parameter_axis_entities(bindings::Vector, binding_entities::Vector, name::Symbol)
@@ -56,7 +57,7 @@ function _layout_storage_order(layout::ModelLayout)
         push!(labels, entity)
         push!(seen, entity)
     end
-    return Tuple(labels)
+    return labels
 end
 
 function _union_storage_labels(

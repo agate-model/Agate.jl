@@ -8,14 +8,21 @@ function _material_ratio_operand(
     return (parameter_operand(ref, context, (plankton=position,)),)
 end
 
+# Avoid compiling the generic Pair constructor for every combination of operand indices.
+function _append_route!(routes, target::Symbol, weight::Weight)
+    @nospecialize weight
+    push!(routes, Pair{Symbol,typeof(weight)}(target, weight))
+    return nothing
+end
+
 # Accumulate routes before forming the static tuple for each rate. The operands
 # keep their concrete types in Weight without specializing these setup loops on each index.
 function _append_product_routes!(
     routes, target::Symbol, refs, named, context, positions, operands
 )
     @nospecialize operands
-    push!(routes, _scalar_component_target(context.layout, target) => Weight{1}(operands))
-    return nothing
+    pool = _scalar_component_target(context.layout, target)
+    return _append_route!(routes, pool, Weight{1}(operands))
 end
 
 function _route_operands(named, context, positions, refs, operands)
@@ -35,13 +42,13 @@ function _append_product_routes!(
     operands = _route_operands(named, context, positions, refs, operands)
     pool(name) = _scalar_component_target(context.layout, name)
     if isnothing(refs.fraction)
-        push!(routes, pool(target.pool) => Weight{1}(operands))
+        _append_route!(routes, pool(target.pool), Weight{1}(operands))
     else
         fraction = parameter_operand(refs.fraction, context)
         remaining = ComplementOp((fraction,))
-        push!(routes, pool(target.pool) => Weight{1}((operands..., remaining)))
+        _append_route!(routes, pool(target.pool), Weight{1}((operands..., remaining)))
         operands = (operands..., fraction)
-        push!(routes, pool(target.divert_to) => Weight{1}(operands))
+        _append_route!(routes, pool(target.divert_to), Weight{1}(operands))
     end
     _append_coupled_routes!(routes, refs, context, operands)
     for group in refs.groups
@@ -65,7 +72,7 @@ function _append_coupled_routes!(routes, refs, context, operands)
     for route in refs.routes
         pool = _scalar_component_target(context.layout, route.pool)
         ratios = map(ref -> parameter_operand(ref, context), route.ratios)
-        push!(routes, pool => Weight{route.sign}((operands..., ratios...)))
+        _append_route!(routes, pool, Weight{route.sign}((operands..., ratios...)))
     end
     return nothing
 end

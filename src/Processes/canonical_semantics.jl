@@ -25,13 +25,6 @@ end
 """Return the canonical external-driver identities required by a canonical model."""
 driver_identities(definition::CanonicalModelDefinition) = definition.driver_identities
 
-function _bindings_from_refs(definition::CanonicalModelDefinition, refs::NamedTuple)
-    names = keys(refs)
-    return NamedTuple{names}(
-        Tuple(definition.parameter_bindings[ref] for ref in values(refs))
-    )
-end
-
 function _coupling_sources(process::Growth)
     return (process.plankton..., participants(process).resource...)
 end

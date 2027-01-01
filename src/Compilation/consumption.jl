@@ -9,6 +9,7 @@ function _consumption_rate(
     axis_positions::NamedTuple,
     shared_operands::Tuple,
 )
+    @nospecialize shared_operands
     inventory_operand = input_operand(context.layout, inventory)
     response = if formulation isa IvlevGrazing
         binding_refs.ivlev_coefficient
@@ -86,6 +87,7 @@ function _living_consumption_rates!(
     axis_positions,
     shared_operands::Tuple,
 )
+    @nospecialize shared_operands
     layout = context.layout
     state_refs = getproperty(named.semantic_facts.resource_state_sets, resource.component)
     source_materials = getproperty(
@@ -218,16 +220,16 @@ function _shared_consumption_operands(
     context::CompileContext,
 )
     layout = context.layout
-    reference_resources = Tuple(
-        input_operand(layout, resource.tracer) for resource in resources
-    )
-    palatabilities = Tuple(
-        parameter_operand(
+    reference_resources = ntuple(length(resources)) do i
+        return input_operand(layout, resources[i].tracer)
+    end
+    palatabilities = ntuple(length(resources)) do i
+        return parameter_operand(
             binding_refs.palatability,
             context,
-            (consumer=consumer.position, resource=resource.position),
-        ) for resource in resources
-    )
+            (consumer=consumer.position, resource=resources[i].position),
+        )
+    end
     # Keep consumer-level prey reductions as scalar IR nodes. Materializing the full
     # evaluated prey/palatability tuples in every edge rate causes generated-code
     # growth to become pathological for richer food webs.
@@ -284,7 +286,8 @@ function process_rate_specs(
     layout = context.layout
     formulation = named.process.formulation
     consumers = _realize_participants(named.semantic_facts.consumer_states, layout)
-    resources = _realize_participants(named.semantic_facts.resources, layout)
+    # Filtering a vector keeps each consumer's prey count out of the type of its diet.
+    resources = collect(_realize_participants(named.semantic_facts.resources, layout))
     binding_refs = named.binding_refs.process
     append_rates! = _consumption_rate_appender(formulation)
     rates = RateSpec[]

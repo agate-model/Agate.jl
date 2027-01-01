@@ -58,28 +58,27 @@ function _factor_op(
     refs,
     axis_positions::NamedTuple,
 )
-    input_operands = Tuple(
-        _factor_input_operand(input, context, named, axis_positions) for
-        input in _factor_inputs(factor, named)
-    )
+    input_operands = map(_factor_inputs(factor, named)) do input
+        return _factor_input_operand(input, context, named, axis_positions)
+    end
     subfactors = factor_subfactors(factor)
     subfactor_operands = if isempty(subfactors)
         ()
     else
-        subfactor_ops = Tuple(
-            _factor_op(
+        subfactor_ops = map(keys(subfactors)) do name
+            return _factor_op(
                 context,
                 named,
-                subfactor,
+                getproperty(subfactors, name),
                 getproperty(refs.subfactors, name),
                 axis_positions,
-            ) for (name, subfactor) in pairs(subfactors)
-        )
+            )
+        end
         (TupleOp(subfactor_ops),)
     end
-    parameter_operands = Tuple(
-        parameter_operand(ref, context, axis_positions) for ref in values(refs.parameters)
-    )
+    parameter_operands = map(values(refs.parameters)) do ref
+        return parameter_operand(ref, context, axis_positions)
+    end
     return FactorOp(
         formulation(factor),
         (input_operands..., subfactor_operands..., parameter_operands...),
@@ -94,13 +93,14 @@ end
 function _factor_ops(
     context::CompileContext, named::CanonicalProcess, axis_positions::NamedTuple
 )
-    return Tuple(
-        _factor_op(
+    definitions = factors(named)
+    return map(keys(definitions)) do name
+        return _factor_op(
             context,
             named,
-            factor,
+            getproperty(definitions, name),
             getproperty(named.binding_refs.factors, name),
             axis_positions,
-        ) for (name, factor) in pairs(factors(named))
-    )
+        )
+    end
 end
