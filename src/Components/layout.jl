@@ -91,7 +91,7 @@ function state_tracer(
     return tracers[Int(entity_index)]
 end
 
-"""Return realized SizeClass diameters for one plankton component.
+"""Return one diameter per population, with `nothing` for each unsized population.
 
 Returns an empty tuple for an empty plankton group, or `nothing` for a material pool.
 """
@@ -99,7 +99,15 @@ function component_diameters(layout::ModelLayout, component::Symbol)
     return _component_value(layout, :component_diameters, component)
 end
 
-# A present PFT always has explicit, positive diameters.
+struct PopulationCount
+    n::Int
+    PopulationCount(n) = new(_population_count(n))
+end
+
+_canonicalize_pft_size(spec::PopulationCount, path) = spec
+_canonicalize_pft_size(spec::NamedTuple{(:count,)}, path) = PopulationCount(spec.count)
+realize_diameters(::Type{T}, spec::PopulationCount) where {T<:Real} = fill(nothing, spec.n)
+
 function _canonicalize_pft_size(structure, path)
     structure === nothing && throw(
         ArgumentError(
@@ -114,7 +122,12 @@ _is_zero_pft(value) = value isa Integer && !(value isa Bool) && iszero(value)
 
 function _component_pft_defaults(components, defaults, plankton)
     hasproperty(defaults, plankton) && return getproperty(defaults, plankton)
-    structure = size_structure(getproperty(components, plankton))
+    component = getproperty(components, plankton)
+    structure = if isnothing(component.count)
+        size_structure(component)
+    else
+        PopulationCount(component.count)
+    end
     isnothing(structure) && return nothing
     return _is_zero_pft(structure) ? (;) : NamedTuple{(plankton,)}((structure,))
 end
@@ -163,7 +176,7 @@ function canonicalize_plankton_realization(
             isnothing(base) && throw(
                 ArgumentError(
                     "component :$plankton has an unspecified size structure; " *
-                    "supply explicit diameters through `plankton_pfts` or use $plankton=0 to omit it",
+                    "supply a count or diameters through `plankton_pfts` or use $plankton=0 to omit it",
                 ),
             )
             pfts_input = base
@@ -303,11 +316,11 @@ function realize_model_layout(
         state_names = states(getproperty(components, plankton))
         state_tracer_vectors[plankton] = Dict(state => Symbol[] for state in state_names)
         pfts = getproperty(plankton_pfts, plankton)
-        diameters_by_component[plankton] = T[]
+        diameters_by_component[plankton] = Union{Nothing,T}[]
     end
 
     size_classes = Symbol[]
-    size_class_diameters = T[]
+    size_class_diameters = Union{Nothing,T}[]
     pft_names = Tuple(
         pft for plankton in plankton_names for
         pft in keys(getproperty(plankton_pfts, plankton))
@@ -442,6 +455,7 @@ function model_metadata(layout::ModelLayout; parameter_axes=(;), parameter_const
     )
     return (;
         pft_entities,
+        layout.component_entities,
         component_tracers=layout.component_tracers,
         diagnostic_groups,
         plankton_tracers,

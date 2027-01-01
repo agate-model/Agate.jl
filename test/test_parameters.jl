@@ -1,7 +1,8 @@
 using Agate
 using Enzyme
 using ForwardDiff
-using Agate.Introspection: runtime_parameter_names
+using Agate.Components: component_entities
+using Agate.Introspection: pfts, runtime_parameter_names
 using Agate.Construction: construct
 using Agate.Runtime: Shared, active_parameters, realize_parameters
 using Test
@@ -398,6 +399,23 @@ end
     end
 end
 
+@testset "Shared parameters across PFTs of one component" begin
+    groups = (P=(Q=[4.0], P=(count=2,)),)
+    function update(bgc, names...)
+        active = active_parameters(bgc; maximum_growth_rate=Shared(names...))
+        return realize_parameters(active, [0.2])
+    end
+    for provider in (ByPFT(0.5), ByComponent(0.5))
+        bgc = construct(np_growth_definition(provider); plankton_pfts=groups)
+        @test pfts(bgc).P == [:P_1, :P_2]
+        @test component_entities(bgc, :P) == (:P_1, :P_2, :Q_1)
+        @test update(bgc, :P) == fill(0.2, provider isa ByPFT ? 2 : 3)
+        @test update(bgc, pfts(bgc).P...) == fill(0.2, 2)
+        @test update(bgc, component_entities(bgc, :P)...) == fill(0.2, 3)
+        @test_throws ArgumentError update(bgc, :P, :P_2)
+    end
+end
+
 @testset "Consumer and resource traits in a derived interaction matrix" begin
     base = direct_npz_definition()
     efficiency(consumer, resource, shared) =
@@ -428,6 +446,30 @@ end
     test_construction_error(off_axis, "quality", "Ciliate"; plankton_pfts)
     quality_law = AllometricParam((c, diameter) -> c.slope * diameter; slope=0.25)
     model = definition(ConstructionParameter(quality_law; axes=:resource))
+    mixed = (plankton_pfts=(P=(P=(count=2,),), Z=(Ciliate=[10.0],)),)
+    test_construction_error(
+        model,
+        "palatability_matrix",
+        "diameter",
+        "P_1";
+        mixed...,
+        parameter_overrides=(quality=[0.5, 0.5],),
+    )
+    fixed = (palatability_matrix=[0.5 0.5],)
+    test_construction_error(
+        model, "quality", "diameter", "P_1"; mixed..., parameter_overrides=fixed
+    )
+    supplied = (; fixed..., assimilation_matrix=[0.2 0.4])
+    for overrides in (supplied, (; supplied..., quality=(P_1=0.25,)))
+        bgc = construct(model; mixed..., parameter_overrides=overrides)
+        @test bgc.parameters.assimilation_matrix == supplied.assimilation_matrix
+        @test_throws r"quality.*no live" active_parameters(bgc; quality=true)
+    end
+    derived = construct(
+        model; mixed..., parameter_overrides=(; fixed..., quality=[0.25, 0.5])
+    )
+    @test derived.parameters.assimilation_matrix == supplied.assimilation_matrix
+
     for T in (Float32, Float64)
         bgc = construct(model; plankton_pfts, scalar_type=T)
         @test bgc.parameters.assimilation_matrix == T[0.2 0.4 0.8; 0.125 0.25 0.5]

@@ -371,12 +371,34 @@ function _checked_parameter_values(
     return ordered
 end
 
+# Only materialize construction inputs used by at least one live derivation.
+# Override keys are checked against the full plan before pruning.
+function _live_parameter_plan(plan, overrides)
+    any(
+        name -> planned_parameter(plan, name).definition.default isa DerivedDefault,
+        keys(overrides),
+    ) || return plan
+    dependencies = Set{Symbol}()
+    for (name, parameter) in pairs(plan.parameters)
+        default = parameter.definition.default
+        if default isa DerivedDefault && !hasproperty(overrides, name)
+            union!(dependencies, default.deps)
+        end
+    end
+    names = Tuple(
+        name for (name, parameter) in pairs(plan.parameters) if
+        parameter.runtime_bound || name in dependencies
+    )
+    return ParameterPlan(NamedTuple{names}(plan.parameters))
+end
+
 """Prepare ordinary parameter realization, retaining the numerical derivations and override provenance."""
 function _prepare_parameter_realization(
     canonical, layout, plan, overrides; derivation_owner, plankton_defaults
 )
     T = layout.scalar_type
     validate_override_keys(plan, overrides)
+    plan = _live_parameter_plan(plan, overrides)
     inputs, laws = materialize_parameter_inputs(
         plan, layout, overrides, canonical.components, plankton_defaults
     )

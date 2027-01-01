@@ -96,14 +96,29 @@ end
 function prepare_default(
     deriver::AllometricPalatability{Ratio,Specificity,Protection},
     ::Any,
-    layout::ModelLayout,
+    layout::ModelLayout{T},
     parameter,
-) where {Ratio,Specificity,Protection}
+) where {Ratio,Specificity,Protection,T}
     consumers, prey = parameter.storage_labels
-    diameters(labels) = layout.scalar_type[
-        layout.size_class_diameters[i] for
-        i in _entity_indices(layout.size_classes, labels, parameter.name)
-    ]
+    if isempty(consumers) || isempty(prey)
+        shape = parameter.storage_shape
+        return params ->
+            Matrix{promote_type(T, map(eltype, values(params))...)}(undef, shape)
+    end
+    function entity_diameters(labels)
+        indices = _entity_indices(layout.size_classes, labels, parameter.name)
+        diameters = Vector{T}(undef, length(indices))
+        for (j, i) in enumerate(indices)
+            diameter = layout.size_class_diameters[i]
+            isnothing(diameter) && throw(
+                ArgumentError(
+                    "derived default :$(parameter.name) requires a diameter for :$(layout.size_classes[i])",
+                ),
+            )
+            diameters[j] = diameter
+        end
+        return diameters
+    end
     protection_indices = if hasproperty(parameter.dependency_labels, Protection)
         _dependency_indices(parameter, Protection, prey)
     else
@@ -111,8 +126,8 @@ function prepare_default(
     end
     return _prepare_palatability(
         deriver,
-        diameters(consumers),
-        diameters(prey),
+        entity_diameters(consumers),
+        entity_diameters(prey),
         _dependency_indices(parameter, Ratio, consumers),
         _dependency_indices(parameter, Specificity, consumers),
         protection_indices,
@@ -146,8 +161,9 @@ end
 
 Derive a consumer-by-resource parameter from a scalar `rule(consumer, resource, shared)`.
 The rule runs on the host for every storage cell, including pairs unused by the processes.
-Each entity has a `name`, a `pft` and `diameter` (both `nothing` for pools), and a
-`traits` named tuple. Declare the inputs in `DerivedDefault` with axes `:consumer`
+Each entity has a `name`, a `pft`, a `diameter` and a `traits` named tuple. Pools have
+`nothing` for both `pft` and `diameter`. Unsized populations have `nothing` for `diameter`.
+Declare the inputs in `DerivedDefault` with axes `:consumer`
 or `:resource` for local traits and no axes for scalars in `shared`.
 
 ```julia

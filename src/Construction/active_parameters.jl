@@ -190,17 +190,17 @@ end
 
 # Only construction-only inputs need dependency-specific applicability; runtime
 # parameters already have process-derived storage axes.
-function _construction_input_applicability(plan, parameter, metadata)
-    parameter.runtime_bound && return nothing
+function _construction_input_applicability(plan, name, metadata)
+    metadata.runtime_bound && return nothing
     outputs = metadata.derived_runtime_parameters
     isempty(outputs) && throw(
         ArgumentError(
-            "construction input :$(parameter.name) has no live derived runtime output (check explicit output overrides)",
+            "construction input :$name has no live derived runtime output (check explicit output overrides)",
         ),
     )
-    parameter.naxes == 1 || return nothing
-    labels = only(parameter.storage_labels)
-    axis = only(parameter.axes)
+    metadata.naxes == 1 || return nothing
+    labels = only(metadata.labels)
+    axis = only(metadata.axes)
     axis === :plankton && return labels
     applicable = Set{Symbol}()
     for name in outputs
@@ -243,7 +243,8 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
     labels = String[]
     names = keys(selection)
     selected = map(names, values(selection)) do name, selector
-        parameter = planned_parameter(prepared.plan, name)
+        metadata = _parameter_metadata(bgc, name)
+        applicable = _construction_input_applicability(prepared.plan, name, metadata)
         name in derived_outputs && throw(
             ArgumentError(
                 "parameter :$name depends on a selected parameter input; select one representation",
@@ -251,8 +252,6 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
         )
         baseline = getproperty(prepared.values, name)
         _validate_parameter_input(baseline, name)
-        metadata = _parameter_metadata(bgc, name)
-        applicable = _construction_input_applicability(prepared.plan, parameter, metadata)
         if selector isa Shared
             return _shared_input!(
                 input_values,
@@ -265,6 +264,7 @@ function _prepare_input_map(bgc, prepared, selection, derived_outputs)
                 get(prepared.component_groups, name, bgc.metadata.pft_entities),
             )
         elseif selector isa NamedTuple
+            parameter = planned_parameter(prepared.plan, name)
             return _allometric_input!(
                 input_values, labels, prepared, parameter, selector; applicable
             )

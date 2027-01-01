@@ -1,18 +1,30 @@
 using JSON
 
 using ..Components:
-    DiameterListSpecification, DiameterRangeSpecification, canonicalize_diameters
+    DiameterListSpecification,
+    DiameterRangeSpecification,
+    PopulationCount,
+    canonicalize_diameters
 using ..Library.Allometry:
     ConstantParam,
     AllometricParam,
     allometric_relationship_identifier,
     allometric_relationship_from_identifier
 
-const MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.4"
-const PREVIOUS_MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.3"
+const MODEL_RECIPE_SCHEMA = "agate.model_recipe.v0.5"
+const SIZED_RECIPE_SCHEMA = "agate.model_recipe.v0.4"
+const LEGACY_RECIPE_SCHEMA = "agate.model_recipe.v0.3"
 
-"""Return the durable model-recipe schema identifier supported by this Agate version."""
+"""Return the latest supported recipe schema, or the schema used to encode a given recipe.
+
+Sized recipes retain their v0.4 representation and content hashes.
+"""
 recipe_schema() = MODEL_RECIPE_SCHEMA
+function recipe_schema(recipe::ModelRecipe)
+    counted = any(pfts -> any(spec -> spec isa PopulationCount, pfts), recipe.plankton_pfts)
+    return counted ? MODEL_RECIPE_SCHEMA : SIZED_RECIPE_SCHEMA
+end
+
 const _RECIPE_DOCUMENT_KEYS = (
     "schema", "family", "formulation", "realization", "content_hash"
 )
@@ -250,14 +262,18 @@ end
 
 _decode_parameter_overrides(x, path) = _decode_named_parameter_values(x, path)
 
-function _encode_diameter_specification(spec::DiameterListSpecification)
+function _encode_pft_specification(spec::PopulationCount)
+    return Dict{String,Any}("kind" => "count", "n" => spec.n)
+end
+
+function _encode_pft_specification(spec::DiameterListSpecification)
     return Dict{String,Any}(
         "kind" => "list",
         "diameters" => Any[_finite_float(float(value)) for value in spec.diameters],
     )
 end
 
-function _encode_diameter_specification(spec::DiameterRangeSpecification)
+function _encode_pft_specification(spec::DiameterRangeSpecification)
     return Dict{String,Any}(
         "kind" => "range",
         "n" => Int(spec.n),
@@ -267,11 +283,13 @@ function _encode_diameter_specification(spec::DiameterRangeSpecification)
     )
 end
 
-function _decode_diameter_specification(x, path)
-    x isa AbstractDict ||
-        throw(ArgumentError("$path must be a diameter specification object."))
+function _decode_pft_specification(x, path)
+    x isa AbstractDict || throw(ArgumentError("$path must be a PFT specification object."))
     kind = _string(_required(x, "kind", path), "$path.kind")
-    if kind == "list"
+    if kind == "count"
+        _complete_object(x, ("kind", "n"), path)
+        return PopulationCount(x["n"])
+    elseif kind == "list"
         _complete_object(x, ("kind", "diameters"), path)
         values = x["diameters"]
         values isa AbstractVector ||
@@ -305,7 +323,7 @@ function _decode_diameter_specification(x, path)
             path,
         ).specification
     end
-    return throw(ArgumentError("$path has unsupported diameter kind $(repr(kind))."))
+    return throw(ArgumentError("$path has unsupported PFT kind $(repr(kind))."))
 end
 
 function _encode_plankton_pfts(plankton_pfts::NamedTuple)
@@ -327,7 +345,7 @@ function _encode_plankton_pfts(plankton_pfts::NamedTuple)
     end
     return Dict{String,Any}(
         String(plankton) => Dict{String,Any}(
-            String(pft) => _encode_diameter_specification(specification) for
+            String(pft) => _encode_pft_specification(specification) for
             (pft, specification) in pairs(pfts)
         ) for (plankton, pfts) in pairs(plankton_pfts)
     )
@@ -353,9 +371,7 @@ function _decode_plankton_pfts(x, path)
             push!(pft_names, pft)
             push!(
                 specifications,
-                _decode_diameter_specification(
-                    specification, "$path.$plankton_key.$pft_key"
-                ),
+                _decode_pft_specification(specification, "$path.$plankton_key.$pft_key"),
             )
         end
         push!(plankton_names, plankton)
@@ -414,12 +430,14 @@ Reproducible execution uses the selected model provider and its resolved Julia e
 """
 function encode_recipe(recipe::ModelRecipe)
     realization = _encode_realization(recipe)
+    schema = recipe_schema(recipe)
     return Dict{String,Any}(
-        "schema" => MODEL_RECIPE_SCHEMA,
+        "schema" => schema,
         "family" => String(recipe.family),
         "formulation" => String(recipe.variant),
         "realization" => realization,
-        "content_hash" => _recipe_hash(recipe.family, realization; variant=recipe.variant),
+        "content_hash" =>
+            _recipe_hash(recipe.family, realization; variant=recipe.variant, schema),
     )
 end
 
@@ -431,20 +449,16 @@ function decode_recipe(document::AbstractDict)
     schema = _string(
         _required(document, "schema", "Recipe document"), "Recipe document.schema"
     )
-    schema in (MODEL_RECIPE_SCHEMA, PREVIOUS_MODEL_RECIPE_SCHEMA) || throw(
-        ArgumentError(
-            "Unsupported Agate recipe schema $(repr(schema)); supported schemas are " *
-            "$(repr(PREVIOUS_MODEL_RECIPE_SCHEMA)) and $(repr(MODEL_RECIPE_SCHEMA)).",
-        ),
-    )
-    keys_required = if schema == MODEL_RECIPE_SCHEMA
+    keys_required = if schema == LEGACY_RECIPE_SCHEMA
+        ("schema", "family", "realization", "content_hash")
+    elseif schema in (SIZED_RECIPE_SCHEMA, MODEL_RECIPE_SCHEMA)
         _RECIPE_DOCUMENT_KEYS
     else
-        ("schema", "family", "realization", "content_hash")
+        throw(ArgumentError("Unsupported Agate recipe schema $(repr(schema))."))
     end
     document = _complete_object(document, keys_required, "Recipe document")
     family_id_value = _symbol(document["family"], "Recipe document.family")
-    # The v0.4 schema and its content hash use the original JSON key "formulation".
+    # From v0.4 onward the schema and its content hash use the original JSON key "formulation".
     variant = _symbol(
         get(document, "formulation", "default"), "Recipe document.formulation"
     )
@@ -460,6 +474,9 @@ function decode_recipe(document::AbstractDict)
         realization.sinking_tracers,
         realization.open_bottom,
     )
+    schema != MODEL_RECIPE_SCHEMA &&
+        recipe_schema(recipe) == MODEL_RECIPE_SCHEMA &&
+        throw(ArgumentError("Recipe schema $schema does not support population counts."))
     recorded_hash = _string(document["content_hash"], "Recipe document.content_hash")
     recorded_hash ==
     _recipe_hash(family_id_value, _encode_realization(recipe); variant, schema) || throw(

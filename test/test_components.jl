@@ -64,6 +64,30 @@ using Agate.Components:
     @test_throws ArgumentError realize_model_layout((P=plankton, P_1=Pool(:nitrogen)))
 end
 
+@testset "Populations without prescribed diameters" begin
+    biomass = (states=(biomass=:carbon,), reference_state=:biomass)
+    for count in (true, false, 0, -1, 2.0)
+        @test_throws ArgumentError Plankton(; biomass..., count)
+    end
+    @test_throws ArgumentError Plankton(; biomass..., count=1, size_structure=[2.0])
+
+    single = Plankton(; biomass..., count=Int32(1))
+    @test component_entities(realize_model_layout((P=single,)), :P) == (:P_1,)
+    defaults = (P=(small=[4.0, 2.0],),)
+    sized = realize_model_layout((P=single,); plankton_defaults=defaults)
+    @test component_diameters(sized, :P) == (2.0, 4.0)
+    removed = realize_model_layout((P=single,); plankton_pfts=(P=0,))
+    @test isempty(component_entities(removed, :P))
+
+    for states in (biomass.states, (biomass=:carbon, chlorophyll=nothing))
+        plankton = Plankton(; states, reference_state=:biomass, count=2)
+        layout = realize_model_layout((P=plankton,))
+        @test component_entities(layout, :P) == (:P_1, :P_2)
+        @test component_diameters(layout, :P) == (nothing, nothing)
+        @test length(component_tracers(layout, :P)) == 2 * length(states)
+    end
+end
+
 @testset "Multi-state plankton identity and realization" begin
     plankton = Plankton(;
         states=(biomass=:carbon, reserve_n=:nitrogen, reserve_p=:phosphorus),

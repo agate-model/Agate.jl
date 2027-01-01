@@ -176,7 +176,7 @@ end
         P=Plankton(;
             states=(nitrogen=:nitrogen, chlorophyll=nothing),
             reference_state=:nitrogen,
-            size_structure=[1.0, 2.0],
+            count=2,
         ),
         DON=Pool(:nitrogen),
         PON=Pool(:nitrogen),
@@ -215,6 +215,7 @@ end
         model = construct(
             ModelDefinition(; components, processes=(; mortality), parameter_definitions)
         )
+        @test Agate.Components.component_entities(model, :P) == (:P_1, :P_2)
         @test required_biogeochemical_auxiliary_fields(model) == (:temperature,)
         for (temperature, (loss1, loss2)) in ((20.0, (1.0, 1.0)), (30.0, hot_losses))
             expected = (
