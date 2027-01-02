@@ -46,7 +46,8 @@ end
 """Optional named PFT defaults for a model family, keyed by logical plankton component.
 
 Return a nested `NamedTuple` such as `(P=(small=[2.0], large=[10.0]), Z=(grazer=[20.0],))`.
-Absent groups fall back to the intrinsic `Plankton.size_structure`, if specified.
+Use `(count=2,)` in place of a diameter list for two unsized populations.
+Absent groups fall back to the component's `size_structure` or `count`, if specified.
 The default empty mapping means that the family has no named PFT defaults.
 """
 default_plankton_pfts(::AbstractModelFamily) = (;)

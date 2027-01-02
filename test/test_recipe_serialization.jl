@@ -64,6 +64,33 @@ end
         (MortalityLoss_P_1=1.0, MortalityLoss_P_2=3.0)
 end
 
+@testset "Mixed population counts and diameters" begin
+    family = TestMortalityFamily()
+    inputs = (;
+        plankton_pfts=(P=(Q=[4.0], P=(count=2,)),),
+        parameter_overrides=(rate=0.5, share=(P_2=0.75, P_1=0.25, Q_1=0.5)),
+        sinking_tracers=(P_2=0.1,),
+    )
+    recipe = capture_model_recipe(family; inputs...)
+    doc = encode_recipe(recipe)
+    @test doc["schema"] == Agate.Construction.recipe_schema() == "agate.model_recipe.v0.5"
+    spec = doc["realization"]["plankton_pfts"]["P"]["P"]
+    @test spec == Dict("kind" => "count", "n" => 2)
+    grid = BoxModelGrid(Float64)
+    bgc, manifest = construct_plus_manifest(family, decode_recipe(doc); grid)
+    @test bgc.parameters.share == [0.25, 0.75, 0.5]
+    @test manifest == last(construct_plus_manifest(family, recipe; grid))
+    @test manifest.plankton_diameters == (nothing, nothing, 4.0)
+    @test manifest.sinking_tracers == inputs.sinking_tracers
+    @test_throws r"population counts" decode_recipe(
+        merge(doc, Dict("schema" => "agate.model_recipe.v0.4"))
+    )
+    for invalid in (0, true, 1.5)
+        spec["n"] = invalid
+        @test_throws r"positive integer" decode_recipe(doc)
+    end
+end
+
 @testset "Generic model-family recipe serialization and replay" begin
     family = TestNPZFamily()
     pfts = (P=(P=[2.0, 10.0],), Z=(Z=[20.0, 100.0],))
@@ -121,7 +148,7 @@ end
     @test recipe.family == :TestNPZ
     @test decoded == recipe
     @test encoded["schema"] ==
-        Agate.Construction.recipe_schema() ==
+        Agate.Construction.recipe_schema(recipe) ==
         "agate.model_recipe.v0.4"
     @test encoded["family"] == "TestNPZ"
     @test encoded["formulation"] == "default"
@@ -280,6 +307,14 @@ end
         end
     end
 
+    # With no pairs, allometric palatability needs no diameters on either axis.
+    for (pfts, shape) in
+        (((Z=0, P=(P=(count=2,),)), (0, 2)), ((P=0, Z=(Z=(count=2,),)), (2, 0)))
+        model, recipe = construct_plus_recipe(family; plankton_pfts=pfts)
+        replay = test_recipe_replay(family, model, recipe)
+        @test size(replay.parameters.palatability_matrix) == shape
+    end
+
     # Hold the community fixed so only the array shape distinguishes these recipes.
     recipes = map((Float64[], zeros(0, 0), zeros(0, 2))) do value
         capture_model_recipe(family; parameter_overrides=(palatability_matrix=value,))
@@ -288,7 +323,7 @@ end
     @test allunique(map(recipe -> encode_recipe(recipe)["content_hash"], recipes))
 end
 
-@testset "Legacy v0.3 recipes default to the original variant" begin
+@testset "Legacy sized recipes and their variants" begin
     # Keep both the document and its digest independent of the current encoder.
     small = Dict("kind" => "list", "diameters" => [2.0])
     previous = Dict(
@@ -309,5 +344,20 @@ end
         parameter_overrides=(maximum_growth_rate=0.5,),
         sinking_tracers=(D=2.0,),
         open_bottom=false,
+    )
+    named = merge(
+        previous,
+        Dict(
+            "schema" => "agate.model_recipe.v0.4",
+            "formulation" => "alternative",
+            "content_hash" => "sha256:0fad886e590110d6f2634ec461d0a047b337787a607eb0e1facade327a4e6818",
+        ),
+    )
+    @test encode_recipe(decode_recipe(named)) == named
+    @test_throws r"unsupported field.*formulation" decode_recipe(
+        merge(previous, Dict("formulation" => "default"))
+    )
+    @test_throws r"missing required field.*formulation" decode_recipe(
+        delete!(named, "formulation")
     )
 end

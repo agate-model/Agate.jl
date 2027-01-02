@@ -24,6 +24,9 @@ export describe
 import Oceananigans.Biogeochemistry:
     required_biogeochemical_auxiliary_fields, required_biogeochemical_tracers
 
+import ..Components: component_entities
+using ..Construction: AgateBGC
+using ..Runtime: ParameterizedBGC
 using ..Integrations: NPDPlankton
 using ..Compilation: FluxTerm, Weight
 
@@ -156,8 +159,8 @@ end
 """    pfts(bgc) -> NamedTuple
 
 Return a `NamedTuple` mapping plankton PFT symbols to realized SizeClass symbols.
-Every realized PFT has one or more explicitly sized classes named `<pft>_<index>`.
-Each class appears once independent of prognostic-state multiplicity.
+Every realized PFT has one or more populations named `<pft>_<index>`.
+Each population appears once independent of prognostic-state multiplicity.
 PFT order follows the realized model layout.
 """
 function pfts(bgc)
@@ -167,6 +170,24 @@ function pfts(bgc)
     return NamedTuple{names}(
         Tuple(collect(entities) for entities in values(metadata.pft_entities))
     )
+end
+
+"""    component_entities(bgc, component::Symbol) -> Tuple
+
+Return the logical entities of one component across all its PFTs. For example,
+`Shared(component_entities(bgc, :P)...)` selects each population of `:P` once,
+even when a population has multiple state tracers.
+"""
+function component_entities(
+    bgc::Union{AgateBGC,ParameterizedBGC,NPDPlankton}, component::Symbol
+)
+    metadata = _model_metadata(bgc)
+    hasproperty(metadata, :component_entities) ||
+        throw(ArgumentError("Model has no component metadata."))
+    entities = metadata.component_entities
+    hasproperty(entities, component) ||
+        throw(ArgumentError("unknown component :$component"))
+    return getproperty(entities, component)
 end
 
 """    plankton_tracers(bgc) -> Vector{Symbol}
@@ -181,9 +202,9 @@ end
 
 """    plankton_diameters(bgc) -> Vector
 
-Return diameter metadata for realized plankton SizeClasses.
-The ordering follows the flattened values of `pfts(bgc)`, with one entry per SizeClass even
-when it carries multiple prognostic state tracers. Each diameter is positive and finite.
+Return diameters in the order of the flattened values of `pfts(bgc)`, with one entry per
+population even when it carries multiple prognostic state tracers. Each entry is a positive,
+finite diameter or `nothing` for a population without a prescribed diameter.
 Models without plankton return an empty vector.
 """
 function plankton_diameters(bgc)

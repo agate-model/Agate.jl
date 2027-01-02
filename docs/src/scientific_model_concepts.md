@@ -47,10 +47,10 @@ many plankton types can explore diversity across size, biogeochemical function,
 and thermal tolerance [Dutkiewicz2020](@cite).
 
 A plankton component can contain named plankton functional types (PFTs), each
-with one or more size classes. **A PFT is a scientific identity; a size class
-specifies its diameter.** Diameters are positive equivalent spherical diameters
-(ESD). A model may define explicit diameters on `Plankton`, or a model family
-may supply named PFT defaults and allow overrides during construction.
+with one or more populations. Specify `count` on `Plankton` for populations without
+prescribed diameters. For size-dependent laws, use `size_structure` to specify
+positive equivalent spherical diameters (ESD). A model family may supply named
+PFT defaults and allow overrides during construction.
 
 For example, a model family might define two phytoplankton PFTs, `small` and
 `large`, with different size classes:
@@ -59,8 +59,8 @@ For example, a model family might define two phytoplankton PFTs, `small` and
 plankton_pfts = (P=(small=[2.0, 4.0], large=[10.0]),)
 ```
 
-A component whose `size_structure` is omitted has *unspecified* sizes until
-construction supplies them. In a family with named defaults, omitted PFTs
+When both `count` and `size_structure` are omitted, construction supplies the
+populations. In a family with named defaults, omitted PFTs
 inherit those defaults, while `0` explicitly removes a PFT or group. The
 [Size structure example](@ref size_structure_example) shows the complete syntax
 and an executable model-user example.

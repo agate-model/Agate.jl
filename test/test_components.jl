@@ -64,6 +64,23 @@ using Agate.Components:
     @test_throws ArgumentError realize_model_layout((P=plankton, P_1=Pool(:nitrogen)))
 end
 
+@testset "Populations without prescribed diameters" begin
+    biomass = (states=(biomass=:carbon,), reference_state=:biomass)
+    for count in (true, false, 0, -1, 2.0)
+        @test_throws ArgumentError Plankton(; biomass..., count)
+    end
+    @test_throws ArgumentError Plankton(; biomass..., count=1, size_structure=[2.0])
+
+    components = (P=Plankton(; biomass..., count=Int32(1)),)
+    layout = realize_model_layout(components)
+    @test component_tracers(layout, :P) == (:P_1,)
+    @test component_diameters(layout, :P) == (nothing,)
+    sized = realize_model_layout(components; plankton_defaults=(P=(small=[4.0, 2.0],),))
+    @test component_diameters(sized, :P) == (2.0, 4.0)
+    removed = realize_model_layout(components; plankton_pfts=(P=0,))
+    @test isempty(component_entities(removed, :P))
+end
+
 @testset "Multi-state plankton identity and realization" begin
     plankton = Plankton(;
         states=(biomass=:carbon, reserve_n=:nitrogen, reserve_p=:phosphorus),

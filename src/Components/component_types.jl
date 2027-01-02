@@ -1,9 +1,15 @@
+function _population_count(count)
+    count isa Integer && !(count isa Bool) && 0 < count <= typemax(Int) ||
+        throw(ArgumentError("Plankton count must be a positive integer"))
+    return Int(count)
+end
+
 """Plankton state described by intrinsic component properties.
 
-Ecological function is supplied by process participation. Omitting `size_structure`
-leaves the size structure *unspecified* in the component definition; construction must then
-supply explicit diameters through `plankton_pfts`. An unspecified size structure does not
-realize a SizeClass. `states` declares each prognostic
+Ecological function is supplied by process participation. Use a positive integer `count`
+for populations without prescribed diameters or `size_structure` for sized populations.
+Omit both to supply the populations through family defaults or `plankton_pfts`.
+Each population carries all declared states. `states` declares each prognostic
 state together with the conserved Element it represents, using `nothing` for non-elemental
 states. `reference_state` identifies the state used as the biological reference basis.
 
@@ -19,13 +25,25 @@ struct Plankton{StateElements<:NamedTuple,SizeStructure,Composition<:NamedTuple}
     reference_state::Symbol
     size_structure::SizeStructure
     composition::Composition
+    count::Union{Nothing,Int}
 
     function Plankton(
         state_elements::StateElements,
         reference_state::Symbol,
         size_structure::SizeStructure,
-        composition::Composition,
+        composition::Composition;
+        count=nothing,
     ) where {StateElements<:NamedTuple,SizeStructure,Composition<:NamedTuple}
+        if !isnothing(count)
+            isnothing(size_structure) || throw(
+                ArgumentError("Plankton cannot specify both count and size_structure")
+            )
+            count = _population_count(count)
+        elseif size_structure isa NamedTuple{(:count,)}
+            throw(
+                ArgumentError("Specify count directly on Plankton, outside size_structure")
+            )
+        end
         isempty(state_elements) &&
             throw(ArgumentError("Plankton must define at least one state."))
         all(value -> isnothing(value) || value isa Symbol, values(state_elements)) ||
@@ -55,12 +73,14 @@ struct Plankton{StateElements<:NamedTuple,SizeStructure,Composition<:NamedTuple}
             )
         end
         return new{StateElements,SizeStructure,Composition}(
-            state_elements, reference_state, size_structure, composition
+            state_elements, reference_state, size_structure, composition, count
         )
     end
 end
 
-function Plankton(; states, reference_state, size_structure=nothing, composition=(;))
+function Plankton(;
+    states, reference_state, size_structure=nothing, count=nothing, composition=(;)
+)
     states isa NamedTuple || throw(
         ArgumentError(
             "Plankton `states` must be a NamedTuple mapping state names to Elements or `nothing`.",
@@ -75,7 +95,8 @@ function Plankton(; states, reference_state, size_structure=nothing, composition
         states,
         reference_state,
         size_structure,
-        NamedTuple{names}(Tuple(getproperty(composition, name) for name in names)),
+        NamedTuple{names}(Tuple(getproperty(composition, name) for name in names));
+        count,
     )
 end
 

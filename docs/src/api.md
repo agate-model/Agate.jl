@@ -171,11 +171,12 @@ complete grazing model.
 ## Model families and reproducible configurations
 
 Named model families use the same process compiler as direct definitions. A `ModelRecipe`
-(`agate.model_recipe.v0.4`) records the family, **named variant**, canonical PFT realization,
+records the family, **named variant**, canonical PFT realization,
 parameter and setting overrides, sinking configuration, and bottom state. The selected
 `recipe.variant` participates in equality and content hashing. The JSON key remains
-`"formulation"` so existing files retain their hashes. Existing `v0.3` recipes import as
-`:default` and can be exported using `v0.4`. The selected provider supplies the scientific
+`"formulation"`. Sized recipes retain their `v0.4` hashes. Recipes with unsized populations
+such as `plankton_pfts=(P=(P=(count=2,),),)` use `agate.model_recipe.v0.5`.
+Existing `v0.3` recipes import as `:default`. The selected provider supplies the scientific
 definitions on replay; the Julia environment identifies their implementation. `ModelManifest`
 records resolved values in `manifest.parameter_values`, including construction inputs.
 `bgc.parameters` contains only the values used at runtime.
