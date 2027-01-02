@@ -71,21 +71,14 @@ end
     end
     @test_throws ArgumentError Plankton(; biomass..., count=1, size_structure=[2.0])
 
-    single = Plankton(; biomass..., count=Int32(1))
-    @test component_entities(realize_model_layout((P=single,)), :P) == (:P_1,)
-    defaults = (P=(small=[4.0, 2.0],),)
-    sized = realize_model_layout((P=single,); plankton_defaults=defaults)
+    components = (P=Plankton(; biomass..., count=Int32(1)),)
+    layout = realize_model_layout(components)
+    @test component_tracers(layout, :P) == (:P_1,)
+    @test component_diameters(layout, :P) == (nothing,)
+    sized = realize_model_layout(components; plankton_defaults=(P=(small=[4.0, 2.0],),))
     @test component_diameters(sized, :P) == (2.0, 4.0)
-    removed = realize_model_layout((P=single,); plankton_pfts=(P=0,))
+    removed = realize_model_layout(components; plankton_pfts=(P=0,))
     @test isempty(component_entities(removed, :P))
-
-    for states in (biomass.states, (biomass=:carbon, chlorophyll=nothing))
-        plankton = Plankton(; states, reference_state=:biomass, count=2)
-        layout = realize_model_layout((P=plankton,))
-        @test component_entities(layout, :P) == (:P_1, :P_2)
-        @test component_diameters(layout, :P) == (nothing, nothing)
-        @test length(component_tracers(layout, :P)) == 2 * length(states)
-    end
 end
 
 @testset "Multi-state plankton identity and realization" begin

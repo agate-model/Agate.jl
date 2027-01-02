@@ -46,18 +46,13 @@ end
 
 @testset "Indexed mortality fractions survive recipe replay" begin
     family = TestMortalityFamily()
-    function replay(share; kwargs...)
-        model, recipe = construct_plus_recipe(
-            family; parameter_overrides=(; share), kwargs...
-        )
+    function replay(share)
+        model, recipe = construct_plus_recipe(family; parameter_overrides=(; share))
         bgc = test_recipe_replay(family, model, recipe)
         test_tendencies(bgc, mortality_state(), (PON=2.5, DON=1.5, P_1=-1.0, P_2=-3.0))
         return bgc
     end
-    shares = (P_2=0.75, P_1=0.25)
-    replay(shares)
-    counted = replay(shares; plankton_pfts=(P=(P=(count=2,),),))
-    @test Agate.Introspection.plankton_diameters(counted) == [nothing, nothing]
+    replay((P_2=0.75, P_1=0.25))
     bgc = replay(mortality_law())
 
     # Changing the coefficient after replay must still change both fractions.
@@ -73,7 +68,7 @@ end
     family = TestMortalityFamily()
     inputs = (;
         plankton_pfts=(P=(Q=[4.0], P=(count=2,)),),
-        parameter_overrides=(rate=0.5,),
+        parameter_overrides=(rate=0.5, share=(P_2=0.75, P_1=0.25, Q_1=0.5)),
         sinking_tracers=(P_2=0.1,),
     )
     recipe = capture_model_recipe(family; inputs...)
@@ -82,7 +77,8 @@ end
     spec = doc["realization"]["plankton_pfts"]["P"]["P"]
     @test spec == Dict("kind" => "count", "n" => 2)
     grid = BoxModelGrid(Float64)
-    _, manifest = construct_plus_manifest(family, decode_recipe(doc); grid)
+    bgc, manifest = construct_plus_manifest(family, decode_recipe(doc); grid)
+    @test bgc.parameters.share == [0.25, 0.75, 0.5]
     @test manifest == last(construct_plus_manifest(family, recipe; grid))
     @test manifest.plankton_diameters == (nothing, nothing, 4.0)
     @test manifest.sinking_tracers == inputs.sinking_tracers

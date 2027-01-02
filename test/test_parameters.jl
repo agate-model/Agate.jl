@@ -447,18 +447,13 @@ end
     quality_law = AllometricParam((c, diameter) -> c.slope * diameter; slope=0.25)
     model = definition(ConstructionParameter(quality_law; axes=:resource))
     mixed = (plankton_pfts=(P=(P=(count=2,),), Z=(Ciliate=[10.0],)),)
-    test_construction_error(
-        model,
-        "palatability_matrix",
-        "diameter",
-        "P_1";
-        mixed...,
-        parameter_overrides=(quality=[0.5, 0.5],),
-    )
+    traits = (quality=[0.5, 0.5],)
     fixed = (palatability_matrix=[0.5 0.5],)
-    test_construction_error(
-        model, "quality", "diameter", "P_1"; mixed..., parameter_overrides=fixed
-    )
+    for (name, overrides) in (("palatability_matrix", traits), ("quality", fixed))
+        test_construction_error(
+            model, name, "diameter", "P_1"; mixed..., parameter_overrides=overrides
+        )
+    end
     supplied = (; fixed..., assimilation_matrix=[0.2 0.4])
     for overrides in (supplied, (; supplied..., quality=(P_1=0.25,)))
         bgc = construct(model; mixed..., parameter_overrides=overrides)
